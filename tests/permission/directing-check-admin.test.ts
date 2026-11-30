@@ -1,4 +1,4 @@
-// Storyboard 의 연출 점검(Directing check)은 관리자 계정에게만 보낸다 (2026-11-03 오너 "Directing Check는 관리자 계정 아니면 안 보이게")
+// 러프 보드(지금은 Writer 콘티)의 연출 점검(Directing check)은 관리자 계정을 포함해 누구에게도 보내지 않는다 (2026-11-03 오너 "Directing Check는 관리자 계정 아니면 안 보이게" → 2026-12-01 오너 "연출 점검도 ADMIN에서 안 뜨게 하기")
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { NextRequest } from 'next/server'
 
@@ -48,7 +48,7 @@ async function statusAs(userId: string | null, viaShare = false) {
   return response.json()
 }
 
-describe('Storyboard 연출 점검은 관리자 계정만 본다', () => {
+describe('Storyboard 연출 점검은 관리자 계정을 포함해 누구도 보지 않는다', () => {
   beforeEach(() => {
     mocks.from.mockReset().mockImplementation(query)
     mocks.getUserById.mockReset().mockImplementation(async (id: string) => ({
@@ -100,13 +100,13 @@ describe('Storyboard 연출 점검은 관리자 계정만 본다', () => {
     expect(mocks.getUserById).not.toHaveBeenCalled()
   })
 
-  // 왜: 정상 경로 고정 — 관리자는 영상으로 넘어가기 전에 연출 결함을 지금처럼 본다.
-  it('관리자 계정이면 Storyboard 연출 점검을 지금처럼 보낸다', async () => {
+  // 왜: 오너(12/1) "연출 점검도 ADMIN에서 안 뜨게 하기" — 콘티 러프 보드 위 연출 점검 띠는 이 응답이 있을 때만 그려진다(11/3 관리자 한정도 이 자리에서 했다).
+  //   보낼 것이 없으니 관리자인지 확인하러 계정을 읽지도 않는다. 실행 기록 안의 점검 결과는 그대로 남는다.
+  it('관리자 계정에도 연출 점검을 보내지 않아 콘티 러프 보드에 띠가 뜨지 않는다', async () => {
     const body = await statusAs('user-admin')
-    expect(body.directing_issue_count).toBe(2)
-    expect(body.directing_issues).toEqual([
-      { severity: 'WARNING', location: 'scene_2/shot_3', message: '반응 샷이 없어요', suggestion: '반응 샷을 더하세요' },
-      { severity: 'CRITICAL', location: 'scene_1', message: '감정이 끊겨요', suggestion: null },
-    ])
+    expect(body.pipeline_completed).toBe(true)
+    expect(body).not.toHaveProperty('directing_issues')
+    expect(body).not.toHaveProperty('directing_issue_count')
+    expect(mocks.getUserById).not.toHaveBeenCalled()
   })
 })

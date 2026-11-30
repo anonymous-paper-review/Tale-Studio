@@ -45,7 +45,6 @@ import { HoverBeam } from '@/components/hover-beam'
 import { cn } from '@/lib/utils'
 import { useModifierHeld } from '@/hooks/use-modifier-held'
 import { ProducerQuestJournal, StoryFoundationBadges } from './quest-journal'
-import { WriterEnginePicker } from '@/features/writer/writer-engine-picker'
 import { NextStepButton } from '@/components/handoff/next-step-button'
 import { useRouter } from 'next/navigation'
 import { CompactRoster, type RosterItem } from './compact-roster'
@@ -747,7 +746,7 @@ export function ProducerReadinessBoard({ gate }: { gate: GateResult }) {
         </div>
         <div className="flex shrink-0 items-center gap-2">
           {syncing ? <Badge variant="outline">{t('Saving…')}</Badge> : null}
-          <WriterEnginePicker projectId={projectId} />
+          {/* 관리자 전용 Writer 엔진(V1 · V2) 고르기는 뺐다(2026-12-01 오너 "ADMIN에만 뜨는 V1, V2 파이프라인 제거"). */}
           {/* 헤더 CTA "Producer와 스토리 만들기" 는 약속 N(2026-09-04)으로 제거 — 채팅에 직접 말하는 것과 같은 경로였다. */}
           {/* 다음 단계 버튼(2026-10-01 오너) — Writer 로 넘기기 전 확정 창, 잠긴 뒤에는 Writer 로 가기. */}
           <NextStepButton hidden={sceneGateBusy} />

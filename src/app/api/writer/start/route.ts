@@ -10,7 +10,6 @@ import { createRun, getActiveRun } from '@/lib/writer/run-store';
 import { preserveRuntime, readPreserveScript } from './preserve-flag';
 import {
   WRITER_TOTAL_UNITS,
-  WRITER_V2_TOTAL_UNITS,
   triggerWriterStep,
 } from '@/lib/writer/pipeline/steps';
 import type {
@@ -21,8 +20,6 @@ import type {
   WriterRerunContext,
   NarrativeTime,
 } from '@/lib/writer/types/pipeline';
-import { isAdminOwnedProject } from '@/lib/admin';
-import { isWriterEngine, type WriterEngine } from '@/lib/writer/engine';
 import { appearanceI18nFields, applyProducerI18n } from '@/lib/writer/i18n/derive-en';
 import { ensureEntityNamesEn } from '@/lib/writer/i18n/entity-names';
 import { resolveOutputLocale } from '@/lib/locale';
@@ -433,7 +430,6 @@ export async function POST(req: NextRequest) {
       projectId: string;
       story: string;
       rerun?: boolean;
-      writerEngine?: unknown;
       runtimeSeconds?: number;
       genre?: Genre;
       cast?: CastContractWithImages;
@@ -499,15 +495,9 @@ export async function POST(req: NextRequest) {
     //   글 프롬프트에 URL 이 섞이면 안 된다.
     const cast: CastContract | undefined = castWithImages ? stripSourceImages(castWithImages) : undefined;
 
-    // 트리트먼트 초안은 확정 단계가 있는 V1 로만 돈다(V2 는 확정 단계가 없다).
-    const writerEngine: WriterEngine = treatmentDraft || continueDraft
-      ? 'v1'
-      : isWriterEngine(body.writerEngine)
-        ? body.writerEngine
-        : 'v1';
-    if (writerEngine === 'v2' && !(await isAdminOwnedProject(user, projectId))) {
-      return NextResponse.json({ error: 'Writer V2 is admin-only' }, { status: 403 });
-    }
+    // Writer 는 누구나 V1 으로만 돈다(2026-12-01 오너 "ADMIN에만 뜨는 V1, V2 파이프라인 제거 (V2는 앞으로 폐기)").
+    //   요청 본문의 writerEngine 은 읽지 않는다 — 배포 전부터 열려 있던 옛 화면이 예전에 고른 V2 를 보내도 거절하지 않고 V1 으로 시작한다.
+    //   약속: tests/writer/engine-v1-only.test.ts
 
     // 0.5 콘텐츠 안전 힌트(인지용, 비차단): 미성년+위해(피·폭력) 조합은 Gemini PROHIBITED_CONTENT
     //   차단을 유발하기 쉽다. 막지 않고 경고만 남겨 작성자가 사전에 우회(예: 피→검은 액체 심볼릭)하게 한다.
@@ -715,15 +705,13 @@ export async function POST(req: NextRequest) {
     // 2. run 시작 (genre/cast seed → s0/s2 생략).
     const input: PipelineInput = {
       story,
-      writerEngine,
+      writerEngine: 'v1',
       runtimeSeconds: effectiveRuntimeSeconds,
       styleAnchor,
       outputLocale,
       dialogueLanguage,
       // #s3-gate: UI 핸드오프는 씬 스토리 확정 게이트를 켠다 — storyCheck 후 유저 검토·확정.
-      // V2는 의미 단위 결과와 자체 검토 메타를 한 번에 만들므로 기존 씬 확인 게이트를
-      // 중복 적용하지 않는다. V1은 기존 사용자 씬 검토 흐름을 그대로 유지한다.
-      sceneGate: writerEngine === 'v1',
+      sceneGate: true,
       ...(treatmentDraft ? { treatmentDraft: true } : {}),
       ...(body.artistGate === true ? { artistGate: true } : {}),
       ...(changeLevel ? { changeLevel } : {}),
@@ -900,7 +888,7 @@ export async function POST(req: NextRequest) {
     const run = await createRun(
       projectId,
       input,
-      writerEngine === 'v2' ? WRITER_V2_TOTAL_UNITS : WRITER_TOTAL_UNITS,
+      WRITER_TOTAL_UNITS,
     );
 
     // 응답 후 별도 서버리스 인스턴스에서 첫 writer step 실행.

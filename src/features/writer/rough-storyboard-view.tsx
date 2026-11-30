@@ -1248,7 +1248,8 @@ export function RoughStoryboardView({ stage, artistFill = false }: { stage?: Boa
       {/* #coverage-first(2026-09-02 오너): 연출 점검 — 영상으로 넘어가기 전에 커버리지 결함
           (반응 없는 다인 비트·리빌 없는 시선 비트·감정 연쇄 단절·급전환)을 보여준다.
           위치 표기는 파이프라인 샷 순번(오너의 "Shot2~3" 셈법과 동일). 메시지는 점검기 산출 데이터.
-          관리자 계정에게만 보인다(서버가 관리자에게만 보낸다, 2026-11-03 오너). v3: 주의 색 판 + 아이콘. */}
+          관리자 계정에게만 보인다(서버가 관리자에게만 보낸다, 2026-11-03 오너). v3: 주의 색 판 + 아이콘.
+          2026-12-01 오너 "연출 점검도 ADMIN에서 안 뜨게 하기": 서버가 누구에게도 보내지 않아 지금은 그려지지 않는다(이 코드를 지울지는 결정 대기). */}
       {status?.directing_issues && status.directing_issues.length > 0 && (
         <details className="group mx-7 mt-3 rounded-xl bg-warning/10 px-4 py-3 text-label">
           <summary className="flex cursor-pointer list-none items-center gap-2 font-semibold text-foreground [&::-webkit-details-marker]:hidden">
