@@ -2,7 +2,7 @@
 //   1번 참고 그림으로 주고, 바꿀 점만 바꾸고 나머지는 그대로 두라고 한다. 예전 고치기는 연필 러프에서 새로 칠해 바꿀 점 밖도 매번 달라졌다
 //   (4a02fe1f "맥락있게 수정이 안 된다"). 처음 그리기 · 같은 설정 다시 만들기의 지시문(photo-strip · storyboard-strip)은 그대로다.
 //   약속: tests/director/image-fix.test.ts · 글자 규칙 tests/director/scene-writing.test.ts
-import { sceneWritingAsIn } from '@/lib/director/scene-writing'
+import { SCENE_WRITING_CHANGE_EXCEPTION, sceneWritingAsIn } from '@/lib/director/scene-writing'
 
 export interface StripFixPromptInput {
   /** 바꿀 점(영어 — 한국어면 부르는 쪽이 번역해 넘긴다). */
@@ -35,6 +35,7 @@ export function buildStripFixPrompt(input: StripFixPromptInput): string {
       : []),
     `- Shot description, for context only (change nothing it mentions unless the change above asks for it): ${input.shotDescription.trim()}`,
     // 그림 위 글자만 막고 지금 그림의 장면 글자는 그대로(오너 2026-12-01 — scene-writing.ts). 예전 "No text anywhere"는 고칠 때마다 화면 글자를 지웠다.
-    `- No text drawn over the picture except the middle panel's existing arrows. ${sceneWritingAsIn('the first reference image')}`,
+    //   바꿀 점이 그 글자를 고치라는 것이면 그 글자만 바꾼다 — "그대로"만 있으면 "화면 글자를 X 로" 같은 바꿀 점과 다툰다(리드 검토 rev-other).
+    `- No text drawn over the picture except the middle panel's existing arrows. ${sceneWritingAsIn('the first reference image')} ${SCENE_WRITING_CHANGE_EXCEPTION}`,
   ].join('\n')
 }
