@@ -196,9 +196,19 @@ export type GenerationRequestOptions = {
 }
 export type AppearanceCreationOptions = GenerationRequestOptions & {
   generate?: boolean
+  /** 잡 귀속. 화면 단추('ui', 기본)는 모습이 저장되면 바로 돌아오고 그림은 뒤에서 그린다(waitsForLookImage). */
   actor?: GenerationActor
   model?: ImageModelKey
   onCreated?: (appearanceKey: string) => void
+}
+
+/**
+ * 새 모습의 그림이 다 될 때까지 기다리는가 — 화면 [모습 추가하고 이미지 만들기]('ui')는 기다리지 않는다(오너 2026-12-01:
+ *   창이 그림을 기다리며 막히지 않게, 모습이 저장되면 창이 닫히고 그림은 큐에서 그린다). 그리는 중 · 실패 · 완료는 그림 함수가
+ *   카드와 채팅에 알린다. 채팅 승인('chat')은 승인한 일의 결과를 말해야 하므로 끝까지 기다린다. 약속: tests/artist/add-appearance-popup.test.ts
+ */
+function waitsForLookImage(actor: GenerationActor | undefined): boolean {
+  return (actor ?? 'ui') !== 'ui'
 }
 
 // fal 계정 concurrent limit을 여러 유저가 공유하므로, dispatcher 전 단계에서는 화면별 submit 풀을
@@ -812,6 +822,9 @@ interface ArtistState {
   /** 소품 모습 지우기 — 기본 모습은 지울 수 없다. 그 모습을 보고 있었으면 기본으로 돌아간다. */
   deletePropAppearance: (propId: string, appearanceKey: string) => Promise<void>
   selectedCharacterId: string | null
+  /** 인물 카드에서 고른 모습(#g4) — 키 = characterId, 값 = 모습 열쇠(없으면 기본 모습). 새 모습을 만들면 그 모습으로 옮긴다(배경 · 소품과 같다). */
+  selectedCharacterAppearances: Record<string, string>
+  selectCharacterAppearance: (characterId: string, appearanceKey: string) => void
   selectedLocationId: string | null
   selectedLocationAppearances: Record<string, string>
   selectLocationAppearance: (locationId: string, appearanceKey: string) => void
@@ -1008,6 +1021,9 @@ export const useArtistStore = create<ArtistState>((set, get) => ({
   imagesStarted: null,
   shotCount: 0,
   selectedCharacterId: null,
+  selectedCharacterAppearances: {},
+  selectCharacterAppearance: (characterId, appearanceKey) =>
+    set((state) => ({ selectedCharacterAppearances: { ...state.selectedCharacterAppearances, [characterId]: appearanceKey } })),
   chatSelection: null,
   setChatSelection: selection => {
     if (selection === null) { set({ chatSelection: null });return }
@@ -1312,6 +1328,12 @@ export const useArtistStore = create<ArtistState>((set, get) => ({
               ? { artStyle: dtFull.l1?.art_style ?? null, colorMeaning: dtFull.color_meaning ?? null }
               : null,
             selectedCharacterId: keepSelection(get().selectedCharacterId, characterAssets.map((c) => c.characterId)),
+            // 고른 인물 모습이 지워졌으면 기본으로(소품 · 배경 모습과 같다).
+            selectedCharacterAppearances: Object.fromEntries(
+              Object.entries(get().selectedCharacterAppearances).filter(([characterId, key]) =>
+                characterAssets.some((c) => c.characterId === characterId && c.appearances.some((a) => a.appearanceKey === key)),
+              ),
+            ),
             selectedLocationId: keepSelection(get().selectedLocationId, worldAssets.map((w) => w.locationId)),
             selectedLocationAppearances: readLocationAppearanceSelection(projectId, worldAssets, get().selectedLocationAppearances),
           })
@@ -1556,7 +1578,12 @@ export const useArtistStore = create<ArtistState>((set, get) => ({
       })
       const body = (await res.json().catch(() => ({}))) as { jobId?: string; deduped?: boolean; skipped?: boolean; error?: string }
       // 자리가 없다(사람당 그림 자리 · 모두의 자리) — 그림 실패가 아니다. 카드의 [그리기]로 남긴다.
-      if (res.status === 429) return 'quota'
+      //   사람이 누른 그리기(모습 추가 · 카드 [그리기])는 인물 · 배경 그림처럼 안내한다 — 모습 추가 창은 바로 닫히므로 안내가 없으면
+      //   왜 안 그리는지 알 수 없다(오너 2026-12-01). 자동 이어 그리기는 지금처럼 조용히 멈춘다.
+      if (res.status === 429) {
+        if (actor === 'ui') notifyIfQuotaExceeded(res.status, body)
+        return 'quota'
+      }
       // 보내기 전 내용 검사에 걸렸다(main 2026-11-25, 인물 · 배경과 같다) — 작업 기록이 없어 화면이 기억해야 카드 · 창이 알린다.
       //   알림은 소품 이름을 말한다. 순화 재시도 자격은 없으니 그림 실패(propFailures)와 섞지 않는다.
       if (isContentPolicyBlocked(res.status, body)) {
@@ -1669,11 +1696,14 @@ export const useArtistStore = create<ArtistState>((set, get) => ({
     get().selectPropAppearance(propId, created.appearanceKey)
     // 만든 직후 바로 그린다 — 기본 그림을 같은 물건의 참고로(서버가 붙인다, 배경 모습과 같다). 그림은 무료(Take 없음).
     if (options?.generate) {
-      await get().generateProp(propId, options.actor ?? 'ui', {
+      const drawing = get().generateProp(propId, options.actor ?? 'ui', {
         appearanceKey: created.appearanceKey,
         ...(options.traceId ? { traceId: options.traceId } : {}),
         ...(options.onJob ? { onJob: options.onJob } : {}),
       })
+      // 화면 단추는 그림을 기다리지 않는다(오너 2026-12-01) — 카드의 그 모습 칸이 그리는 중을 보인다.
+      if (waitsForLookImage(options.actor)) await drawing
+      else void drawing.catch(() => undefined)
     }
     return created.appearanceKey
   },
@@ -2489,11 +2519,14 @@ export const useArtistStore = create<ArtistState>((set, get) => ({
     options?.onCreated?.(created.appearanceKey)
     // 약속 C4·C10: 만든 직후 이미지 자동 생성 — 기본 모습 wide_shot 을 연속성 참조로(서버가 붙인다).
     if (options?.generate) {
-      await get().generateWorldShot(locationId, 'wideShot', undefined, options.actor ?? 'ui', options.model, {
+      const drawing = get().generateWorldShot(locationId, 'wideShot', undefined, options.actor ?? 'ui', options.model, {
         appearanceKey: created.appearanceKey,
         ...(options.traceId ? { traceId: options.traceId } : {}),
         ...(options.onJob ? { onJob: options.onJob } : {}),
       })
+      // 화면 단추는 그림을 기다리지 않는다(오너 2026-12-01) — 카드의 그 모습 칸이 그리는 중을 보인다.
+      if (waitsForLookImage(options.actor)) await drawing
+      else void drawing.catch(() => undefined)
     }
     return created.appearanceKey
   },
@@ -2971,14 +3004,16 @@ export const useArtistStore = create<ArtistState>((set, get) => ({
           : c,
       ),
     }))
+    // 카드를 새 모습 칸으로 옮긴다 — 그리는 중이 카드에 보이게(배경 · 소품 모습과 같다, 오너 2026-12-01).
+    get().selectCharacterAppearance(characterId, created.appearanceKey)
     options?.onCreated?.(created.appearanceKey)
     // 약속 C4: 만든 직후 이미지 자동 생성(기본 모습 얼굴을 참조) — 호출자가 켤 때만(승인·버튼 뒤).
     if (options?.generate) {
-      if (options.traceId || options.onJob) {
-        await get().generateCharacterView(characterId, created.appearanceKey, 'main', options.actor ?? 'ui', undefined, undefined, options.model, { traceId: options.traceId, onJob: options.onJob })
-      } else {
-        await get().generateCharacterView(characterId, created.appearanceKey, 'main', options.actor ?? 'ui', undefined, undefined, options.model)
-      }
+      const drawing = options.traceId || options.onJob
+        ? get().generateCharacterView(characterId, created.appearanceKey, 'main', options.actor ?? 'ui', undefined, undefined, options.model, { traceId: options.traceId, onJob: options.onJob })
+        : get().generateCharacterView(characterId, created.appearanceKey, 'main', options.actor ?? 'ui', undefined, undefined, options.model)
+      if (waitsForLookImage(options.actor)) await drawing
+      else void drawing.catch(() => undefined)
     }
     return created.appearanceKey
   },
@@ -3051,13 +3086,18 @@ export const useArtistStore = create<ArtistState>((set, get) => ({
       const body = await res.json().catch(() => ({}))
       throw new Error(body.error ?? `HTTP ${res.status}`)
     }
-    set((state) => ({
-      characterAssets: state.characterAssets.map((c) =>
-        c.characterId === characterId
-          ? { ...c, appearances: c.appearances.filter((a) => a.appearanceKey !== appearanceKey) }
-          : c,
-      ),
-    }))
+    set((state) => {
+      // 카드가 지운 모습을 보고 있었으면 기본 모습으로 돌아간다(소품 모습 지우기와 같다).
+      const { [characterId]: picked, ...rest } = state.selectedCharacterAppearances
+      return {
+        characterAssets: state.characterAssets.map((c) =>
+          c.characterId === characterId
+            ? { ...c, appearances: c.appearances.filter((a) => a.appearanceKey !== appearanceKey) }
+            : c,
+        ),
+        selectedCharacterAppearances: picked === appearanceKey ? rest : state.selectedCharacterAppearances,
+      }
+    })
   },
 
   // 후보 히스토리에서 이전 이미지를 선택본으로 되돌린다(#owner-keep-prev 2026-08-31) —
@@ -3157,6 +3197,7 @@ export const useArtistStore = create<ArtistState>((set, get) => ({
       imagesStarted: null,
       shotCount: 0,
       selectedCharacterId: null,
+      selectedCharacterAppearances: {},
       selectedLocationId: null,
       selectedLocationAppearances: {},
       generatingViews: [],
