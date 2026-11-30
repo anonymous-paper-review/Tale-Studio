@@ -6,6 +6,7 @@ import type { DirectorCanvasUpdate } from '@/stores/director-store'
 const db = vi.hoisted(() => ({
   inserts: [] as Array<Record<string, unknown>>,
   orderUpdates: [] as Array<{ shotId: string; sortOrder: unknown }>,
+  failInsert: false,
 }))
 vi.mock('@/lib/chat-persistence', () => ({ saveChatMessage: vi.fn(), saveChatTrace: vi.fn(), saveChatTracePatch: vi.fn(), loadLatestChatTrace: vi.fn() }))
 vi.mock('@/lib/shots-cache', async (importOriginal) => ({ ...await importOriginal<typeof import('@/lib/shots-cache')>(), invalidateShots: vi.fn(async () => undefined) }))
@@ -26,7 +27,11 @@ vi.mock('@/lib/supabase/client', () => ({
         },
       }
       return {
-        insert: async (row: Record<string, unknown>) => { if (table === 'shots') db.inserts.push(row); return { error: null } },
+        insert: async (row: Record<string, unknown>) => {
+          if (table === 'shots' && db.failInsert) return { error: { message: 'denied' } }
+          if (table === 'shots') db.inserts.push(row)
+          return { error: null }
+        },
         update: (next: Record<string, unknown>) => { patch = next; return query },
         delete: () => query,
         select: () => query,
@@ -90,6 +95,7 @@ beforeEach(() => {
   vi.clearAllMocks()
   db.inserts.length = 0
   db.orderUpdates.length = 0
+  db.failInsert = false
   calls = []
   vi.stubGlobal('fetch', vi.fn(async (input: unknown, init?: { body?: unknown }) => {
     const url = String(input)
@@ -208,6 +214,25 @@ describe('Director 채팅으로 샷 만들기 — 말한 자리에 넣고 번호
     const added = director.getState().nodes.filter((node) => isShotData(node.data) && node.data.parentSceneNodeId === own)
     expect(added).toHaveLength(1)
     expect(isShotData(added[0].data) && added[0].data.writerShotId).toBeNull()
+  })
+
+  // 왜: 저장이 실패하면 Storyboard 쪽 목록은 되돌려지지만, 저장을 기다리는 사이 동기화가 화면에 넣은 샷으로 캔버스 카드를 만들었을 수 있다 —
+  //   "넣었어요"처럼 남지 않게 넣지 못했다고 말하고, 저장된 보드(DB)로 다시 읽어 그 카드를 치운다. 러프도 그리지 않는다.
+  it('새 샷 저장이 실패하면 넣지 못했다고 말하고, 저장된 보드로 다시 읽어 그 샷 카드를 남기지 않으며 러프도 그리지 않는다', async () => {
+    db.failInsert = true
+    const hydrate = vi.fn(async () => undefined)
+    const original = director.getState().hydrateFromDb
+    director.setState({ hydrateFromDb: hydrate })
+    try {
+      await ask('샷3 앞에 샷 만들어줘', [{ type: 'addShot', sceneId: nodeIds.sc_02, story: '수민이 휴대폰을 집어 든다.', beforeShotId: nodeIds.sh_02_03 }])
+    } finally {
+      director.setState({ hydrateFromDb: original })
+    }
+    expect(boardOrder()).toEqual(['sc_01/sh_01_01', 'sc_01/sh_01_02', 'sc_02/sh_02_03'])
+    expect(saidAll()).toContain(translate('ko', "Couldn't add the shot. The change was rolled back."))
+    expect(saidAll()).not.toContain('자리에 넣었어요')
+    expect(hydrate).toHaveBeenCalledWith('p-add')
+    expect(roughCalls()).toEqual([])
   })
 
   // 왜: 같은 답에서 새 샷을 임시 id 로 가리키는 다음 고침(그림 만들기 등)이 그 새 샷에 걸려야 한다.

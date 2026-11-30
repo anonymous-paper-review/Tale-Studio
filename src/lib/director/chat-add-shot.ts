@@ -158,6 +158,8 @@ export async function placeDirectorChatShots(
     })
     if (!shotId) {
       say(translate(ctx.locale, "Couldn't add the shot. The change was rolled back."))
+      // 저장을 기다리는 사이 동기화(Pass 2)가 화면에 넣은 샷으로 캔버스 카드를 만들었을 수 있다 — 저장된 보드(DB)로 다시 읽어 치운다.
+      void useDirectorCanvasStore.getState().hydrateFromDb(ctx.projectId).catch(() => undefined)
       continue
     }
     const after = useWriterStore.getState()
