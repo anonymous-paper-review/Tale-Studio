@@ -5,18 +5,21 @@
 //     실사 그림체(사진 길, resolvePhotoLook)는 main 실사 지시문과 같은 실제 사진 문장 · 그 그림체 색감 문장을 싣고, 다른 그림체는 그 그림의 그림체를 지키게 한다.
 //   서버 · 화면 어디서나 불러도 되는 순수 파일이다. 약속: tests/writer/real-arrow-prompts.test.ts
 import { hasPhotoTexture, PHOTO_TEXTURE_PEOPLE, PHOTO_TEXTURE_PLACE } from '@/lib/style-facets/photo-sheet-line'
+import { SCENE_WRITING_NOT_A_MARK, sceneWritingAsIn } from '@/lib/director/scene-writing'
 
 /** 실사 끝 장을 그리는 그림 AI — 콘티 끝 장 ②와 같다(오너 Q1 "2번 shot이 제일 성능이 좋아" · Q3). */
 export const REAL_END_MODEL = 'openai/gpt-image-2/edit'
 
-/** 밑층 — 실사 가운데 장에서 그린 표시만 지운다(그림체 · 빛 · 사람은 그대로). */
+/** 밑층 — 실사 가운데 장에서 그린 표시만 지운다(그림체 · 빛 · 사람은 그대로). 휴대폰 화면 · 간판 · 쪽지 글자는 그린 표시가 아니다(오너 2026-12-01). */
 export const REAL_STRIP_ARROWS_PROMPT =
   'Remove every arrow, motion line, dashed path, direction indicator and text label drawn on top of this picture. ' +
+  `${SCENE_WRITING_NOT_A_MARK} ` +
   'Keep everything else exactly identical: the same framing, the same people in the same poses, the same background, ' +
   'and the same rendering style, light, colors and detail. Do not add any text, marks or borders. Return only the cleaned picture.'
 
 const CARRY = 'Carry the movement its full extent, not a barely-changed copy, and keep everything not mentioned where it is.'
-const NO_MARKS = 'No text, letters, numbers, arrows or marks anywhere.'
+// 그림 위에 쓴 글자 · 표시만 막고 시작 장의 장면 글자는 그대로 — 예전 "어디에도 글자 없음"은 휴대폰 화면 글자를 지웠다(오너 2026-12-01).
+const NO_MARKS = `No arrows, marks or text drawn over the picture. ${sceneWritingAsIn('this picture', ' unless the movement changes it')}`
 const NO_PEOPLE = 'There are no people in this shot; do not add any person or figure.'
 
 export interface RealEndPlanInput {
