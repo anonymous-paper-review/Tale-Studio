@@ -7,6 +7,7 @@ import { gridMovementLines, stripMovementLines } from '@/lib/director/direction-
 import { STILL_NO_MARKS_LINE, STILL_PANEL_RULE, clipWords, leftToRight, type StillLabel } from '@/lib/director/still-prompt'
 import { assetAuthorityClause, type CharacterRefLabel } from '@/lib/director/storyboard-strip'
 import { hasPhotoTexture, PHOTO_TEXTURE_PEOPLE, PHOTO_TEXTURE_PLACE } from '@/lib/style-facets/photo-sheet-line'
+import { NO_STORYBOARD_TEXT, SCENE_WRITING_FROM_ROUGH, SCENE_WRITING_FROM_SHEET } from '@/lib/director/scene-writing'
 
 /** 인물 줄 라벨 — 이름 · 러프 자리 · 자세에 더해 짧은 겉모습, 시작 · 끝 칸에서 있고 없음, 좌우 차례(still-prompt stillCharacterLabel). */
 export interface PhotoCharacterLabel extends CharacterRefLabel {
@@ -23,9 +24,10 @@ export interface PhotoLookText {
   clause: string | null
 }
 
-/** 마지막 줄: 어느 칸에도 글자 없음 + 연필 그림의 흔적 없음. 연필 러프는 구도 · 자세 · 화살표만 나르고 결과에는 남지 않는다. */
+/** 마지막 줄: 그림 위에 쓴 콘티 글자 없음 + 장면 속 글자는 남김 + 연필 그림의 흔적 없음. 연필 러프는 구도 · 자세 · 화살표만 나르고 결과에는 남지 않는다.
+ *  예전 "어느 칸에도 글자 · 숫자 없음"과 흔적 목록의 손글씨는 휴대폰 화면 · 쪽지 글자까지 지웠다(오너 2026-12-01) — scene-writing.ts. */
 const noTextLine = (kind: keyof typeof STILL_NO_MARKS_LINE) =>
-  `- No text, letters or numbers anywhere in the sheet. Nothing of the pencil drawing may remain: no pencil lines, hatching, sketch outlines, paper texture or handwriting in any panel. ${STILL_NO_MARKS_LINE[kind]}`
+  `- ${NO_STORYBOARD_TEXT} ${kind === 'grid' ? SCENE_WRITING_FROM_SHEET : SCENE_WRITING_FROM_ROUGH} Nothing of the pencil drawing may remain: no pencil lines, hatching, sketch outlines or paper texture in any panel. ${STILL_NO_MARKS_LINE[kind]}`
 
 /** 러프는 도면, 생김새는 사진 — 사람이 없는 샷에는 사람 이야기(사람 수 · 자세 · 피부)를 넣지 않는다. */
 const photoStillLine = (noPeople: boolean) =>
@@ -169,7 +171,7 @@ export function buildPhotoStripPrompt(
           staticHoldLine(noPeople),
         ]
       : [
-          `- Middle panel: the exact same image as the ${p1.toLowerCase()} panel, with only the SAME direction ARROWS from reference panel 2 drawn on top as thin, clean overlay lines. Copy no words, labels or notes from reference panel 2 — its handwriting is an instruction for you, not part of the picture. Never invent arrows that are not in reference panel 2 — if the rough sheet has no arrows (a static hold), the middle panel stays clean with no annotation.`,
+          `- Middle panel: the exact same image as the ${p1.toLowerCase()} panel, with only the SAME direction ARROWS from reference panel 2 drawn on top as thin, clean overlay lines. Copy none of the words, labels or notes drawn over reference panel 2 — that handwriting is an instruction for you, not part of the picture. Never invent arrows that are not in reference panel 2 — if the rough sheet has no arrows (a static hold), the middle panel stays clean with no annotation.`,
           `- ${p3} panel: a photograph of the END frame — the same shot after the motion completes, matching reference panel 3's composition exactly. Reproduce panel 3's arrived state faithfully: every element the motion changed (a drawer now open, a figure now moved or turned, an object now displaced) must be shown in its completed end state. If the shot contains two or more movements, show ALL of them completed — never repeat the ${p1.toLowerCase()} panel's state. It has no arrows or marks drawn on it.`,
         ]),
     `- Every panel keeps its reference panel's exact shot size and camera distance — never push in, pull out or reframe: an extreme close-up stays an extreme close-up, a full shot stays a full shot, and each figure's size within the frame stays the same as in the reference. If reference panel 3 is framed closer or wider than reference panel 1, keep that difference.`,
@@ -270,7 +272,7 @@ export function buildPhotoGridPrompt(
     `- The output MUST be the same single 4x3 sheet — keep the sheet layout and every panel border exactly where they are; draw only inside the panels; never add any decoration outside the sheet.`,
     photoStillLine(noPeople),
     ...textureLines(clause, noPeople),
-    `- Each column stays the same shot: same camera setup, framing, composition and poses as its reference column. Rows keep their START/DIRECTION/END roles. Row 2 is row 1's picture with only the direction ARROWS from reference row 2 drawn as thin, clean overlay lines — copy no words, labels or notes from the reference; its handwriting is an instruction for you, not part of the picture. Rows 1 and 3 have no arrows or marks drawn on them.`,
+    `- Each column stays the same shot: same camera setup, framing, composition and poses as its reference column. Rows keep their START/DIRECTION/END roles. Row 2 is row 1's picture with only the direction ARROWS from reference row 2 drawn as thin, clean overlay lines — copy none of the words, labels or notes drawn over the reference; that handwriting is an instruction for you, not part of the picture. Rows 1 and 3 have no arrows or marks drawn on them.`,
     `- Row 3 of each column = that shot's END: reproduce reference row 3's arrived state faithfully — every element the motion changed (a figure now moved or turned, an object now displaced) must be shown in its completed end state; if a column's motion has two or more movements, show ALL of them completed. Never repeat that column's row 1 state in row 3${holds.some(Boolean) ? ' (except in a static-hold column)' : ''}, and never invent a different composition for it.`,
     `- Every panel keeps its reference panel's exact shot size and camera distance — never push in, pull out or reframe: an extreme close-up stays an extreme close-up, a full shot stays a full shot, and each figure's size within the frame stays the same as in the reference. If a column's reference row 3 is framed closer or wider than its row 1, keep that difference.`,
     noPeople ? STILL_PANEL_RULE.noPeople : STILL_PANEL_RULE.grid,

@@ -16,9 +16,10 @@ export const STILL_PANEL_RULE = {
   noPeople: '- The pencil panels decide the framing and where things stand. If any other line here says otherwise about that, follow the panels.',
 } as const
 
-/** 화살표 · 움직임 표시 · 글자 모양이 남지 않게(연출 칸 밖으로 샌 것, 2026-11-23). */
+/** 화살표 · 움직임 표시가 남지 않게(연출 칸 밖으로 샌 것, 2026-11-23).
+ *  "간판 · 화면에 글자 없음"은 뺐다 — 휴대폰 화면 글자가 지워졌다(오너 2026-12-01). 장면 글자 규칙은 scene-writing.ts. */
 const noMarksLine = (where: string) =>
-  `Arrows belong only in ${where}; if a pencil START or END panel has arrows, motion lines, shake marks or speed marks, they are annotations: leave them out; signs and screens carry no lettering or letter-like shapes.`
+  `Arrows belong only in ${where}; if a pencil START or END panel has arrows, motion lines, shake marks or speed marks, they are annotations: leave them out.`
 export const STILL_NO_MARKS_LINE = { strip: noMarksLine('the middle (DIRECTION) panel'), grid: noMarksLine('row 2 (the DIRECTION row)') } as const
 
 // ── 앞 샷 인용 ────────────────────────────────────────────────────────────
