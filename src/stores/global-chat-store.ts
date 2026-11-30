@@ -77,6 +77,7 @@ import { useBoardUiStore } from '@/features/writer/board-ui-store'
 import { boardNodeNames } from '@/features/director/node-label'
 import { currentDirectorText, directorShotRefs, directorTextEditLines, remakeTakeCosts, shotLabelOf, shotListLabel, splitDirectorTextEdits, textBoundShotIds, type DirectorTextEdit } from '@/lib/director/lumi-chat-runs'
 import { answeredShotNumbers, askedBackShotNumbers, asksRemake, groundVideoRequest, namedShotNumbers, type VideoGrounding } from '@/lib/director/chat-video-targets'
+import { placeDirectorChatShots } from '@/lib/director/chat-add-shot'
 import { directorPendingContext, directorProgressLine, directorQuickChipOf, directorShotStatesNow, quickChipTargets, type DirectorQuickChip } from '@/lib/director/lumi-quick-chips'
 import { activeJobsSnapshot } from '@/lib/generation-queue'
 import { handoffToStage } from '@/lib/stage-nav'
@@ -4650,12 +4651,19 @@ export const useGlobalChatStore = create<GlobalChatState>((set, get) => ({
         //   "끝난 결과가 글이면 전후 비교 후 변화 채택" — 전 · 후를 보이고 [적용]을 눌러야 바뀐다. 설정 · 연결 · 새 노드는 지금처럼 바로.
         //   약속: tests/director/lumi-chat-runs.test.ts
         if (Array.isArray(data.updates)) {
-          const updates = data.updates as DirectorCanvasUpdate[]
           const lumiSays = (content: string) => {
             if (!isCurrentSession()) return
             set((state) => ({ messages: [...state.messages, { id: makeId(), stage, role: 'model' as const, content }] }))
             if (projectId) saveChatMessage(projectId, stage, 'model', content)
           }
+          // 샷 만들기(오너 2026-12-01 "기존 shot 앞에 만들어 달라고 하면 … 잘못된 위치") — Storyboard 씬에 넣는 샷은 먼저 말한 자리에 Storyboard 샷으로 저장한다.
+          //   뒤 번호가 밀리고 다시 열어도 남는다. 아래 막이 · 보드 이름 · 적용은 넣은 뒤의 보드를 본다(lib/director/chat-add-shot).
+          const placed = projectId
+            ? await placeDirectorChatShots(data.updates as DirectorCanvasUpdate[], { projectId, locale: contentLocale() })
+            : { updates: data.updates as DirectorCanvasUpdate[], lines: [] }
+          if (!isCurrentSession()) return
+          for (const line of placed.lines) lumiSays(line)
+          const updates = placed.updates
           const before = useDirectorCanvasStore.getState()
           const names = directorBoardNames(contentLocale())
           const blank = (node: DirectorNode) => isShotData(node.data) && node.data.storyboardImage?.status !== 'completed' && node.data.storyboardImage?.status !== 'generating'

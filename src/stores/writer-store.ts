@@ -261,6 +261,9 @@ interface WriterState {
     opts?: { afterShotId?: string | null; fields?: Partial<Shot>; origin?: AddedShotOrigin },
   ) => Promise<string | null>
   deleteShot: (shotId: string) => Promise<void>
+  /** 다른 화면(Director)이 샷 표에서 지운 샷 · 씬을 이 목록에서도 뺀다(지우기가 저장된 뒤에만 부른다) — 보드 번호가 바로 당겨지고,
+   *  지운 샷 id 는 새 샷에 다시 주지 않는다(오너 2026-12-01 "밀거나 땡기기"). 지금 프로젝트가 아니면 아무것도 안 한다. */
+  forgetRemoved: (projectId: string, removed: { shotIds: readonly string[]; sceneIds: readonly string[] }) => void
   recomputeSceneDuration: (sceneId: string) => void
   // opts.afterSceneId: undefined=맨 끝 append(기존 동작), null=맨 앞, sceneId=그 씬 뒤에 삽입.
   addScene: (
@@ -562,6 +565,26 @@ export const useWriterStore = create<WriterState>((set, get) => ({
     retireShots(projectId, [shotId])
     void invalidateShots(projectId)
     get().recomputeSceneDuration(target.sceneId)
+  },
+
+  forgetRemoved: (projectId, removed) => {
+    if (useProjectStore.getState().projectId !== projectId) return
+    const shotIds = new Set(removed.shotIds)
+    const sceneIds = new Set(removed.sceneIds)
+    const gone = get().shots.filter((s) => shotIds.has(s.shotId) || sceneIds.has(s.sceneId))
+    const sceneGone = (get().sceneManifest?.scenes ?? []).some((s) => sceneIds.has(s.sceneId))
+    if (gone.length === 0 && !sceneGone) return
+    set((state) => ({
+      shots: state.shots.filter((s) => !shotIds.has(s.shotId) && !sceneIds.has(s.sceneId)),
+      sceneManifest: state.sceneManifest && sceneGone
+        ? { ...state.sceneManifest, scenes: state.sceneManifest.scenes.filter((s) => !sceneIds.has(s.sceneId)) }
+        : state.sceneManifest,
+    }))
+    retireShots(projectId, gone.map((s) => s.shotId))
+    // 남은 씬의 길이는 Writer 지우기(deleteShot)와 같이 다시 센다. 지운 씬은 셀 것이 없다.
+    for (const sceneId of new Set(gone.map((s) => s.sceneId))) {
+      if (!sceneIds.has(sceneId)) get().recomputeSceneDuration(sceneId)
+    }
   },
 
   // shot 변경 후 해당 scene 길이를 shot duration 합으로 재계산 (persistShotsToDb 와 동일 규칙 — CRUD 동기화).

@@ -10,7 +10,6 @@ import {
   useDirectorCanvasStore,
   hasPendingDirectorPositionSaves,
   nextScenePosition,
-  nextShotPosition,
 } from '@/stores/director-store'
 import { isShotData, type ShotNodeData } from '@/types/director'
 import {
@@ -18,15 +17,10 @@ import {
   isDefaultLighting,
 } from '@/lib/writer/shot-config-from-design'
 import type { CameraConfig, LightingConfig } from '@/types/shot'
+import { addWriterShotNode, writerDirectorPromptSource, writerShotAssetIds } from '@/lib/director/writer-shot-node'
 
-type WriterPromptSource = {
-  prompt?: string | null
-  actionDescription?: string | null
-}
-
-export function writerDirectorPromptSource(shot: WriterPromptSource): string {
-  return shot.prompt || shot.actionDescription || ''
-}
+// 샷 노드 만들기 · 프롬프트 원천은 Director 채팅의 샷 만들기와 같이 쓴다(lib/director/writer-shot-node, 2026-12-01).
+export { writerDirectorPromptSource }
 
 function normalizePromptForMigration(value: string | null | undefined): string {
   return (value ?? '').trim()
@@ -396,20 +390,8 @@ export function useWriterDirectorSync() {
     }
 
     // ── Pass 2: Shot 노드 (프롬프트 + 에셋 바인딩) ──────────────────────
-    // 등장 캐릭터: Shot.characters 우선. 씬 캐스트 폴백은 **미정의(null/undefined)일 때만** —
-    // #w-b(2026-08-31 오너 확정, 실측 sh_03_09): 빈 배열([])은 "이 샷에 인물 없음"이라는 명시적
-    //   사실인데 옛 코드는 length 로 판정해 씬 캐스트로 폴백했다 → 순수 풍경 샷에 주연 시트가
-    //   동봉돼 모델이 빈 풍경에 인물을 그려 넣었다.
-    // 등록(asset-storage, Pass 0 hydrate)된 것만 바인딩 — 어댑터가 id === characterId/locationId로 등록.
-    const resolveAssetIds = (shot: (typeof shots)[number]) => {
-      const scene = manifest.scenes.find((s) => s.sceneId === shot.sceneId)
-      const sourceCharIds = shot.characters ?? scene?.charactersPresent ?? []
-      return {
-        characterAssetIds: sourceCharIds.filter((cid) => assets.getCharacter(cid)),
-        worldAssetIds:
-          scene?.location && assets.getWorld(scene.location) ? [scene.location] : [],
-      }
-    }
+    // 등장 캐릭터 · 배경 바인딩 규칙(#w-b: 빈 배열은 "인물 없음", 씬 캐스트 폴백은 미정의일 때만)은 writerShotAssetIds 에 있다.
+    const resolveAssetIds = (shot: (typeof shots)[number]) => writerShotAssetIds(shot, manifest, assets)
 
     for (const shot of shots) {
       const sourcePrompt = writerDirectorPromptSource(shot)
@@ -448,36 +430,8 @@ export function useWriterDirectorSync() {
         continue
       }
 
-      const parent = cur.nodes.find(
-        (n) => n.data.kind === 'scene' && n.data.writerSceneId === shot.sceneId,
-      )
-      if (!parent) continue // 부모 Scene이 아직 없으면 skip (다음 진입에 재시도)
-
-      const { characterAssetIds, worldAssetIds } = resolveAssetIds(shot)
-
-      const pos = nextShotPosition(cur, parent.id)
-      const id = dir.addShotNode(parent.id, pos, shot.shotId)
-
-      const patch: Partial<ShotNodeData> = {
-        writerShotId: shot.shotId,
-        // rich 생성 프롬프트 우선(구도·의상·인물 명시) → 없으면 actionDescription 폴백.
-        derivedPrompt: sourcePrompt,
-        promptMigratedV2: true,
-        characterAssetIds,
-        worldAssetIds,
-        camera:
-          shotConfigs[shot.shotId] && isDefaultCamera(shot.camera)
-            ? shotConfigs[shot.shotId]!.camera_config
-            : shot.camera,
-        lighting:
-          shotConfigs[shot.shotId] && isDefaultLighting(shot.lighting)
-            ? shotConfigs[shot.shotId]!.lighting_config
-            : shot.lighting,
-        // #4: Writer가 설계한 샷 길이를 노드로 전달 (영상 duration + Veo 트림의 근원)
-        durationSeconds: shot.durationSeconds ?? 5,
-      }
-      if (shot.cameraPreset) patch.cameraPreset = shot.cameraPreset
-      dir.updateNodeData<'shot'>(id, patch)
+      // 부모 Scene이 아직 없으면 만들지 않는다(다음 진입에 재시도) — 자리 · 칸은 Director 채팅의 샷 만들기와 같은 규칙(writer-shot-node).
+      addWriterShotNode(shot, manifest, shotConfigs, assets)
     }
 
     // ── 처음 정렬(오너 2026-11-16): 카드가 갖춰진 지금 DB 에 저장된 씬 · 샷 자리가 있는지 읽기 시작한다(아래 Pass 2.5 의 DB 읽기와 함께 돈다) ──
