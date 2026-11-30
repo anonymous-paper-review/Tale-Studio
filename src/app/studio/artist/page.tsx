@@ -55,6 +55,7 @@ import { VersionHistoryDialog } from '@/features/artist-room/version-history-dia
 import { completeVersionBlock, useArtistVersionStore, versionsNeedRefresh } from '@/stores/artist-version-store'
 import { regenOverlayDescription, regenStepLines, versionStyleLabel } from '@/lib/artist/style-versions'
 import { propsAutoDrawOpen } from '@/lib/artist/props'
+import { ArtistBoardEnd } from '@/features/artist/artist-board-end'
 import { ARTIST_SECTIONS, activeArtistSection, artistDataLoading, artistSectionCounts, artistSectionId, jumpToArtistSection, keyScrollsArtistBoard, shownArtistSection, type ArtistSection } from '@/lib/artist/card-filter'
 
 /** 움직임 줄이기 설정 — 켜져 있으면 바로가기가 미끄러지지 않는다(D13). */
@@ -814,7 +815,7 @@ export default function VisualPage() {
             </section>
           ))}
 
-          <div className="flex flex-wrap items-start justify-end gap-3" data-testid="artist-next-row">{nextRow}</div>
+          <ArtistBoardEnd>{nextRow}</ArtistBoardEnd>
         </div>
       </div>
 

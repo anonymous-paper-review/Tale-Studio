@@ -47,8 +47,9 @@ vi.mock('@/lib/generation-queue', async (original) => ({
 
 import { ShotNode } from '@/features/director/canvas-nodes/ShotNode'
 import { VideoNode } from '@/features/director/canvas-nodes/VideoNode'
-import { VersionStrip } from '@/components/version-history/version-history-hover'
+import { HistoryBoxRoom, VersionStrip } from '@/components/version-history/version-history-hover'
 import { BaseNode } from '@/features/director/canvas-nodes/BaseNode'
+import { collapseVideoCards } from '@/lib/director/video-card-stack'
 import { StoryboardGridView } from '@/features/director/canvas-views/StoryboardGridView'
 import { withStoryboardVersion } from '@/lib/director/storyboard-image-versions'
 import { useDirectorCanvasStore as director } from '@/stores/director-store'
@@ -180,6 +181,26 @@ describe('같이 정한 것', () => {
 })
 
 describe('혼자 정한 것', () => {
+  it('스토리보드 보기 목록 끝에 기록 상자가 들어갈 빈 자리를 두어, 맨 끝까지 내린 마지막 줄 카드의 상자도 카드 아래에 다 보인다', () => {
+    // 왜: 목록을 끝까지 내렸거나 샷이 적으면 마지막 줄 카드의 상자가 화면 아래로 잘렸다(검토 rev-director 3).
+    hooks.cursor = 0
+    const board = elements((StoryboardGridView as (props: Record<string, unknown>) => ReactNode)({ zoomLevel: 3, onZoomLevelChange: () => {} }))
+    expect(board.filter((el) => el.type === HistoryBoxRoom)).toHaveLength(1)
+  })
+
+  it('아직 만들지 않은 새 Take 가 카드가 되면 기록 상자는 그 Take 를 지금 칸으로 두고 다 만든 Take 를 그 뒤에 보인다', () => {
+    // 왜: Lumi 가 더해 둔 Take 가 카드가 되어도 지난 영상은 상자에서 보고 고른다(검토 rev-director 2).
+    done(shotId, 1)
+    done(shotId, 2)
+    const pending = director.getState().addVideoTake(shotId)!
+    director.getState().updateNodeData<'video'>(pending, { takeNumber: 3, createdAt: '2026-11-26T03:00:00Z' })
+    const drawn = collapseVideoCards(director.getState().nodes).filter((n) => n.data.kind === 'video')
+    expect(drawn.map((n) => n.id)).toEqual([pending])
+    const hover = hoverOf(renderVideoNode(pending))
+    expect(labels(hover)).toEqual(['Take 3', 'Take 2', 'Take 1'])
+    expect(currents(hover)).toEqual([true, false, false])
+  })
+
   it('러프만 있는 노드는 판 기록이 없어 줄이 뜨지 않는다', () => {
     // 왜: 러프(콘티)는 다시 그리면 덮어써 지난 판이 없다(혼자 정한 것 l).
     //   리드 통합(2026-11-26): "러프 보기 카드" 경우는 D1(스토리보드 보기는 늘 실사, 저장된 러프 값을 읽지 않음)로 없어져 뺐다.

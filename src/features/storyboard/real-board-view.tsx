@@ -20,7 +20,7 @@ import { useBoardUiStore } from '@/features/writer/board-ui-store'
 import { StoryboardDirectorDialog } from '@/features/writer/storyboard-director-dialog'
 import { handOverToDirector } from '@/features/writer/storyboard-director'
 import { RealShotCard } from '@/features/storyboard/real-shot-card'
-import { VersionHistoryHover, imageVersionCards } from '@/components/version-history/version-history-hover'
+import { VersionHistoryHover, HistoryBoxRoom, imageVersionCards } from '@/components/version-history/version-history-hover'
 import { currentImageVersion, historyStrip, pastImageVersions } from '@/lib/version-history'
 import type { StoryboardImage } from '@/types/director'
 import { RealShotDialog } from '@/features/storyboard/real-shot-dialog'
@@ -450,6 +450,8 @@ export function RealBoardView() {
               </section>
             )
           })}
+          {/* 마지막 줄 카드의 기록 상자도 카드 아래에 다 보이게 보드 끝에 상자가 들어갈 빈 자리(검토 rev-director 3). */}
+          <HistoryBoxRoom />
         </div>
       </ScrollArea>
       {overlays}

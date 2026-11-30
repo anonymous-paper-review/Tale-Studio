@@ -61,6 +61,14 @@ describe('Artist 지난 그림 줄', () => {
     expect(render(candidates, 'https://media.test/now.png')).toContain('>3시간 전<')
   })
 
+  it('카드 그림이 남은 후보에 없으면(시트를 따로 만든 경우) 지금 칸은 이름 없이 "지금" 표시만 보인다', () => {
+    // 왜: 이름도 "지금", 그림 위 표시도 "지금"이라 같은 말이 두 번 보였다(검토 rev-director 11).
+    const out = render([cand('a', 5), cand('b', 3)], 'https://media.test/sheet.png')
+    expect([...out.matchAll(/data-id="([a-z]+)"/g)].map((m) => m[1])).toEqual(['current', 'b', 'a'])
+    expect(out.match(/>Current</g)).toHaveLength(1)
+    expect(cardTag(out, 'current')).toContain('title="Current"')
+  })
+
   it('다른 작품 스타일 판에서 그린 지난 그림은 흐리게 보이고, 마우스를 올리면 어느 판 · 스타일인지 보인다', () => {
     // 왜: 작품 스타일은 하나라 다른 스타일 그림은 채택할 수 없다(10/28 오너) — 상세 기록의 [불러오기]가 꺼지는 것과 같은 판정 · 같은 말.
     const switchedAt = new Date(NOW.getTime() - 10 * 3600_000).toISOString()
