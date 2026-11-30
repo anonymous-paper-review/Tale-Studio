@@ -56,8 +56,7 @@ export interface WriterRunStatusLight {
   created_at: string;
   // state._timings (jsonb) — 단계별 소요시간. 없으면 null.
   timings: Record<string, StageTiming> | null;
-  // state.shotCheck.issues (jsonb) — #coverage-first 연출 점검 노출용. 미완주면 null.
-  shot_issues: Array<{ category?: string; severity?: string; location?: string; message?: string; suggestion?: string }> | null;
+  // (state.shotCheck.issues 는 더 읽지 않는다 — 연출 점검을 화면에 보내지 않는다, 2026-12-01 오너. 점검 결과는 실행 기록에 남는다.)
   // state.input.treatmentDraft (text) — 새 프로젝트의 트리트먼트 초안(아직 넘기지 않음, 2026-10-02 시안 v04). 넘기면 지워진다.
   draft?: string | null;
   // state._proseLocked (text) — 새 Writer 에서 산문을 확정한 실행(2026-10-20 단계 열림 규칙이 쓴다).
@@ -65,7 +64,7 @@ export interface WriterRunStatusLight {
 }
 
 const STATUS_LIGHT_COLUMNS =
-  'status,current_stage,completed_units,total_units,error,updated_at,created_at,engine:state->input->>writerEngine,timings:state->_timings,shot_issues:state->shotCheck->issues,draft:state->input->>treatmentDraft,prose_locked:state->>_proseLocked';
+  'status,current_stage,completed_units,total_units,error,updated_at,created_at,engine:state->input->>writerEngine,timings:state->_timings,draft:state->input->>treatmentDraft,prose_locked:state->>_proseLocked';
 
 /**
  * 새 run 행 삽입 (status 'running', state={input}, completed_units 0).

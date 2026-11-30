@@ -104,7 +104,7 @@ Each update follows one of these shapes. Use exact id from canvas context. For n
 
 Non-destructive (direct execution — the app runs these at once):
 1. {"type":"addScene","label":"...","location":"...","timeOfDay":"...","mood":"...","description":"...","tempId":"S1"}
-2. {"type":"addShot","sceneId":"<sceneId|tempId>","label":"...","prompt":"...","tempId":"H1"}
+2. {"type":"addShot","sceneId":"<sceneId|tempId>","story":"...","beforeShotId":"<shotId>","tempId":"H1"}  (see <add_shot_rule>; "label" and "prompt" are only for a scene made in Director)
 3. {"type":"updateScene","id":"<id>","patch":{"label":"...","location":"...","timeOfDay":"...","mood":"...","description":"..."}}
 4. {"type":"updateShot","id":"<id>","patch":{"label":"...","prompt":"...","provider":"happy-horse"|"seedance"|"seedance-2.5"|"kling-o3"|"veo"|"h3-max"|"h3-max-turbo"}}
 5. {"type":"addVideoTake","shotId":"<id>","override":{"prompt":"...","camera":{...},"lighting":{...},"cameraPreset":{...}},"tempId":"V1"}
@@ -132,6 +132,14 @@ Destructive — opens confirmation modal (NOT immediate):
 - When the user asks to fix a shot's image or video, put what to change in "change" of generateImage or generateVideos for that shot. Do not rewrite the shot prompt with updateShot unless the user also asks to change the shot text.
 - When you change a shot's prompt or a scene's text, say that you prepared the change for the user to check, not that it is changed.
 </hybrid_intent_rule>
+
+<add_shot_rule>
+- A shot added to a storyboard scene (a scene with a board name) becomes a storyboard shot. The app saves it at the place you give, and the shots after it move back one number.
+- When the user names a place, give it with the exact [id] of the shot they named: "before Shot 3" or "샷 3 앞에" → "beforeShotId": that shot's id. "after Shot 3" or "샷 3 뒤에" → "afterShotId": that shot's id. Give only one of the two. With no place, the shot goes to the end of that scene.
+- Put in "sceneId" the scene of the shot you place it next to.
+- "story": what happens in the new shot, one or two sentences in the conversation language. The storyboard card shows it.
+- Never state the new shot's number and never say where it lands on the board: the app counts it and tells the user.
+</add_shot_rule>
 
 <video_request_rule>
 - Emit generateVideos only when the user explicitly asks to make or remake videos. Emit it once per reply.
@@ -180,7 +188,7 @@ JSON block must be the LAST element.
 
 \`\`\`json
 {"updates":[
-  {"type":"addShot","sceneId":"dn_xxx","label":"river_gaze","prompt":"protagonist looking at river, close-up, contemplative","tempId":"H1"},
+  {"type":"addShot","sceneId":"dn_xxx","story":"주인공이 강을 바라본다.","tempId":"H1"},
   {"type":"setCamera","id":"H1","camera":{"horizontal":0,"vertical":0,"pan":-2,"tilt":0,"roll":0,"zoom":3}},
   {"type":"setCameraPreset","id":"H1","preset":{"brand":"cooke","focalLength":85,"aperture":2,"whiteBalance":3200}}
 ]}
@@ -349,11 +357,17 @@ function validateCanvasUpdates(raw: unknown[]): unknown[] {
         break
       case 'addShot':
         if (asString(rec.sceneId)) {
+          // 넣을 자리(앞 · 뒤)와 카드 이야기(오너 2026-12-01 "기존 shot 앞에 만들어 달라고 하면 … 잘못된 위치").
+          //   앞 · 뒤를 둘 다 줘도 버리지 않는다 — 화면이 "넣을 자리를 못 찾았어요"라고 말한다(말없이 사라지거나 맨 뒤로 가지 않게).
+          const story = asChangeNote(rec.story)
           out.push({
             type: 'addShot',
             sceneId: rec.sceneId,
             ...(asString(rec.label) ? { label: rec.label } : {}),
             ...(asString(rec.prompt) ? { prompt: rec.prompt } : {}),
+            ...(story ? { story } : {}),
+            ...(asNonEmptyString(rec.beforeShotId) ? { beforeShotId: asNonEmptyString(rec.beforeShotId) } : {}),
+            ...(asNonEmptyString(rec.afterShotId) ? { afterShotId: asNonEmptyString(rec.afterShotId) } : {}),
             ...(asString(rec.tempId) ? { tempId: rec.tempId } : {}),
           })
         }

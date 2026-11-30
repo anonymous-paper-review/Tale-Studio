@@ -1466,6 +1466,11 @@ export type DirectorCanvasUpdate =
       sceneId: string
       label?: string
       prompt?: string
+      /** 카드 이야기(채팅 언어) — Storyboard 씬에 넣는 샷의 글(오너 2026-12-01). */
+      story?: string
+      /** 넣을 자리 — 이 샷 바로 앞 · 뒤(노드 id 또는 보드 샷 id). 둘 다 오면 자리를 못 찾은 것으로 본다(lib/director/chat-add-shot). */
+      beforeShotId?: string
+      afterShotId?: string
       tempId?: string
     }
   | {
@@ -3344,6 +3349,11 @@ export const useDirectorCanvasStore = create<DirectorCanvasState>()(
               .eq('project_id', projectId)
               .in('scene_id', sceneIdsToDelete)
             if (error) throw error
+          }
+          // 보드 번호는 Writer 쪽 샷 목록으로 센다 — 저장된 지우기를 거기에도 알려 뒤 번호를 바로 당긴다(오너 2026-12-01 "밀거나 땡기기").
+          //   예전에는 다시 읽기 전까지 지운 샷이 목록에 남아 번호가 그대로였고, 동기화가 그 샷 카드를 다시 만들었다.
+          if (projectId && (shotIdsToDelete.length > 0 || sceneIdsToDelete.length > 0)) {
+            useWriterStore.getState().forgetRemoved(projectId, { shotIds: shotIdsToDelete, sceneIds: sceneIdsToDelete })
           }
         } catch (error) {
           if (

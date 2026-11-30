@@ -19,7 +19,6 @@ import type { RecheckOp } from '@/lib/artist/recheck'
 
 // 트리트먼트를 쓴 바탕 이름(넘길 때 낡았다는 안내) — 영어 원문 = 사전 키.
 const DRAFT_BASIS_LABEL: Record<string, string> = { story: 'the story', runtime: 'the runtime', preserveScript: 'the keep-as-written choice' }
-import { getWriterEnginePreference } from '@/lib/writer/engine'
 import { restartWriterStatus } from '@/lib/writer/use-writer-status'
 // store 액션·순수 함수는 훅을 못 쓴다 — translate() + 현재 locale 직접 조회로 번역
 //   (writer 배치의 #i18n-s5-batch3 패턴).
@@ -1341,7 +1340,8 @@ export const useProducerStore = create<ProducerState>((set, get) => ({
                     })),
                 }
               : {}),
-            writerEngine: getWriterEnginePreference(projectId),
+            // 누구나 V1 — 관리자 엔진 고르기를 뺐고 브라우저에 남은 예전 선택(V2)은 읽지 않는다(2026-12-01 오너 "V2는 앞으로 폐기").
+            writerEngine: 'v1',
             runtimeSeconds,
             genre,
             cast: castContract,

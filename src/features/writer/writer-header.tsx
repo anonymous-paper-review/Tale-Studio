@@ -15,7 +15,6 @@ import { PageHeader } from '@/components/layout/page-header'
 import { StageHelpBadge } from '@/components/stage-help-badge'
 import { useBoardUiStore } from '@/features/writer/board-ui-store'
 import { WriterTabs } from '@/features/writer/writer-tabs'
-import { WriterEnginePicker } from '@/features/writer/writer-engine-picker'
 import { STAGE_LABEL } from '@/lib/constants'
 import { useLocale, useT } from '@/lib/i18n'
 import { boardStats, boardStatsLabel } from '@/lib/writer/board-summary'
@@ -39,7 +38,6 @@ interface WriterHeaderProps {
 export function WriterHeader({ description, tools, actions, hideNextStep = false }: WriterHeaderProps) {
   const t = useT()
   const locale = useLocale()
-  const projectId = useProjectStore((state) => state.projectId)
   const sceneManifest = useWriterStore((state) => state.sceneManifest)
   const shots = useWriterStore((state) => state.shots)
   const stats = boardStats(sceneManifest, shots)
@@ -106,8 +104,8 @@ export function WriterHeader({ description, tools, actions, hideNextStep = false
       <div className="mt-[18px] flex flex-wrap items-center gap-x-1.5 gap-y-2">
         <WriterTabs />
         {tools ? <div className="ml-2.5 flex flex-wrap items-center gap-1.5">{tools}</div> : null}
+        {/* 관리자 전용 Writer 엔진(V1 · V2) 고르기는 뺐다(2026-12-01 오너 "ADMIN에만 뜨는 V1, V2 파이프라인 제거") — 누구나 V1. */}
         <div className="ml-auto flex shrink-0 items-center gap-3">
-          <WriterEnginePicker projectId={projectId} />
           {actions ? <div className="flex items-center gap-2">{actions}</div> : null}
         </div>
       </div>

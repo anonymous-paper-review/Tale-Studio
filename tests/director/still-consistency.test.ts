@@ -380,14 +380,15 @@ describe('샷 글과 주의가 러프와 다투지 않기', () => {
     expect(englishTimeOfDay(null)).toBeNull()
   })
 
-  it('화살표와 움직임 표시는 가운데 칸에만 있고, 간판 · 화면의 글자 모양도 그리지 말라고 적는다', () => {
-    // 왜: 지하철 샷 10 은 러프 끝 칸의 흔들림 표시가, 시브셀러 샷 19 는 간판의 글자 모양이 실사에 남았다 — 시작 · 끝 칸은 영상에 들어간다.
+  it('화살표와 움직임 표시는 가운데 칸에만 있다고 적고, 간판 · 화면의 글자는 지우라고 하지 않는다', () => {
+    // 왜: 지하철 샷 10 은 러프 끝 칸의 흔들림 표시가 실사에 남았다 — 시작 · 끝 칸은 영상에 들어간다.
     //   11/23 시험: 맨 끝 줄에만 적으니 흔들림 표시가 또 남았다 — 시작 · 끝 칸 줄에도 적고, 러프에 그려져 있어도 빼라고 한다.
+    //   간판 · 화면 글자 금지(11/23, 시브셀러 샷 19)는 뺐다 — 운영 903c010a 휴대폰 화면의 "911 Emergency Call"까지 지웠다(오너 2026-12-01 "글자를 지우라는 문구 … 없애줘").
     for (const line of strip().split('\n').filter((l) => /^- (Top|Bottom) panel:/.test(l))) expect(line).toMatch(/no arrows or marks drawn on it/)
     expect(grid()).toMatch(/Rows 1 and 3 have no arrows or marks drawn on them/)
     for (const prompt of [strip(), grid()]) {
       expect(prompt).toMatch(/if a pencil START or END panel has arrows, motion lines, shake marks or speed marks, they are annotations: leave them out/i)
-      expect(prompt).toMatch(/signs and screens carry no lettering or letter-like shapes/)
+      expect(prompt).not.toMatch(/signs and screens carry no lettering or letter-like shapes/)
     }
   })
 })

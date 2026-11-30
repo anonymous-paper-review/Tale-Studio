@@ -1720,6 +1720,8 @@ export default function DirectorCanvasPage() {
 
         {/* Storyboard 뷰에서도 더블클릭 편집 팝업이 동작하도록 viewMode 무관 마운트 */}
         {viewMode === 'storyboard' && <DirectorNodePopup />}
+        {/* 지우기 확인 창도 — 노드 보기는 캔버스 안의 창을 쓴다. 예전에는 스토리보드 보기에서 Lumi 의 지우기 부탁이 창을 못 띄웠다(2026-12-01 재현). */}
+        {viewMode === 'storyboard' && <DeleteConfirmModal />}
 
         {/* 결정 #12 완료: D-3 NodePopup이 카메라/조명/렌즈 편집을 흡수.
             우측 Inspector aside 제거됨 (D-3 마일스톤, 2026-05-25) */}
