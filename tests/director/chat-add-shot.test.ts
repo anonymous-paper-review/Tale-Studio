@@ -9,6 +9,12 @@ const db = vi.hoisted(() => ({
   failInsert: false,
 }))
 vi.mock('@/lib/chat-persistence', () => ({ saveChatMessage: vi.fn(), saveChatTrace: vi.fn(), saveChatTracePatch: vi.fn(), loadLatestChatTrace: vi.fn() }))
+// 러프 작업 기다리기 — 바로 끝난 것으로 둔다(어느 작업을 기다렸는지만 본다).
+const polled = vi.hoisted(() => ({ jobIds: [] as string[] }))
+vi.mock('@/lib/generation-jobs-client', async (importOriginal) => ({
+  ...await importOriginal<typeof import('@/lib/generation-jobs-client')>(),
+  pollGenerationJob: vi.fn(async (jobId: string) => { polled.jobIds.push(jobId); return 'https://media.test/rough.png' }),
+}))
 vi.mock('@/lib/shots-cache', async (importOriginal) => ({ ...await importOriginal<typeof import('@/lib/shots-cache')>(), invalidateShots: vi.fn(async () => undefined) }))
 // 샷 표에 쓴 것만 적어 두는 가짜 DB — 더하기(insert)와 자리 밀기(sort_order update)를 본다.
 vi.mock('@/lib/supabase/client', () => ({
@@ -96,11 +102,16 @@ beforeEach(() => {
   db.inserts.length = 0
   db.orderUpdates.length = 0
   db.failInsert = false
+  polled.jobIds.length = 0
   calls = []
   vi.stubGlobal('fetch', vi.fn(async (input: unknown, init?: { body?: unknown }) => {
     const url = String(input)
-    calls.push({ url, body: typeof init?.body === 'string' ? JSON.parse(init.body) : null })
+    const body = typeof init?.body === 'string' ? JSON.parse(init.body) : null
+    calls.push({ url, body })
     if (url.startsWith('/api/director/chat')) return Response.json({ reply: '씬 2에 새 샷을 넣을게요.', updates: modelUpdates })
+    if (url.startsWith('/api/writer/rough-storyboard')) {
+      return Response.json({ ok: true, data: { submitted: (body?.shotIds ?? []).map((shotId: string) => ({ shotId, jobId: `job-rough-${shotId}` })), skipped: [] } })
+    }
     return Response.json({ ok: true })
   }))
   chat.getState().reset()
@@ -161,6 +172,22 @@ describe('Director 채팅으로 샷 만들기 — 말한 자리에 넣고 번호
     await ask('샷3 앞에 샷 만들어줘', [{ type: 'addShot', sceneId: nodeIds.sc_02, story: '수민이 휴대폰을 집어 든다.', beforeShotId: nodeIds.sh_02_03 }])
     expect(roughCalls()).toHaveLength(1)
     expect(roughCalls()[0].body).toEqual({ projectId: 'p-add', shotIds: ['sh_02_04'] })
+  })
+
+  // 왜: 웹훅이 늦거나 닿지 않아도(개발 서버 재현 2026-12-01 — 러프 작업이 queued 로 남았다) 보드의 러프 그리기처럼 그 작업을 직접 지켜보고,
+  //   끝나면 그 샷의 러프를 다시 읽어 카드에 바로 보인다.
+  it('Director 채팅으로 만든 샷의 러프 작업을 끝까지 지켜보고, 끝나면 그 샷 러프를 다시 읽어 카드에 보인다', async () => {
+    const refresh = vi.fn(async () => undefined)
+    const original = writer.getState().refreshShotMedia
+    writer.setState({ refreshShotMedia: refresh })
+    try {
+      await ask('샷3 앞에 샷 만들어줘', [{ type: 'addShot', sceneId: nodeIds.sc_02, story: '수민이 휴대폰을 집어 든다.', beforeShotId: nodeIds.sh_02_03 }])
+      await new Promise((resolve) => setTimeout(resolve, 0))
+    } finally {
+      writer.setState({ refreshShotMedia: original })
+    }
+    expect(polled.jobIds).toEqual(['job-rough-sh_02_04'])
+    expect(refresh).toHaveBeenCalledWith('p-add')
   })
 
   // 왜: 운영 답 "pick_up_phone의 실사 이미지를…" — 모델이 지은 영어 이름이 보였고, 모델이 "보드 맨 뒤 번호"라고 번호를 지어 말했다. 번호는 앱이 센 것만 말한다.

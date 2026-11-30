@@ -17,6 +17,8 @@ import { boardNodeNames } from '@/features/director/node-label'
 import { addWriterShotNode } from '@/lib/director/writer-shot-node'
 import { refreshGenerationQueue } from '@/lib/generation-queue'
 import { notifyIfQuotaExceeded } from '@/lib/generation-quota-toast'
+import { pollGenerationJob } from '@/lib/generation-jobs-client'
+import { invalidateShots } from '@/lib/shots-cache'
 import { translate } from '@/lib/i18n/translate'
 import type { AppLocale } from '@/lib/locale'
 
@@ -95,7 +97,10 @@ function withPlacedIds(update: DirectorCanvasUpdate, placed: ReadonlyMap<string,
   return out as DirectorCanvasUpdate
 }
 
-/** 더한 샷의 러프를 그리기 시작한다 — 카드의 [다시 그리기]와 같은 요청 길(force 없이: 이미 그림이 있으면 서버가 건너뛴다). */
+/**
+ * 더한 샷의 러프를 그리기 시작한다 — 카드의 [다시 그리기]와 같은 요청 길(force 없이: 이미 그림이 있으면 서버가 건너뛴다).
+ * 보드의 러프 그리기처럼 그 작업을 끝까지 지켜본다 — 웹훅이 늦거나 닿지 않아도 작업 조회가 결과를 거둔다. 끝나면 그 샷 러프를 다시 읽는다.
+ */
 async function startAddedShotRough(projectId: string, shotId: string): Promise<void> {
   try {
     const response = await fetch('/api/writer/rough-storyboard', {
@@ -103,12 +108,19 @@ async function startAddedShotRough(projectId: string, shotId: string): Promise<v
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({ projectId, shotIds: [shotId] }),
     })
+    const body = (await response.json().catch(() => ({}))) as { data?: { submitted?: Array<{ shotId?: unknown; jobId?: unknown }> } }
     if (!response.ok) {
-      const body = await response.json().catch(() => ({}))
       notifyIfQuotaExceeded(response.status, body)
       return
     }
     refreshGenerationQueue()
+    const jobIds = (body.data?.submitted ?? []).flatMap((item) => (item.shotId === shotId && typeof item.jobId === 'string' ? [item.jobId] : []))
+    if (jobIds.length === 0) return
+    await Promise.all(jobIds.map((jobId) => pollGenerationJob(jobId).catch(() => null)))
+    // 그사이 다른 프로젝트로 옮겼으면 다시 읽지 않는다 — refreshShotMedia 는 샷 id 로만 맞추는데 sh_02_04 같은 id 는 프로젝트마다 겹친다.
+    if (useDirectorCanvasStore.getState().projectId !== projectId) return
+    await invalidateShots(projectId)
+    await useWriterStore.getState().refreshShotMedia(projectId)
   } catch (err) {
     console.error('[director/chat-add-shot] rough request failed:', err instanceof Error ? err.message : err)
   }
