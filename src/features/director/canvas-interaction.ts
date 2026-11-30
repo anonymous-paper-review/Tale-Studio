@@ -3,7 +3,8 @@
 // React 컴포넌트(BaseNode/DirectorNodePopup/page.tsx)가 이 함수들을 소비한다.
 // 렌더링과 분리해 두어 node 환경 단위 테스트로 격리 검증한다.
 
-import type { DirectorNodeKind } from '@/types/director'
+import type { DirectorNode, DirectorNodeKind } from '@/types/director'
+import { videoCardStacks } from '@/lib/director/video-card-stack'
 
 export type DirectorViewMode = 'node' | 'storyboard'
 
@@ -106,4 +107,28 @@ export function connectRouteForTargetHandle(
   if (targetHandle === 'frame-end') return 'ignore'
   if (targetHandle === 'video-chain') return 'video-chain'
   return 'relation'
+}
+
+/**
+ * 샷의 오른쪽 점을 빈 곳으로 끌어 놓았을 때(오너 2026-12-01 "영상 카드 한 개"): 그 샷에 영상 카드가 이미 있으면 새 빈 Take 를 만들지 않고
+ * 그 카드를 고른다(만들어도 카드가 하나라 숨어 아무 일도 안 한 것처럼 보인다). 영상이 없는 샷은 지금처럼 새 영상 카드를 만든다.
+ * 약속: tests/director/node-video-card.test.ts
+ */
+export function connectEndAction(
+  nodes: readonly DirectorNode[],
+  shotId: string,
+): { kind: 'select'; nodeId: string } | { kind: 'add' } {
+  const stack = videoCardStacks(nodes).get(shotId)
+  return stack ? { kind: 'select', nodeId: stack.cardId } : { kind: 'add' }
+}
+
+/**
+ * 기록 상자가 화면 아래로 px 만큼 모자랄 때 노드 캔버스 화면(viewport)을 그만큼 위로 민다(오너 2026-12-01 "무조건 카드 아래").
+ * 배율 · 가로 자리는 그대로다. 약속: tests/director/version-history.test.ts
+ */
+export function revealPan(
+  viewport: { x: number; y: number; zoom: number },
+  px: number,
+): { x: number; y: number; zoom: number } {
+  return { x: viewport.x, y: viewport.y - px, zoom: viewport.zoom }
 }

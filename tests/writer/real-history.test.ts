@@ -1,4 +1,4 @@
-// Storyboard 실사 카드에 마우스를 올리면 카드 아래에 지난 판이 가장 새 것부터 5개까지 뜨고, 누르면 샷 상세가 그 판을 먼저 보이며, [채택]이 Director 와 같은 길로 그 판을 지금 그림으로 만든다 (오너 2026-11-26 S3)
+// Storyboard 실사 카드에 마우스를 올리면 카드 아래에 지금 판과 지난 판(가장 새 것부터)이 5칸까지 뜨고, 누르면 샷 상세가 그 판을 먼저 보이며, [채택]이 Director 와 같은 길로 그 판을 지금 그림으로 만든다 (오너 2026-11-26 S3 · 2026-12-01)
 import { isValidElement, type ReactElement, type ReactNode } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { StateCreator } from 'zustand/vanilla'
@@ -128,12 +128,12 @@ beforeEach(() => {
 afterEach(() => vi.unstubAllGlobals())
 
 describe('같이 정한 것', () => {
-  it('실사가 있는 Storyboard 카드는 지난 판 줄로 감싸여 가장 새 판부터 5개까지 보이고, 콘티 그림만 있는 카드는 줄이 비어 있다', () => {
-    // 왜: 오너 S3 "Storyboard 호버링하면 과거 이력 아래에 뜨기 (5개까지) → Artist 수정 사항처럼" — 콘티(러프)는 판 기록이 없다(리드 답 ④-2).
+  it('실사가 있는 Storyboard 카드는 기록 상자로 감싸여 지금 판을 맨 앞에 두고 지난 판을 가장 새 판부터 4개까지 보이며, 콘티 그림만 있는 카드는 상자가 비어 있다', () => {
+    // 왜: 오너 S3 "Storyboard 호버링하면 과거 이력 아래에 뜨기 (5개까지) → Artist 수정 사항처럼" · 12/01 "지금 버전도 5개의 리스트에 포함" — 콘티(러프)는 판 기록이 없다(리드 답 ④-2).
     const tree = renderBoard()
     const real = hoverOf(tree, 'b')
-    expect(labels(real)).toEqual(['v6', 'v5', 'v4', 'v3', 'v2'])
-    expect(real.props.more).toBe(1)
+    expect(labels(real)).toEqual(['v7', 'v6', 'v5', 'v4', 'v3'])
+    expect(real.props.more).toBe(2)
     expect(hoverOf(tree, 'a').props.cards).toEqual([])
   })
 

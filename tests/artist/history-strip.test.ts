@@ -1,4 +1,4 @@
-// Artist 인물 · 배경 · 소품 카드의 지난 그림 줄은 그린 때로 이름을 달고, 다른 작품 스타일 판에서 그린 그림은 흐리게 보인다 (오너 2026-11-26 A4)
+// Artist 인물 · 배경 · 소품 카드의 기록 상자는 지금 그림을 맨 앞에 두고 그린 때로 이름을 달며, 다른 작품 스타일 판에서 그린 그림은 흐리게 보인다 (오너 2026-11-26 A4 · 2026-12-01)
 import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -23,7 +23,7 @@ function serveCurrent(...stores: Array<{ getState: () => object; getInitialState
 }
 function Probe({ candidates, shown }: { candidates: ReturnType<typeof cand>[]; shown: string | null }) {
   const strip = useArtistHistoryStrip(candidates, shown)
-  return createElement(VersionStrip, { ...strip, aspect: '16 / 9', onOpen: () => {}, onMore: () => {} })
+  return createElement(VersionStrip, { ...strip, onOpen: () => {}, onMore: () => {} })
 }
 const render = (candidates: ReturnType<typeof cand>[], shown: string | null) => {
   serveCurrent(useLocaleStore, useProducerStore, useArtistVersionStore)
@@ -47,15 +47,16 @@ beforeEach(() => {
 afterEach(() => vi.useRealTimers())
 
 describe('Artist 지난 그림 줄', () => {
-  it('인물 · 배경 · 소품 카드의 지난 그림은 카드에 보이는 그림을 빼고 가장 새 것부터 5개까지, 그린 때("3시간 전")로 이름이 붙는다', () => {
-    // 왜: 오너 A4 "과거 이력 아래에 뜨기 (5개까지 작은 카드 형태로)" — Artist 칸에는 판 번호가 없어 언제 그린 그림인지로 가린다(혼자 정한 것).
+  it('인물 · 배경 · 소품 카드의 기록 상자는 카드에 보이는 그림을 맨 앞(지금)에 두고, 지난 그림을 가장 새 것부터 4개까지 그린 때("3시간 전")로 이름 붙여 보인다', () => {
+    // 왜: 오너 A4 "과거 이력 아래에 뜨기 (5개까지 작은 카드 형태로)" · 12/01 "지금 버전도 5개의 리스트에 포함" — Artist 칸에는 판 번호가 없어 언제 그린 그림인지로 가린다(m1126 o).
     const candidates = [cand('a', 50), cand('b', 30), cand('c', 3), cand('d', 2), cand('e', 1), cand('f', 0.5), cand('now', 0, true)]
     const out = render(candidates, 'https://media.test/now.png')
-    expect([...out.matchAll(/data-id="([a-z]+)"/g)].map((m) => m[1])).toEqual(['f', 'e', 'd', 'c', 'b'])
+    expect([...out.matchAll(/data-id="([a-z]+)"/g)].map((m) => m[1])).toEqual(['now', 'f', 'e', 'd', 'c'])
+    expect(cardTag(out, 'now')).toContain('aria-current="true"')
+    expect(out).toContain('>Just now<')
     expect(out).toContain('>30m ago<')
     expect(out).toContain('>3h ago<')
-    expect(out).toContain('>1d ago<')
-    expect(out).toContain('>+1<')
+    expect(out).toContain('>+2<')
     useLocaleStore.setState({ locale: 'ko' })
     expect(render(candidates, 'https://media.test/now.png')).toContain('>3시간 전<')
   })
