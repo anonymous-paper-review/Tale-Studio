@@ -14,7 +14,7 @@ import { isSceneData, isShotData, type DirectorNode } from '@/types/director'
 import { boardShots } from '@/lib/writer/board-summary'
 import { resolveChatShotRef } from '@/lib/writer/chat-id-resolve'
 import { boardNodeNames } from '@/features/director/node-label'
-import { addWriterShotNode } from '@/lib/director/writer-shot-node'
+import { addWriterShotNode, suppressDirectorHistory } from '@/lib/director/writer-shot-node'
 import { refreshGenerationQueue } from '@/lib/generation-queue'
 import { notifyIfQuotaExceeded } from '@/lib/generation-quota-toast'
 import { pollGenerationJob } from '@/lib/generation-jobs-client'
@@ -97,25 +97,43 @@ function withPlacedIds(update: DirectorCanvasUpdate, placed: ReadonlyMap<string,
   return out as DirectorCanvasUpdate
 }
 
+/** 서버가 러프를 건너뛴 까닭 중 사람이 알아야 하는 것 — 이야기 없음 · 반복 실패로 멈춤(검토 rev-director 8). 이미 있음 · 그리는 중은 말하지 않는다. */
+function roughSkipLine(reason: unknown, shot: string, locale: AppLocale): string | null {
+  if (reason === 'no_info') return translate(locale, "The rough storyboard for {shot} wasn't drawn because the shot has no story. Tell me what happens in it.", { shot })
+  if (reason === 'gave_up') return translate(locale, 'The rough storyboard for {shot} stopped after repeated failures. Press Retry on that card in Storyboard.', { shot })
+  return null
+}
+
 /**
  * 더한 샷의 러프를 그리기 시작한다 — 카드의 [다시 그리기]와 같은 요청 길(force 없이: 이미 그림이 있으면 서버가 건너뛴다).
  * 보드의 러프 그리기처럼 그 작업을 끝까지 지켜본다 — 웹훅이 늦거나 닿지 않아도 작업 조회가 결과를 거둔다. 끝나면 그 샷 러프를 다시 읽는다.
+ * 서버가 그 샷을 건너뛰면(이야기 없음 · 반복 실패) 채팅에 그 샷 번호와 까닭을 알린다 — Director 에는 러프를 그릴 보드가 없다.
  */
-async function startAddedShotRough(projectId: string, shotId: string): Promise<void> {
+async function startAddedShotRough(projectId: string, shotId: string, locale: AppLocale, notify?: (line: string) => void): Promise<void> {
   try {
     const response = await fetch('/api/writer/rough-storyboard', {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
       body: JSON.stringify({ projectId, shotIds: [shotId] }),
     })
-    const body = (await response.json().catch(() => ({}))) as { data?: { submitted?: Array<{ shotId?: unknown; jobId?: unknown }> } }
+    const body = (await response.json().catch(() => ({}))) as {
+      data?: { submitted?: Array<{ shotId?: unknown; jobId?: unknown }>; skipped?: Array<{ shotId?: unknown; reason?: unknown }> }
+    }
     if (!response.ok) {
       notifyIfQuotaExceeded(response.status, body)
       return
     }
     refreshGenerationQueue()
     const jobIds = (body.data?.submitted ?? []).flatMap((item) => (item.shotId === shotId && typeof item.jobId === 'string' ? [item.jobId] : []))
-    if (jobIds.length === 0) return
+    if (jobIds.length === 0) {
+      const skip = (body.data?.skipped ?? []).find((item) => item.shotId === shotId)
+      if (!skip || !notify || useDirectorCanvasStore.getState().projectId !== projectId) return
+      const writer = useWriterStore.getState()
+      const name = boardNodeNames(writer.sceneManifest, writer.shots, locale).shots.get(shotId)?.label ?? shotId
+      const line = roughSkipLine(skip.reason, name, locale)
+      if (line) notify(line)
+      return
+    }
     await Promise.all(jobIds.map((jobId) => pollGenerationJob(jobId).catch(() => null)))
     // 그사이 다른 프로젝트로 옮겼으면 다시 읽지 않는다 — refreshShotMedia 는 샷 id 로만 맞추는데 sh_02_04 같은 id 는 프로젝트마다 겹친다.
     if (useDirectorCanvasStore.getState().projectId !== projectId) return
@@ -133,20 +151,57 @@ export interface PlacedDirectorShots {
   lines: string[]
 }
 
-/**
- * 답의 샷 만들기 중 Storyboard 씬에 넣는 것을 먼저 저장한다(차례대로 — 앞의 더하기가 민 번호를 다음 자리가 본다).
- * 나머지 고침(캔버스 샷 만들기 포함)은 그대로 돌려줘 applyUpdates 가 지금처럼 적용한다.
- */
-export async function placeDirectorChatShots(
-  updates: readonly DirectorCanvasUpdate[],
-  ctx: { projectId: string; locale: AppLocale },
-): Promise<PlacedDirectorShots> {
-  const placed = new Map<string, string>()
-  const rest: DirectorCanvasUpdate[] = []
+/** 카드 이야기 — story, 없으면 prompt, 그것도 없으면 이름(label, "pick_up_phone" → "pick up phone"). 빈 이야기로 저장하면 서버가 러프를 건너뛴다(검토 8). */
+function storyOf(update: AddShotUpdate): string {
+  const label = update.label?.replace(/[_-]+/g, ' ').trim()
+  return update.story ?? update.prompt ?? (label || '')
+}
+
+type PlaceEvent = { line: string } | { added: string }
+
+/** 앱 줄 — 넣은 샷의 번호는 이 답의 넣기가 다 끝난 보드로 센다(검토 rev-director 4: 뒤 넣기가 앞에 들어가면 먼저 센 번호가 틀렸다). */
+function placeLines(events: readonly PlaceEvent[], locale: AppLocale): string[] {
+  const writer = useWriterStore.getState()
+  const entries = boardShots(writer.sceneManifest, writer.shots)
+  const names = boardNodeNames(writer.sceneManifest, writer.shots, locale)
+  const added = new Set(events.flatMap((event) => ('added' in event ? [event.added] : [])))
+  // 그 샷 뒤에 이번에 넣지 않은 샷이 있으면 그 샷들 번호가 밀렸다.
+  const pushedOthers = (shotId: string) => {
+    const at = entries.findIndex((entry) => entry.shot.shotId === shotId)
+    return at >= 0 && entries.slice(at + 1).some((entry) => !added.has(entry.shot.shotId))
+  }
   const lines: string[] = []
   const say = (line: string) => {
     if (!lines.includes(line)) lines.push(line)
   }
+  for (const event of events) {
+    if ('line' in event) {
+      say(event.line)
+      continue
+    }
+    const shot = names.shots.get(event.added)?.label ?? event.added
+    // 여럿을 넣으면 뒤 샷이 하나씩만 밀린 것이 아니다 — 샷마다 번호만 말하고, 밀림은 끝에 한 줄로.
+    say(added.size === 1 && pushedOthers(event.added)
+      ? translate(locale, 'Added the new shot as {shot}. The shots after it each moved back one number.', { shot })
+      : translate(locale, 'Added the new shot as {shot}.', { shot }))
+  }
+  if (added.size > 1 && [...added].some(pushedOthers)) say(translate(locale, 'The shots after the new shots were renumbered.'))
+  return lines
+}
+
+/**
+ * 답의 샷 만들기 중 Storyboard 씬에 넣는 것을 먼저 저장한다(차례대로 — 앞의 더하기가 민 번호를 다음 자리가 본다).
+ * 나머지 고침(캔버스 샷 만들기 포함)은 그대로 돌려줘 applyUpdates 가 지금처럼 적용한다.
+ * notify: 넣은 뒤 늦게 알게 되는 것(러프를 서버가 건너뜀)을 채팅에 한 줄로 알린다.
+ */
+export async function placeDirectorChatShots(
+  updates: readonly DirectorCanvasUpdate[],
+  ctx: { projectId: string; locale: AppLocale; notify?: (line: string) => void },
+): Promise<PlacedDirectorShots> {
+  const placed = new Map<string, string>()
+  const rest: DirectorCanvasUpdate[] = []
+  const events: PlaceEvent[] = []
+  let saveFailed = false
   for (const original of updates) {
     const update = withPlacedIds(original, placed)
     if (update.type !== 'addShot') {
@@ -160,31 +215,40 @@ export async function placeDirectorChatShots(
       continue
     }
     if (place.kind === 'no_place') {
-      say(translate(ctx.locale, "I couldn't find where to put the new shot, so I didn't add it. Tell me the shot number, like 'before shot 3'."))
+      events.push({ line: translate(ctx.locale, "I couldn't find where to put the new shot, so I didn't add it. Tell me the shot number, like 'before shot 3'.") })
       continue
     }
     const shotId = await writer.addShot(place.writerSceneId, {
       afterShotId: place.afterShotId,
-      fields: { actionDescription: update.story ?? update.prompt ?? '' },
+      fields: { actionDescription: storyOf(update) },
       origin: 'chat',
     })
     if (!shotId) {
-      say(translate(ctx.locale, "Couldn't add the shot. The change was rolled back."))
-      // 저장을 기다리는 사이 동기화(Pass 2)가 화면에 넣은 샷으로 캔버스 카드를 만들었을 수 있다 — 저장된 보드(DB)로 다시 읽어 치운다.
-      void useDirectorCanvasStore.getState().hydrateFromDb(ctx.projectId).catch(() => undefined)
+      events.push({ line: translate(ctx.locale, "Couldn't add the shot. The change was rolled back.") })
+      saveFailed = true
       continue
     }
     const after = useWriterStore.getState()
     const shot = after.shots.find((candidate) => candidate.shotId === shotId)
-    const nodeId = shot && after.sceneManifest ? addWriterShotNode(shot, after.sceneManifest) : null
+    // 동기화가 만든 카드처럼 되돌리기 기록을 남기지 않는다 — 샷은 Storyboard 에 저장됐는데 되돌리기가 카드만 지우면 어긋난다(검토 7).
+    const releaseHistory = suppressDirectorHistory()
+    let nodeId: string | null = null
+    try {
+      nodeId = shot && after.sceneManifest ? addWriterShotNode(shot, after.sceneManifest) : null
+    } finally {
+      releaseHistory()
+    }
     if (nodeId && update.tempId) placed.set(update.tempId, nodeId)
-    void startAddedShotRough(ctx.projectId, shotId)
-    const entries = boardShots(after.sceneManifest, after.shots)
-    const at = entries.findIndex((entry) => entry.shot.shotId === shotId)
-    const name = boardNodeNames(after.sceneManifest, after.shots, ctx.locale).shots.get(shotId)?.label ?? shotId
-    say(at >= 0 && at < entries.length - 1
-      ? translate(ctx.locale, 'Added the new shot as {shot}. The shots after it each moved back one number.', { shot: name })
-      : translate(ctx.locale, 'Added the new shot as {shot}.', { shot: name }))
+    events.push({ added: shotId })
   }
-  return { updates: rest, lines }
+  // 저장 실패가 있었으면 넣기가 다 끝난 뒤 한 번 기다려 저장된 보드(DB)로 다시 읽는다 — 저장을 기다리는 사이 동기화(Pass 2)가 화면에 먼저 넣은 샷으로
+  //   만든 카드를 치운다. 실패 순간에 기다리지 않고 읽으면 그 읽기가 다음 새 샷의 카드를 지웠다(검토 5). 뒤에 성공한 샷은 이미 DB 에 있어 남는다.
+  if (saveFailed) {
+    await invalidateShots(ctx.projectId).catch(() => undefined)
+    await useDirectorCanvasStore.getState().hydrateFromDb(ctx.projectId).catch(() => undefined)
+  }
+  for (const event of events) {
+    if ('added' in event) void startAddedShotRough(ctx.projectId, event.added, ctx.locale, ctx.notify)
+  }
+  return { updates: rest, lines: placeLines(events, ctx.locale) }
 }

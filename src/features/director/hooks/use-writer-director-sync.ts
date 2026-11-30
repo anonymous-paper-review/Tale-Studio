@@ -9,6 +9,7 @@ import { useAssetStorageStore } from '@/stores/asset-storage-store'
 import {
   useDirectorCanvasStore,
   hasPendingDirectorPositionSaves,
+  isWriterItemBeingDeleted,
   nextScenePosition,
 } from '@/stores/director-store'
 import { isShotData, type ShotNodeData } from '@/types/director'
@@ -17,7 +18,7 @@ import {
   isDefaultLighting,
 } from '@/lib/writer/shot-config-from-design'
 import type { CameraConfig, LightingConfig } from '@/types/shot'
-import { addWriterShotNode, writerDirectorPromptSource, writerShotAssetIds } from '@/lib/director/writer-shot-node'
+import { addWriterShotNode, suppressDirectorHistory, writerDirectorPromptSource, writerShotAssetIds } from '@/lib/director/writer-shot-node'
 
 // 샷 노드 만들기 · 프롬프트 원천은 Director 채팅의 샷 만들기와 같이 쓴다(lib/director/writer-shot-node, 2026-12-01).
 export { writerDirectorPromptSource }
@@ -106,22 +107,6 @@ export async function confirmFirstEntryArrange(projectId: string): Promise<boole
   const state = useDirectorCanvasStore.getState()
   if (state.projectId !== projectId) return false
   return isAutoPlacedCandidate(state.nodes) && cardsUnmovedSince(state.nodes, pending.snapshot) && !hasPendingDirectorPositionSaves()
-}
-
-let historySuppressionRuns = 0
-
-function suppressDirectorHistory() {
-  historySuppressionRuns += 1
-  useDirectorCanvasStore.setState({ _historySuppressed: true })
-  let released = false
-  return () => {
-    if (released) return
-    released = true
-    historySuppressionRuns = Math.max(0, historySuppressionRuns - 1)
-    if (historySuppressionRuns === 0) {
-      useDirectorCanvasStore.setState({ _historySuppressed: false })
-    }
-  }
 }
 
 async function retrySyncOperation(operation: () => Promise<void>, label: string) {
@@ -377,6 +362,8 @@ export function useWriterDirectorSync() {
           (n) => n.data.kind === 'scene' && n.data.writerSceneId === scene.sceneId,
         )
       if (already) continue
+      // 지우는 중인 씬은 다시 만들지 않는다 — Writer 쪽 목록은 지우기가 저장된 뒤에 빠진다(검토 rev-director 6, 샷은 addWriterShotNode 가 본다).
+      if (isWriterItemBeingDeleted(useDirectorCanvasStore.getState().projectId, 'scene', scene.sceneId)) continue
 
       const pos = nextScenePosition(useDirectorCanvasStore.getState())
       const id = dir.addSceneNode(pos, scene.sceneId)
