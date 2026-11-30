@@ -2,7 +2,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Scene, Shot } from '@/types'
 
-const db = vi.hoisted(() => ({ deletedShots: [] as string[], failDelete: false }))
+const db = vi.hoisted(() => ({ deletedShots: [] as string[], failDelete: false, hold: null as null | Promise<void> }))
 vi.mock('@/lib/shots-cache', async (importOriginal) => ({ ...await importOriginal<typeof import('@/lib/shots-cache')>(), invalidateShots: vi.fn(async () => undefined) }))
 // 샷 표 지우기만 적어 두는 가짜 DB — failDelete 면 지우기가 거절된다.
 vi.mock('@/lib/supabase/client', () => ({
@@ -17,6 +17,8 @@ vi.mock('@/lib/supabase/client', () => ({
         then: (resolve: (value: { data: unknown[]; error: { message: string } | null }) => unknown, reject?: (reason: unknown) => unknown) => {
           if (deleting && table === 'shots') {
             if (db.failDelete) return Promise.resolve({ data: [], error: { message: 'denied' } }).then(resolve, reject)
+            // hold 가 있으면 지우기 저장이 그것이 풀릴 때까지 끝나지 않는다(지우는 동안의 틈을 본다).
+            if (db.hold) return db.hold.then(() => { db.deletedShots.push(...(filters.shot_id as string[])); return { data: [], error: null } }).then(resolve, reject)
             db.deletedShots.push(...(filters.shot_id as string[]))
           }
           return Promise.resolve({ data: [], error: null }).then(resolve, reject)
@@ -36,6 +38,8 @@ import { useProjectStore as project } from '@/stores/project-store'
 import { useDirectorCanvasStore as director } from '@/stores/director-store'
 import { useWriterStore as writer } from '@/stores/writer-store'
 import { boardNodeNames } from '@/features/director/node-label'
+import { addWriterShotNode } from '@/lib/director/writer-shot-node'
+import { isShotData } from '@/types/director'
 
 const scene = (sceneId: string, sortOrder: number): Scene => ({
   sceneId, sortOrder, location: 'kitchen', timeOfDay: 'day', mood: 'tense', narrativeSummary: sceneId, originalTextQuote: '',
@@ -53,6 +57,7 @@ const nodeIds: Record<string, string> = {}
 beforeEach(() => {
   db.deletedShots.length = 0
   db.failDelete = false
+  db.hold = null
   vi.stubGlobal('fetch', vi.fn(async () => Response.json({ ok: true })))
   project.getState().resetProject()
   project.setState({ currentStage: 'director', reachedStage: 'director', projectId: 'p-del' })
@@ -93,6 +98,22 @@ describe('Director 에서 샷 지우기 — 번호 당기기(오너 2026-12-01 "
     const added = await writer.getState().addShot('sc_02', { afterShotId: 'sh_02_03' })
     expect(added).not.toBe('sh_02_04')
     expect(added).toBe('sh_02_05')
+  })
+
+  // 왜: 카드는 먼저 지우고 Writer 쪽 목록은 지우기가 저장된 뒤에 빼는데, 그 사이 동기화가 다시 돌면 "카드 없는 Writer 샷"으로 보고
+  //   카드를 다시 만들어 지운 샷 카드가 남았다(검토 6 — 예: Take 가 여럿인 샷을 지우는 동안 다른 샷 러프가 끝나 목록이 바뀔 때).
+  it('Director 에서 샷을 지우는 동안 동기화가 다시 돌아도 지운 샷 카드를 다시 만들지 않는다', async () => {
+    let release!: () => void
+    db.hold = new Promise<void>((resolve) => { release = resolve })
+    const pending = director.getState().deleteNode(nodeIds.sh_01_02)
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    // 동기화(Pass 2)가 그 사이 도는 것과 같다 — Writer 목록에는 아직 sh_01_02 가 있고 카드는 없다.
+    const shot = writer.getState().shots.find((s) => s.shotId === 'sh_01_02')!
+    expect(addWriterShotNode(shot, manifest)).toBeNull()
+    release()
+    await pending
+    expect(director.getState().nodes.some((node) => isShotData(node.data) && node.data.writerShotId === 'sh_01_02')).toBe(false)
+    expect(writer.getState().shots.map((s) => s.shotId)).toEqual(['sh_01_01', 'sh_02_03', 'sh_02_04'])
   })
 
   // 왜: 지우기가 저장되지 못했으면 샷은 그대로 있다 — 목록에서만 빼면 번호가 실제와 어긋난다.

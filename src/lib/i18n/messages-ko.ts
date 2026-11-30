@@ -558,6 +558,9 @@ export const KO: Record<string, string> = {
   // ── Director 채팅의 샷 만들기(오너 2026-12-01): 넣은 자리 · 못 찾음 ──
   'Added the new shot as {shot}. The shots after it each moved back one number.': '새 샷을 {shot} 자리에 넣었어요. 뒤 샷 번호는 하나씩 밀렸어요.',
   'Added the new shot as {shot}.': '새 샷을 {shot} 자리에 넣었어요.',
+  'The shots after the new shots were renumbered.': '새 샷 뒤의 샷 번호도 그에 맞춰 밀렸어요.',
+  "The rough storyboard for {shot} wasn't drawn because the shot has no story. Tell me what happens in it.": '{shot} 러프를 그리지 않았어요: 샷에 이야기가 없어요. 그 샷에서 무슨 일이 일어나는지 말해 주세요.',
+  'The rough storyboard for {shot} stopped after repeated failures. Press Retry on that card in Storyboard.': '{shot} 러프 그리기가 여러 번 실패해 멈췄어요. Storyboard 에서 그 카드의 다시 시도를 눌러 주세요.',
   "I couldn't find where to put the new shot, so I didn't add it. Tell me the shot number, like 'before shot 3'.": "새 샷을 넣을 자리를 못 찾아서 넣지 않았어요. '샷 3 앞에'처럼 샷 번호로 말해 주세요.",
   // ── writer 스테이지: writer-generation-view ──
   "The scene story draft is ready. Please review it on the screen.\nIf there's anything you'd like to change, type it in the input box below, or press Enter with it empty to confirm and move to the next step.": '씬 스토리 초안이 준비됐어요. 화면에서 검토해 주세요.\n고치고 싶은 부분이 있으면 아래 입력창에 적어 주시고, 없으시면 비어 있는 상태로 Enter를 입력해 주세요. 바로 확정하고 다음 단계로 넘어갈게요.',

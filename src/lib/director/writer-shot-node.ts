@@ -4,7 +4,7 @@
 import type { SceneManifest, Shot } from '@/types'
 import type { CameraConfig, LightingConfig } from '@/types/shot'
 import { isShotData, type ShotNodeData } from '@/types/director'
-import { nextShotPosition, useDirectorCanvasStore } from '@/stores/director-store'
+import { isWriterItemBeingDeleted, nextShotPosition, useDirectorCanvasStore } from '@/stores/director-store'
 import { useAssetStorageStore } from '@/stores/asset-storage-store'
 import { isDefaultCamera, isDefaultLighting } from '@/lib/writer/shot-config-from-design'
 
@@ -15,6 +15,26 @@ type WriterPromptSource = {
 
 export function writerDirectorPromptSource(shot: WriterPromptSource): string {
   return shot.prompt || shot.actionDescription || ''
+}
+
+let historySuppressionRuns = 0
+
+/**
+ * Storyboard 샷에서 Director 노드를 만드는 것은 시스템 변경이라 되돌리기 기록을 남기지 않는다 — 진입 동기화와 채팅의 샷 만들기가 같이 쓴다.
+ * 채팅으로 넣은 샷은 Storyboard 에 저장됐는데 되돌리기가 카드만 지우면 카드와 보드가 어긋난다(검토 rev-director 7). 돌려준 함수로 푼다(겹쳐 불러도 된다).
+ */
+export function suppressDirectorHistory(): () => void {
+  historySuppressionRuns += 1
+  useDirectorCanvasStore.setState({ _historySuppressed: true })
+  let released = false
+  return () => {
+    if (released) return
+    released = true
+    historySuppressionRuns = Math.max(0, historySuppressionRuns - 1)
+    if (historySuppressionRuns === 0) {
+      useDirectorCanvasStore.setState({ _historySuppressed: false })
+    }
+  }
 }
 
 /** Director 진입 때 받은 shotDesign 파생 카메라 · 조명(샷 id → 값). */
@@ -54,6 +74,8 @@ export function addWriterShotNode(
   const dir = useDirectorCanvasStore.getState()
   const existing = dir.nodes.find((n) => isShotData(n.data) && n.data.writerShotId === shot.shotId)
   if (existing) return existing.id
+  // 지우는 중인 샷 — 카드는 먼저 지웠고 Writer 쪽 목록은 지우기가 저장된 뒤에 뺀다. 그 사이 다시 만들지 않는다(검토 rev-director 6).
+  if (isWriterItemBeingDeleted(dir.projectId, 'shot', shot.shotId)) return null
   const parent = dir.nodes.find((n) => n.data.kind === 'scene' && n.data.writerSceneId === shot.sceneId)
   if (!parent) return null
 

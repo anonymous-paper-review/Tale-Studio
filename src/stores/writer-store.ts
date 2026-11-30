@@ -480,6 +480,23 @@ export const useWriterStore = create<WriterState>((set, get) => ({
 
     try {
       const supabase = createClient()
+      // 자리 확보를 먼저 한다(검토 rev-director 9): 신규 order 이상이던 기존 샷을 +1 로 다 밀어 저장한 뒤에만 새 샷을 넣는다.
+      //   예전에는 넣은 뒤 밀기 결과를 보지 않아, 밀기가 하나라도 실패하면 새 샷과 원래 샷의 sort_order 가 같아진 채 성공으로 알렸다
+      //   (다시 열면 동점이라 새 샷이 원래 샷 뒤로 갈 수 있다). 밀기나 넣기가 실패하면 민 것을 되돌리고 되돌렸다고 알린다 —
+      //   되돌리기마저 실패해도 빈 번호만 남아 순서는 그대로다(sort_order 는 빈 번호에 안전하다).
+      const moved = shift ? prevShots.filter((s) => (s.sortOrder ?? 0) >= newOrder) : []
+      const saveOrder = (s: Shot, order: number) =>
+        supabase.from('shots').update({ sort_order: order }).eq('project_id', projectId).eq('shot_id', s.shotId)
+      const moveResults = await Promise.all(moved.map((s) => saveOrder(s, (s.sortOrder ?? 0) + 1)))
+      const undoMoves = () =>
+        Promise.all(moved.filter((_, i) => !moveResults[i]?.error).map((s) => saveOrder(s, s.sortOrder ?? 0))).catch(() => undefined)
+      const moveError = moveResults.find((result) => result?.error)?.error
+      if (moveError) {
+        await undoMoves()
+        set({ shots: prevShots, error: moveError.message })
+        notifySaveError("Couldn't add the shot. The change was rolled back.", moveError.message)
+        return null
+      }
       // 편집(추가 폼)은 유저 언어 → primary·_native 둘 다 native 로 기록(러프 라우트가 EN skip-or-derive). (S3b)
       const { error } = await supabase.from('shots').insert({
         project_id: projectId,
@@ -503,24 +520,10 @@ export const useWriterStore = create<WriterState>((set, get) => ({
       })
 
       if (error) {
+        await undoMoves()
         set({ shots: prevShots, error: error.message })
         notifySaveError("Couldn't add the shot. The change was rolled back.", error.message)
         return null
-      }
-      // 자리 확보: 신규 order 이상이던 기존 샷들을 +1 로 밀어 DB 반영(순서 무결성). insert 성공 후 실행 —
-      //   중간 실패해도 sort_order 중복은 grouping-by-scene 표시에 무해(다음 재정렬에서 수렴).
-      if (shift) {
-        await Promise.all(
-          prevShots
-            .filter((s) => (s.sortOrder ?? 0) >= newOrder)
-            .map((s) =>
-              supabase
-                .from('shots')
-                .update({ sort_order: (s.sortOrder ?? 0) + 1 })
-                .eq('project_id', projectId)
-                .eq('shot_id', s.shotId),
-            ),
-        )
       }
       markSaved(true)
       void invalidateShots(projectId)
