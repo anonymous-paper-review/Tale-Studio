@@ -555,6 +555,10 @@ export const KO: Record<string, string> = {
   "Couldn't delete the shot. It was restored.": '샷을 삭제하지 못했어요. 원래대로 복구했습니다.',
   "Couldn't add the scene. The change was rolled back.": '씬을 추가하지 못했어요. 변경을 되돌렸습니다.',
   "Couldn't delete the scene. It was restored.": '씬을 삭제하지 못했어요. 원래대로 복구했습니다.',
+  // ── Director 채팅의 샷 만들기(오너 2026-12-01): 넣은 자리 · 못 찾음 ──
+  'Added the new shot as {shot}. The shots after it each moved back one number.': '새 샷을 {shot} 자리에 넣었어요. 뒤 샷 번호는 하나씩 밀렸어요.',
+  'Added the new shot as {shot}.': '새 샷을 {shot} 자리에 넣었어요.',
+  "I couldn't find where to put the new shot, so I didn't add it. Tell me the shot number, like 'before shot 3'.": "새 샷을 넣을 자리를 못 찾아서 넣지 않았어요. '샷 3 앞에'처럼 샷 번호로 말해 주세요.",
   // ── writer 스테이지: writer-generation-view ──
   "The scene story draft is ready. Please review it on the screen.\nIf there's anything you'd like to change, type it in the input box below, or press Enter with it empty to confirm and move to the next step.": '씬 스토리 초안이 준비됐어요. 화면에서 검토해 주세요.\n고치고 싶은 부분이 있으면 아래 입력창에 적어 주시고, 없으시면 비어 있는 상태로 Enter를 입력해 주세요. 바로 확정하고 다음 단계로 넘어갈게요.',
   'Debug preview: showing the generation screen using output from the last run.': '디버그 프리뷰: 마지막 실행의 산출물로 생성 화면을 표시하고 있어요.',
@@ -3098,6 +3102,7 @@ export const KO: Record<string, string> = {
   'Load': '불러오기',
   // 지난 판 줄 · 채택(오너 2026-11-26 A4 · S3 · D2) — 카드 아래 작은 카드, 상세의 [채택].
   'Earlier versions': '지난 판',
+  'Current': '지금',
   'Open {label} in details': '{label} 상세 열기',
   'See all {count} more versions in details': '상세에서 나머지 {count}개 판 보기',
   'Adopt': '채택',

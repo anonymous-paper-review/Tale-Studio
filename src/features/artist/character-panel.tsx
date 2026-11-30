@@ -40,8 +40,8 @@ export function CharacterPanel({
   onZoomStep,
 }: { columns?: number; onZoomStep?: (dir: 1 | -1) => void } = {}) {
   // #g4(2026-08-27): 카드 안에서 고른 모습. 캐릭터당 하나씩 기억한다.
-  //   모습이 하나뿐인 캐릭터는 탭 자체가 안 뜨므로 이 상태를 쓰지 않는다.
-  const [pickedAppearance, setPickedAppearance] = useState<Record<string, string>>({})
+  //   스토어에 둔다(배경 · 소품과 같다) — [+ 모습 추가]로 새 모습을 만들면 스토어가 그 모습으로 옮겨 카드가 그리는 중을 보인다(오너 2026-12-01).
+  const pickedAppearance = useArtistStore((s) => s.selectedCharacterAppearances)
 
   /** 선택한 모습의 시트만 표시한다. 다른 모습이나 legacy view_main으로 대체하지 않는다. */
   const selectedAppearance = <A extends { appearanceKey: string; isDefault: boolean; sheetUrl: string | null }>(c: { characterId: string; appearances: A[] }) => {
@@ -303,10 +303,7 @@ export function CharacterPanel({
                   type="button"
                   onClick={() => {
                     noteSelection(char.characterId, ap.appearanceKey, 'appearance')
-                    setPickedAppearance((prev) => ({
-                      ...prev,
-                      [char.characterId]: ap.appearanceKey,
-                    }))
+                    useArtistStore.getState().selectCharacterAppearance(char.characterId, ap.appearanceKey)
                   }}
                   aria-pressed={active}
                   className={lookChipClass(active)}

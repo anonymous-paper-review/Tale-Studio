@@ -1,11 +1,11 @@
 'use client'
 
-import { useState } from 'react'
 import { Loader2, Plus } from 'lucide-react'
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Textarea } from '@/components/ui/textarea'
+import { useLookCreateForm } from '@/features/artist/use-look-create-form'
 import { useArtistStore } from '@/stores/artist-store'
 import type { NarrativeTime } from '@/types/asset'
 import { cn } from '@/lib/utils'
@@ -21,6 +21,8 @@ export const NARRATIVE_TIME_LABELS: Record<NarrativeTime, string> = {
 /**
  * "+ 모습 추가"(약속 C2, 2026-09-04) — 이름·시점(과거/현재/미래)·외형을 적고 저장하면 새 탭이 생기고,
  *   오너 결정(C4)대로 이미지가 바로 만들어진다(기본 모습 얼굴을 참조). 기본 모습 이미지가 없으면 서버가 거부한다.
+ *   오너 2026-12-01: 창은 모습이 저장되는 대로 닫히고 그림은 뒤에서 그린다 — 카드가 새 모습 칸으로 옮겨 그리는 중을 보인다.
+ *   창의 글 · 진행 · 안내는 그 창을 연 카드의 것이다(다른 카드로 열거나 닫으면 버린다, use-look-create-form).
  */
 export function AppearanceCreateDialog({
   charId,
@@ -32,31 +34,18 @@ export function AppearanceCreateDialog({
   const t = useT()
   const char = useArtistStore((s) => s.characterAssets.find((c) => c.characterId === charId))
   const createAppearance = useArtistStore((s) => s.createAppearance)
-  const [label, setLabel] = useState('')
-  const [time, setTime] = useState<NarrativeTime>('past')
-  const [appearance, setAppearance] = useState('')
-  const [saving, setSaving] = useState(false)
-  const [error, setError] = useState<string | null>(null)
-
   const open = !!charId && !!char
-  const sameTimeExists = !!char?.appearances.some((a) => a.narrativeTime === time)
-  const canSave = !!label.trim() && !!appearance.trim() && !saving
-
-  const submit = async () => {
-    if (!char || !canSave) return
-    setSaving(true)
-    setError(null)
-    try {
-      await createAppearance(char.characterId, label.trim(), appearance.trim(), time, { generate: true, actor: 'ui' })
-      setLabel('')
-      setAppearance('')
-      onClose()
-    } catch (e) {
-      setError(e instanceof Error ? e.message : String(e))
-    } finally {
-      setSaving(false)
-    }
-  }
+  const { form, canSave, edit, submit } = useLookCreateForm({
+    target: open ? charId : null,
+    onClose,
+    failureLabel: t('Character image'),
+    // 화면 단추('ui')의 모습 만들기는 모습이 저장되면 돌아온다 — 그림은 스토어가 뒤에서 그린다.
+    save: async ({ label, time, text: appearance }) => {
+      if (!char) throw new Error('Character not found')
+      return createAppearance(char.characterId, label.trim(), appearance.trim(), time, { generate: true, actor: 'ui' })
+    },
+  })
+  const sameTimeExists = !!char?.appearances.some((a) => a.narrativeTime === form.time)
 
   return (
     <Dialog open={open} onOpenChange={(o) => !o && onClose()}>
@@ -67,7 +56,7 @@ export function AppearanceCreateDialog({
         <div className="space-y-3">
           <div>
             <label className="mb-1.5 block text-xs text-muted-foreground">{t('Appearance name')}</label>
-            <Input value={label} onChange={(e) => setLabel(e.target.value)} placeholder={t('E.g. Younger days, Injured')} />
+            <Input value={form.label} onChange={(e) => edit({ label: e.target.value })} placeholder={t('E.g. Younger days, Injured')} />
           </div>
           <div>
             <label className="mb-1.5 block text-xs text-muted-foreground">{t('When in the story')}</label>
@@ -76,10 +65,10 @@ export function AppearanceCreateDialog({
                 <button
                   key={key}
                   type="button"
-                  onClick={() => setTime(key)}
+                  onClick={() => edit({ time: key })}
                   className={cn(
                     'rounded-md border px-3 py-1.5 text-xs transition-colors',
-                    time === key ? 'border-primary bg-primary/10' : 'border-border hover:bg-accent',
+                    form.time === key ? 'border-primary bg-primary/10' : 'border-border hover:bg-accent',
                   )}
                 >
                   {t(NARRATIVE_TIME_LABELS[key])}
@@ -94,14 +83,14 @@ export function AppearanceCreateDialog({
           </div>
           <div>
             <label className="mb-1.5 block text-xs text-muted-foreground">{t('Appearance (what changes from the default look)')}</label>
-            <Textarea value={appearance} onChange={(e) => setAppearance(e.target.value)} rows={4} placeholder={t('E.g. gray hair, a scar across the left eye, worn leather coat')} />
+            <Textarea value={form.text} onChange={(e) => edit({ text: e.target.value })} rows={4} placeholder={t('E.g. gray hair, a scar across the left eye, worn leather coat')} />
           </div>
           <p className="text-[10px] text-muted-foreground">
             {t('Saving creates the tab and generates its image right away, using the default appearance as the face reference.')}
           </p>
-          {error && <p className="text-xs text-destructive">{error}</p>}
-          <Button className="w-full" disabled={!canSave} onClick={() => void submit()}>
-            {saving ? <Loader2 className="size-4 animate-spin" /> : <Plus className="size-4" />}
+          {form.error && <p role="alert" className="text-xs text-destructive">{form.error}</p>}
+          <Button className="w-full" disabled={!canSave} aria-busy={form.saving} onClick={submit}>
+            {form.saving ? <Loader2 className="size-4 animate-spin" /> : <Plus className="size-4" />}
             {t('Add appearance and generate image')}
           </Button>
         </div>

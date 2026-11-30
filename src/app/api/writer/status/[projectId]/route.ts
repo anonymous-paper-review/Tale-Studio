@@ -4,7 +4,6 @@
 import { NextRequest, NextResponse } from 'next/server';
 import { supabaseAdmin } from '@/lib/supabase/admin';
 import { requireProjectAccess } from '@/lib/api/guard';
-import { isAdminUserId } from '@/lib/quota-exempt-server';
 import { STALE_QUEUED_MS } from '@/lib/generation-jobs';
 import { artistImagesStarted } from '@/lib/artist/images-started';
 import {
@@ -312,10 +311,8 @@ export async function GET(
       available: Record<string, never>;
       timeline: Array<{ stage: string; ms: number; seconds: number; attempts: number; ended_at: string }>;
       assets?: WriterStatusAssets;
-      // #coverage-first(2026-09-02 오너): shotCheck 의 결정론 연출 점검(커버리지·감정 연쇄·급전환)을
-      //   영상 생성 전에 사람에게 보여준다 — "영상 만들고 나서야 안다"의 조기 캐치 채널.
-      directing_issues?: Array<{ severity: string; location: string; message: string; suggestion: string | null }>;
-      directing_issue_count?: number;
+      // 연출 점검(#coverage-first, directing_issues)은 싣지 않는다 — 2026-11-03 관리자에게만 → 2026-12-01 오너 "연출 점검도 ADMIN에서 안 뜨게 하기".
+      //   점검 결과는 실행 기록(state.shotCheck)에 그대로 남는다. 약속: tests/permission/directing-check-admin.test.ts
     } = {
       projectId,
       engine: row?.engine ?? 'v1',
@@ -349,16 +346,6 @@ export async function GET(
     if (new URL(req.url).searchParams.get('assets') === '1') {
       body.assets = await computeAssets(projectId, body.pipeline_completed, new URL(req.url).searchParams.get('strict') === '1');
     }
-    // 2026-11-03 오너 "Directing Check는 관리자 계정 아니면 안 보이게": 연출 점검은 관리자 계정에게만 보낸다.
-    //   화면은 이 칸이 있을 때만 띠를 그린다. 공유 보기(userId 없음) · 계정 읽기 실패는 관리자가 아닌 것으로 본다.
-    if (body.pipeline_completed && Array.isArray(row?.shot_issues) && access.userId && (await isAdminUserId(access.userId))) {
-      const all = row.shot_issues
-        .filter((i) => (i.category === 'cinematography' || i.category === 'continuity') && (i.severity === 'WARNING' || i.severity === 'CRITICAL'))
-        .map((i) => ({ severity: String(i.severity), location: String(i.location ?? ''), message: String(i.message ?? ''), suggestion: i.suggestion ? String(i.suggestion) : null }));
-      body.directing_issue_count = all.length;
-      body.directing_issues = all.slice(0, 40);
-    }
-
     return NextResponse.json(body);
   } catch (e: unknown) {
     const msg = e instanceof Error ? e.message : String(e);

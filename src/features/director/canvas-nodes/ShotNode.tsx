@@ -39,9 +39,8 @@ import { MoveFirstButton } from '@/features/director/move-first-button'
 import { NodeWaitCard } from '@/components/feedback/node-wait'
 import { STAGE_PERSONA } from '@/lib/lumi'
 import { useWriterStore } from '@/stores/writer-store'
-import { VersionHistoryHover, stripAspect } from '@/components/version-history/version-history-hover'
-import { historyStrip, pastImageVersions } from '@/lib/version-history'
-import { aspectRatioFromFormat } from '@/types/project'
+import { VersionHistoryHover, imageVersionCards } from '@/components/version-history/version-history-hover'
+import { currentImageVersion, historyStrip, pastImageVersions } from '@/lib/version-history'
 
 /** 노드 뷰 미디어 틀의 높이 상한 — 샷 행 간격(SHOT_OFFSET_Y 560px)의 절반 아래로 둬 아래 샷과 겹치지 않는다. */
 const SHOT_NODE_MEDIA_MAX_H = 240
@@ -126,15 +125,186 @@ function ShotNodeImpl({ id, data, selected }: NodeProps<DirectorNode>) {
   //   보낸 작업이 아직 목록에 없으면(막 보냄) 단추 없이 카드만. 응답을 놓친 확인 중에는 덮지 않는다(꼬리가 그 글을 말한다).
   const drawing = isGenerating && (generation.phase === 'generating' || generation.phase === 'submitting')
   const imageStop = drawing && writerShotId ? shotStopTarget(activeJobs, writerShotId, 'image') : null
-  // 지난 판 줄(오너 2026-11-26 D2, 시안 없음) — 실사 그림에 마우스를 올리면 그 아래에 지난 이미지 판이 5개까지. 누르면 왼쪽 상세가 그 판을
-  //   먼저 보이고 [채택]이 그 판을 지금 그림으로 만든다. 러프만 있으면 판 기록이 없다. Take 노드는 Take 하나가 노드 하나라 줄이 없다.
-  const history = realImage ? historyStrip(pastImageVersions(data.storyboardImage)) : null
-  const historyCards = (history?.shown ?? []).map((version) => ({
-    id: version.id,
-    label: `v${version.n}`,
-    thumbUrl: version.thumbUrl,
-    note: version.upload ? t('Uploaded image') : version.stopped ? t('Finished after it was stopped') : null,
-  }))
+  // 기록 상자(오너 2026-11-26 D2 · 2026-12-01, 시안 없음) — 노드에 마우스를 올리면 노드 아래에 지금 판 + 지난 이미지 판이 5칸까지. 누르면 왼쪽
+  //   상세가 그 판을 먼저 보이고 [채택]이 그 판을 지금 그림으로 만든다. 러프만 있으면 판 기록이 없다. 영상 카드는 VideoNode 가 Take 기록을 띄운다.
+  const currentVersion = realImage ? currentImageVersion(data.storyboardImage) : null
+  const history = realImage ? historyStrip(pastImageVersions(data.storyboardImage), currentVersion) : null
+  const historyCards = imageVersionCards(history?.shown ?? [], t, currentVersion?.id)
+
+  // 노드 몸통 — 실사 그림이 있으면 기록 상자로 감싼다(아래 return).
+  const body = (
+    <BaseNode
+      id={id}
+      theme="shot"
+      title={nodeTitle}
+      selected={detailOpen}
+      picked={picked}
+      width={280}
+      stale={data.stale}
+      beam={isGenerating && !drawing ? 'success' : null}
+      inert={drawing}
+      stateFrame={shotStateNow ? shotStateTone(shotStateNow).frame : null}
+      dimmed={dimmedByStatusFilter(shotStateNow, statusFilter)}
+      canBranch={!videoQueued && !branchReading}
+      onBranch={async () => {
+        if (videoQueued || branchReadingRef.current) return
+        branchReadingRef.current = true
+        setBranchReading(true)
+        try {
+          if (!(await takesReadable())) {
+            setTakesUnknown(true)
+            return
+          }
+          setTakesUnknown(false)
+          void generateVideoForShot(id)
+        } finally {
+          branchReadingRef.current = false
+          setBranchReading(false)
+        }
+      }}
+    >
+      {/* 입력 핸들(#handle-visibility) — 항상 보이는 라벨 홈들. v3 D1: 제목 줄 아래 20px 간격 · 한국어 라벨. */}
+      <LabeledTargetHandle
+        id="prompt"
+        label={t('Prompt')}
+        top={46}
+        title={t('Prompt input')}
+      />
+      <LabeledTargetHandle
+        id="image-reference"
+        label={t('Image')}
+        top={66}
+        title={t('Image reference input')}
+      />
+
+      {prompt && (
+        <p className="mt-2 line-clamp-2 text-[11.5px] leading-[1.45] text-muted-foreground">
+          {prompt}
+        </p>
+      )}
+
+      {/* 단계 이미지 — previz 3프레임이 있으면 hover 순환(#e3 2026-08-03, 러프 보드와 동일).
+          옛 hover 디밍+프로비넌스 오버레이는 순환을 가리는 회색 화면이라 제거 — 프롬프트는
+          카드 본문·팝업에서 이미 보인다. 3프레임 없는 이미지(구버전/수동 노드)는 정적 표시. */}
+      {stageImageUrl && (
+        <div
+          className={cn('relative mt-2 overflow-hidden rounded-[10px] bg-art-placeholder', !mediaFrame && 'aspect-video w-full')}
+          style={mediaFrame ?? undefined}
+        >
+          {realImage ? (
+            realImage.frames ? (
+              <RoughFrameCycle panel={realImage} alt={t('{label} storyboard', { label: nodeTitle })} />
+            ) : (
+              <ThumbImage
+                src={realImage.url}
+                alt="storyboard"
+                className="h-full w-full object-cover"
+              />
+            )
+          ) : rough?.status === 'completed' && rough.frames ? (
+            <RoughFrameCycle panel={rough} alt={t('{label} (previz)', { label: nodeTitle })} />
+          ) : (
+            <ThumbImage
+              src={stageImageUrl}
+              alt="Rough storyboard"
+              className="h-full w-full object-cover"
+            />
+          )}
+          <span className="pointer-events-none absolute left-1.5 top-1.5 rounded-[6px] bg-black/45 px-1.5 py-px text-[10px] font-semibold text-foreground">
+            {/* 시안 D1 노드형 "러프" — 스토리보드의 [러프 | 실사] 토글과 같은 말(리드 답 5b). */}
+            {realImage ? t('Live-action') : t('Rough')}
+          </span>
+          {/* 약속 I4: 러프 3장 중 하나라도 바뀌면 "러프 바뀜" — 자동으로 다시 만들지 않는다(오너 I5). */}
+          {realImage && classifyRoughChanged(rough, data.storyboardImage) && (
+            <span className="pointer-events-none absolute right-1.5 top-1.5 rounded-[6px] bg-black/45 px-1.5 py-px text-[10px] font-semibold text-warning">
+              {t('Rough changed')}
+            </span>
+          )}
+        </div>
+      )}
+
+      {failed && (
+        <div
+          style={mediaFrame ?? undefined}
+          className={cn('mt-2 flex flex-col items-center justify-center gap-0.5 rounded-[10px] bg-destructive/10 p-1.5 text-center', !mediaFrame && 'aspect-video w-full')}
+        >
+          <span className="text-[10px] font-medium text-destructive">
+            {t('Generation failed')}
+          </span>
+          {data.storyboardImage?.errorMessage && (
+            <span className="line-clamp-2 break-all font-mono text-[9px] leading-tight text-destructive/80">
+              {data.storyboardImage.errorMessage}
+            </span>
+          )}
+        </div>
+      )}
+
+      {data.referenceImages.length > 0 && (
+        <div className="mt-2 flex gap-1">
+          {data.referenceImages.slice(0, 4).map((img) => (
+            <div
+              key={img.id}
+              className="size-8 overflow-hidden rounded-lg bg-card"
+            >
+              <ThumbImage src={img.url} alt="ref" className="h-full w-full object-cover" />
+            </div>
+          ))}
+          {data.referenceImages.length > 4 && (
+            <div className="flex size-8 items-center justify-center rounded-lg bg-card font-num text-[11px] font-medium text-muted-foreground">
+              +{data.referenceImages.length - 4}
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* 꼬리(시안 D1 노드형 406:4051 "● 이미지 필요 러프만 있음", 리드 검토 c ②) — 카드와 같은 상태 꼬리라 테두리 색만으로 말하지 않는다.
+          다시 만들기가 실패하면 "다시 만들기 실패" + [다시 만들기]. 흐린 덧말: 이미지 필요 샷은 러프가 있으면 "러프만 있음",
+          그 밖에는 카메라 축 · 조명 자리(v3 D1). */}
+      {shotStatus && (
+        <ShotStateTail
+          state={shotStatus.state}
+          place="node"
+          waiting={shotStatus.facts.imageWaiting}
+          remakeFailed={shotStatus.facts.imageRemakeFailed}
+          label={tailLabel}
+          labelParams={{ n: linePosition + 1 }}
+          lineAction={linePosition > 0 && writerShotId ? <MoveFirstButton shotId={writerShotId} place="node" /> : null}
+          className="mt-2.5"
+          retry={<RemakeRetryButton nodeId={id} data={data} place="node" />}
+          note={
+            shotStatus.state === 'image_needed' && roughUrl ? (
+              t('Rough only')
+            ) : (
+              <>
+                <span className="flex items-center gap-0.5">
+                  <Camera className="size-3" />
+                  <span className="font-num">{camActiveAxes}/6</span>
+                </span>
+                <span className="flex min-w-0 items-center gap-0.5">
+                  <Lightbulb className="size-3" />
+                  <span className="truncate">{data.lighting.position}</span>
+                </span>
+                {/* Take 배지는 영상 카드에만 둔다(약속 O 2026-09-04 — 이미지 카드의 "Take N" 제거). */}
+              </>
+            )
+          }
+        />
+      )}
+      {takesUnknown && takeBalance.failed && (
+        <p className="mt-1 text-[10px] text-destructive">{t(TAKES_UNKNOWN_TEXT)}</p>
+      )}
+      {drawing && (
+        <NodeWaitCard
+          lumi={STAGE_PERSONA.director}
+          title={generation.phase === 'submitting' && generation.label ? t(generation.label) : t('Drawing the image')}
+          description={shotType ? `${nodeTitle} · ${shotType}` : nodeTitle}
+          note={imageStop && imageStop.sheetShots > 1 ? t('{count} shots on the same sheet stop together', { count: imageStop.sheetShots }) : undefined}
+          action={imageStop ? <StopMakingButton target={imageStop} kind="image" place="wait" /> : undefined}
+          className="-inset-[1.5px]"
+        />
+      )}
+    </BaseNode>
+  )
 
   return (
     <>
@@ -151,185 +321,18 @@ function ShotNodeImpl({ id, data, selected }: NodeProps<DirectorNode>) {
         </div>
       </NodeToolbar>
 
-      <BaseNode
-        id={id}
-        theme="shot"
-        title={nodeTitle}
-        selected={detailOpen}
-        picked={picked}
-        width={280}
-        stale={data.stale}
-        beam={isGenerating && !drawing ? 'success' : null}
-        inert={drawing}
-        stateFrame={shotStateNow ? shotStateTone(shotStateNow).frame : null}
-        dimmed={dimmedByStatusFilter(shotStateNow, statusFilter)}
-        canBranch={!videoQueued && !branchReading}
-        onBranch={async () => {
-          if (videoQueued || branchReadingRef.current) return
-          branchReadingRef.current = true
-          setBranchReading(true)
-          try {
-            if (!(await takesReadable())) {
-              setTakesUnknown(true)
-              return
-            }
-            setTakesUnknown(false)
-            void generateVideoForShot(id)
-          } finally {
-            branchReadingRef.current = false
-            setBranchReading(false)
-          }
-        }}
-      >
-        {/* 입력 핸들(#handle-visibility) — 항상 보이는 라벨 홈들. v3 D1: 제목 줄 아래 20px 간격 · 한국어 라벨. */}
-        <LabeledTargetHandle
-          id="prompt"
-          label={t('Prompt')}
-          top={46}
-          title={t('Prompt input')}
-        />
-        <LabeledTargetHandle
-          id="image-reference"
-          label={t('Image')}
-          top={66}
-          title={t('Image reference input')}
-        />
-
-        {prompt && (
-          <p className="mt-2 line-clamp-2 text-[11.5px] leading-[1.45] text-muted-foreground">
-            {prompt}
-          </p>
-        )}
-
-        {/* 단계 이미지 — previz 3프레임이 있으면 hover 순환(#e3 2026-08-03, 러프 보드와 동일).
-            옛 hover 디밍+프로비넌스 오버레이는 순환을 가리는 회색 화면이라 제거 — 프롬프트는
-            카드 본문·팝업에서 이미 보인다. 3프레임 없는 이미지(구버전/수동 노드)는 정적 표시. */}
-        {stageImageUrl && (
-          <VersionHistoryHover
-            cards={historyCards}
-            more={history?.more ?? 0}
-            aspect={stripAspect(aspectRatioFromFormat(projectFormat ?? 'horizontal_16:9'))}
-            onOpen={(versionId) => openShotDetail(id, 'image', { versionId })}
-            onMore={() => openShotDetail(id, 'image')}
-          >
-          <div
-            className={cn('relative mt-2 overflow-hidden rounded-[10px] bg-art-placeholder', !mediaFrame && 'aspect-video w-full')}
-            style={mediaFrame ?? undefined}
-          >
-            {realImage ? (
-              realImage.frames ? (
-                <RoughFrameCycle panel={realImage} alt={t('{label} storyboard', { label: nodeTitle })} />
-              ) : (
-                <ThumbImage
-                  src={realImage.url}
-                  alt="storyboard"
-                  className="h-full w-full object-cover"
-                />
-              )
-            ) : rough?.status === 'completed' && rough.frames ? (
-              <RoughFrameCycle panel={rough} alt={t('{label} (previz)', { label: nodeTitle })} />
-            ) : (
-              <ThumbImage
-                src={stageImageUrl}
-                alt="Rough storyboard"
-                className="h-full w-full object-cover"
-              />
-            )}
-            <span className="pointer-events-none absolute left-1.5 top-1.5 rounded-[6px] bg-black/45 px-1.5 py-px text-[10px] font-semibold text-foreground">
-              {/* 시안 D1 노드형 "러프" — 스토리보드의 [러프 | 실사] 토글과 같은 말(리드 답 5b). */}
-              {realImage ? t('Live-action') : t('Rough')}
-            </span>
-            {/* 약속 I4: 러프 3장 중 하나라도 바뀌면 "러프 바뀜" — 자동으로 다시 만들지 않는다(오너 I5). */}
-            {realImage && classifyRoughChanged(rough, data.storyboardImage) && (
-              <span className="pointer-events-none absolute right-1.5 top-1.5 rounded-[6px] bg-black/45 px-1.5 py-px text-[10px] font-semibold text-warning">
-                {t('Rough changed')}
-              </span>
-            )}
-          </div>
-          </VersionHistoryHover>
-        )}
-
-        {failed && (
-          <div
-            style={mediaFrame ?? undefined}
-            className={cn('mt-2 flex flex-col items-center justify-center gap-0.5 rounded-[10px] bg-destructive/10 p-1.5 text-center', !mediaFrame && 'aspect-video w-full')}
-          >
-            <span className="text-[10px] font-medium text-destructive">
-              {t('Generation failed')}
-            </span>
-            {data.storyboardImage?.errorMessage && (
-              <span className="line-clamp-2 break-all font-mono text-[9px] leading-tight text-destructive/80">
-                {data.storyboardImage.errorMessage}
-              </span>
-            )}
-          </div>
-        )}
-
-        {data.referenceImages.length > 0 && (
-          <div className="mt-2 flex gap-1">
-            {data.referenceImages.slice(0, 4).map((img) => (
-              <div
-                key={img.id}
-                className="size-8 overflow-hidden rounded-lg bg-card"
-              >
-                <ThumbImage src={img.url} alt="ref" className="h-full w-full object-cover" />
-              </div>
-            ))}
-            {data.referenceImages.length > 4 && (
-              <div className="flex size-8 items-center justify-center rounded-lg bg-card font-num text-[11px] font-medium text-muted-foreground">
-                +{data.referenceImages.length - 4}
-              </div>
-            )}
-          </div>
-        )}
-
-        {/* 꼬리(시안 D1 노드형 406:4051 "● 이미지 필요 러프만 있음", 리드 검토 c ②) — 카드와 같은 상태 꼬리라 테두리 색만으로 말하지 않는다.
-            다시 만들기가 실패하면 "다시 만들기 실패" + [다시 만들기]. 흐린 덧말: 이미지 필요 샷은 러프가 있으면 "러프만 있음",
-            그 밖에는 카메라 축 · 조명 자리(v3 D1). */}
-        {shotStatus && (
-          <ShotStateTail
-            state={shotStatus.state}
-            place="node"
-            waiting={shotStatus.facts.imageWaiting}
-            remakeFailed={shotStatus.facts.imageRemakeFailed}
-            label={tailLabel}
-            labelParams={{ n: linePosition + 1 }}
-            lineAction={linePosition > 0 && writerShotId ? <MoveFirstButton shotId={writerShotId} place="node" /> : null}
-            className="mt-2.5"
-            retry={<RemakeRetryButton nodeId={id} data={data} place="node" />}
-            note={
-              shotStatus.state === 'image_needed' && roughUrl ? (
-                t('Rough only')
-              ) : (
-                <>
-                  <span className="flex items-center gap-0.5">
-                    <Camera className="size-3" />
-                    <span className="font-num">{camActiveAxes}/6</span>
-                  </span>
-                  <span className="flex min-w-0 items-center gap-0.5">
-                    <Lightbulb className="size-3" />
-                    <span className="truncate">{data.lighting.position}</span>
-                  </span>
-                  {/* Take 배지는 영상 카드에만 둔다(약속 O 2026-09-04 — 이미지 카드의 "Take N" 제거). */}
-                </>
-              )
-            }
-          />
-        )}
-        {takesUnknown && takeBalance.failed && (
-          <p className="mt-1 text-[10px] text-destructive">{t(TAKES_UNKNOWN_TEXT)}</p>
-        )}
-        {drawing && (
-          <NodeWaitCard
-            lumi={STAGE_PERSONA.director}
-            title={generation.phase === 'submitting' && generation.label ? t(generation.label) : t('Drawing the image')}
-            description={shotType ? `${nodeTitle} · ${shotType}` : nodeTitle}
-            note={imageStop && imageStop.sheetShots > 1 ? t('{count} shots on the same sheet stop together', { count: imageStop.sheetShots }) : undefined}
-            action={imageStop ? <StopMakingButton target={imageStop} kind="image" place="wait" /> : undefined}
-            className="-inset-[1.5px]"
-          />
-        )}
-      </BaseNode>
+      {/* 기록 상자는 노드 전체를 감싸 노드 아래에 뜬다(오너 12/01 "무조건 카드 아래" — 그림만 감싸면 노드 아래쪽 꼬리를 덮었다).
+          실사 그림이 있는 노드만 감싼다(러프만 있으면 판 기록이 없다) — 판이 늘어도 노드를 다시 그리지 않게 그림이 있으면 늘 감싼다. */}
+      {realImage ? (
+        <VersionHistoryHover
+          cards={historyCards}
+          more={history?.more ?? 0}
+          onOpen={(versionId) => openShotDetail(id, 'image', { versionId })}
+          onMore={() => openShotDetail(id, 'image')}
+        >
+          <div>{body}</div>
+        </VersionHistoryHover>
+      ) : body}
     </>
   )
 }
