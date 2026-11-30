@@ -81,6 +81,7 @@ import { LocationAppearanceCreateDialog } from '@/features/artist/location-appea
 import { PropAppearanceCreateDialog } from '@/features/artist/prop-appearance-create-dialog'
 import { CharacterPanel } from '@/features/artist/character-panel'
 import { resetActionGuard } from '@/lib/action-guard'
+import { saveChatMessage } from '@/lib/chat-persistence'
 import { propSlotKey } from '@/lib/artist/props'
 import { sameCharacterAppearanceSlot, useArtistStore, worldFailureKey } from '@/stores/artist-store'
 import { useGlobalChatStore } from '@/stores/global-chat-store'
@@ -379,6 +380,20 @@ describe('혼자 정한 것', () => {
     // 다시 열면 빈 창이다(실패 안내는 창에 남지 않는다).
     ui.open('liam')
     expect([ui.label, ui.text, ui.error, ui.busy]).toEqual(['', '', null, false])
+  })
+
+  it('저장 중 다른 프로젝트로 옮기면 앞 프로젝트의 저장 실패를 지금 프로젝트 채팅에 적지 않는다', async () => {
+    // 왜: 창을 닫고 바로 다른 프로젝트를 열면 앞 프로젝트의 늦은 실패 안내가 지금 프로젝트의 대화 기록에 남았다(리드 검토 rev-other #3) — 그 모습이 있던 프로젝트가 열려 있을 때만 알린다.
+    holdSaves = true
+    const ui = popup('character').open('liam').type('젊은 시절', '스무 살 무렵, 짧은 머리').press()
+    ui.close()
+    useProjectStore.setState({ projectId: 'project-2' } as never)
+    useGlobalChatStore.getState().reset()
+    finishSave('The server is busy')
+    await settle()
+    expect(looksOf('liam')).toEqual(['current'])
+    expect(useGlobalChatStore.getState().messages.map((message) => message.content).join('\n')).not.toMatch(/The server is busy/)
+    expect(vi.mocked(saveChatMessage).mock.calls.flat().join('\n')).not.toMatch(/The server is busy/)
   })
 
   it('저장 중에 단추를 여러 번 눌러도 모습은 하나만 생기고 그림도 한 번만 그린다', async () => {

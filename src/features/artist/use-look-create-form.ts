@@ -5,6 +5,7 @@
 import { useCallback, useLayoutEffect, useRef, useState } from 'react'
 import { CLOSED_LOOK_FORM, canSaveLook, lookFormFor, submitLookForm, type LookDraft, type LookFormState } from '@/lib/artist/look-create-form'
 import { useGlobalChatStore } from '@/stores/global-chat-store'
+import { useProjectStore } from '@/stores/project-store'
 
 export function useLookCreateForm({
   target,
@@ -37,13 +38,22 @@ export function useLookCreateForm({
   }, [])
   const edit = useCallback((patch: Partial<LookDraft>) => write({ ...latest.current, ...patch }), [write])
   const submit = useCallback(() => {
+    // 저장을 누른 프로젝트 — 늦은 실패 안내는 그 프로젝트가 열려 있을 때만 그 채팅에 남긴다.
+    const projectId = useProjectStore.getState().projectId
     void submitLookForm({
       read: () => latest.current,
       write,
       save: (draft) => deps.current.save(draft),
       close: () => deps.current.onClose(),
       // 닫힌 창 대신 남는 기록 — 다른 Artist 그림이 시작되지 못했을 때와 같은 채팅 줄(⚠).
-      notifyLate: (message) => useGlobalChatStore.getState().notifyActionError('artist', deps.current.failureLabel, message),
+      //   그사이 다른 프로젝트를 열었으면 그 프로젝트의 대화 기록에 남기지 않는다(리드 검토 rev-other #3, 배경 · 소품 그림 실패 알림과 같다).
+      notifyLate: (message) => {
+        if (useProjectStore.getState().projectId !== projectId) {
+          console.warn('[artist] appearance save failed after the project changed:', message)
+          return
+        }
+        useGlobalChatStore.getState().notifyActionError('artist', deps.current.failureLabel, message)
+      },
     })
   }, [write])
   return { form, canSave: canSaveLook(form), edit, submit }
