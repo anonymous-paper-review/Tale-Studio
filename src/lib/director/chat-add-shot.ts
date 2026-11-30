@@ -238,7 +238,12 @@ export async function placeDirectorChatShots(
     } finally {
       releaseHistory()
     }
-    if (nodeId && update.tempId) placed.set(update.tempId, nodeId)
+    if (nodeId) {
+      // 카드 자리를 저장한다(끌기와 같은 길) — 안 하면 다시 열 때 동기화가 처음 자리 규칙으로 새로 놓아, 다른 카드가 저장된 자리로
+      //   돌아가는 사이 이 카드만 오른쪽 위 새 줄로 옮겨졌다(통합 QA 2026-12-01). 다른 카드의 자리는 건드리지 않는다.
+      useDirectorCanvasStore.getState().persistNodePosition(nodeId)
+      if (update.tempId) placed.set(update.tempId, nodeId)
+    }
     events.push({ added: shotId })
   }
   // 저장 실패가 있었으면 넣기가 다 끝난 뒤 한 번 기다려 저장된 보드(DB)로 다시 읽는다 — 저장을 기다리는 사이 동기화(Pass 2)가 화면에 먼저 넣은 샷으로
