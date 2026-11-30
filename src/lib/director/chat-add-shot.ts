@@ -1,0 +1,176 @@
+// Director 채팅의 샷 만들기 — 말한 자리에 Storyboard 샷으로 넣는다(오너 2026-12-01 "기존에 있는 shot 앞에 만들어 달라고 하면 shot 번호 밀거나
+//   땡기기는 것 그리고 잘못된 위치에 만들기도 하는데 확인해줘"). 운영 903c010a 에서 샷이 Director 캔버스에만 생겨 번호 없이 보드 맨 뒤에 붙었고,
+//   샷 표에 없어 영상이 막혔고, 프로젝트를 다시 열 때 사라졌다.
+//   - Storyboard 씬에 넣는 샷 = Storyboard 샷(보드 [+ 샷 추가] · 콘티 채팅과 같은 저장 — writer-store addShot). 뒤 샷 번호가 하나씩 밀리고, 다시 열어도 남는다.
+//   - 자리는 앞 · 뒤로 댄 샷이 기준이다. 모델이 고른 씬에 그 자리가 있으면(씬 첫 샷 앞 = 앞 씬 끝 포함) 그 씬에, 없으면 댄 샷의 씬에 넣는다.
+//     댄 샷을 못 찾거나 앞 · 뒤를 둘 다 주면 넣지 않고 그렇게 말한다 — 맨 뒤 추가로 바꾸지 않는다. 자리를 말하지 않으면 그 씬 맨 끝.
+//   - 저장되면 러프를 바로 그리기 시작한다 — Director 에는 러프를 그리는 보드가 없어, 안 그리면 실사 그림이 러프를 20분 기다리다 멈춘다.
+//   - 새 번호는 앱이 센 보드 이름으로 말한다(모델이 지은 이름 · 번호를 쓰지 않는다).
+//   Director 에서 만든 씬(보드에 없는 씬)의 샷은 지금처럼 캔버스 샷 — 여기서는 그대로 넘긴다. 약속: tests/director/chat-add-shot.test.ts
+import type { DirectorCanvasUpdate } from '@/stores/director-store'
+import { useDirectorCanvasStore } from '@/stores/director-store'
+import { useWriterStore } from '@/stores/writer-store'
+import { isSceneData, isShotData, type DirectorNode } from '@/types/director'
+import { boardShots } from '@/lib/writer/board-summary'
+import { resolveChatShotRef } from '@/lib/writer/chat-id-resolve'
+import { boardNodeNames } from '@/features/director/node-label'
+import { addWriterShotNode } from '@/lib/director/writer-shot-node'
+import { refreshGenerationQueue } from '@/lib/generation-queue'
+import { notifyIfQuotaExceeded } from '@/lib/generation-quota-toast'
+import { translate } from '@/lib/i18n/translate'
+import type { AppLocale } from '@/lib/locale'
+
+type BoardShot = { shotId: string; sceneId: string }
+type BoardManifest = { scenes: ReadonlyArray<{ sceneId: string }> } | null | undefined
+type AddShotUpdate = Extract<DirectorCanvasUpdate, { type: 'addShot' }>
+
+export type DirectorShotPlace =
+  /** Storyboard 샷으로 넣는다 — afterShotId 는 writer-store addShot 의 자리 인자(null = 씬 맨 앞). */
+  | { kind: 'board'; writerSceneId: string; afterShotId: string | null }
+  /** Director 에서 만든 씬 — 지금처럼 캔버스 샷. */
+  | { kind: 'canvas' }
+  /** 넣을 자리를 못 찾았다(없는 샷 · 캔버스에만 있는 샷 · 앞 · 뒤 둘 다). */
+  | { kind: 'no_place' }
+
+/** 자리로 댄 샷 → Storyboard 샷 id. 노드 id(캔버스에만 있는 샷이면 못 찾음) · 보드 샷 id · 보드 이름("샷 3")을 받는다. */
+function anchorShotId(raw: string, nodes: readonly DirectorNode[], manifest: BoardManifest, shots: readonly BoardShot[]): string | null {
+  const node = nodes.find((candidate) => candidate.id === raw)
+  if (node) return isShotData(node.data) ? node.data.writerShotId ?? null : null
+  const ref = resolveChatShotRef([...shots], raw, { manifest: manifest ?? null })
+  return ref?.kind === 'shot' ? ref.shotId : null
+}
+
+/** 순수: 이 샷 만들기를 어디에 넣나. shots 는 지금 Writer 샷 목록(보드 순서는 boardShots 가 센다). */
+export function planDirectorShotPlace(
+  update: Pick<AddShotUpdate, 'sceneId' | 'beforeShotId' | 'afterShotId'>,
+  nodes: readonly DirectorNode[],
+  manifest: BoardManifest,
+  shots: readonly BoardShot[],
+): DirectorShotPlace {
+  const sceneNode = nodes.find((node) => node.id === update.sceneId)
+  if (!sceneNode || !isSceneData(sceneNode.data) || !sceneNode.data.writerSceneId) return { kind: 'canvas' }
+  const sceneId = sceneNode.data.writerSceneId
+  const sceneOrder = (manifest?.scenes ?? []).map((scene) => scene.sceneId)
+  if (!sceneOrder.includes(sceneId)) return { kind: 'no_place' }
+  const { beforeShotId: before, afterShotId: after } = update
+  if (before !== undefined && after !== undefined) return { kind: 'no_place' }
+  const board = boardShots(manifest, shots).map((entry) => entry.shot)
+  const inScene = board.filter((shot) => shot.sceneId === sceneId)
+  const raw = before ?? after
+  if (raw === undefined) return { kind: 'board', writerSceneId: sceneId, afterShotId: inScene.at(-1)?.shotId ?? null }
+
+  const anchor = anchorShotId(raw, nodes, manifest, shots)
+  const index = anchor ? board.findIndex((shot) => shot.shotId === anchor) : -1
+  if (index < 0) return { kind: 'no_place' }
+  // 새 샷이 들어갈 보드 자리(0부터) — 앞이면 댄 샷 자리, 뒤면 그 다음.
+  const slot = before !== undefined ? index : index + 1
+  // 모델이 고른 씬의 샷은 보드에서 이어진 칸 [start, end) 를 차지한다. 그 경계까지(씬 끝 포함)는 그 씬 안의 자리다.
+  const start = inScene.length > 0
+    ? board.indexOf(inScene[0])
+    : board.filter((shot) => sceneOrder.indexOf(shot.sceneId) < sceneOrder.indexOf(sceneId)).length
+  const end = start + inScene.length
+  if (slot >= start && slot <= end) {
+    return { kind: 'board', writerSceneId: sceneId, afterShotId: slot === start ? null : board[slot - 1].shotId }
+  }
+  // 모델이 고른 씬에 그 자리가 없다 — 사람이 댄 샷이 기준이다. 그 샷의 씬에서 바로 앞 · 뒤.
+  const anchorScene = board[index].sceneId
+  const anchorSceneShots = board.filter((shot) => shot.sceneId === anchorScene)
+  const at = anchorSceneShots.findIndex((shot) => shot.shotId === anchor)
+  return {
+    kind: 'board',
+    writerSceneId: anchorScene,
+    afterShotId: before !== undefined ? anchorSceneShots[at - 1]?.shotId ?? null : anchor,
+  }
+}
+
+const TEMP_ID_KEYS = ['id', 'sceneId', 'shotId', 'sourceId', 'targetId', 'beforeShotId', 'afterShotId'] as const
+
+/** 넣은 샷을 가리킨 임시 id(같은 답의 tempId)를 새 노드 id 로 바꾼다 — 뒤의 막이 · 적용이 진짜 노드를 본다. */
+function withPlacedIds(update: DirectorCanvasUpdate, placed: ReadonlyMap<string, string>): DirectorCanvasUpdate {
+  if (placed.size === 0) return update
+  const swap = (value: unknown) => (typeof value === 'string' && placed.has(value) ? placed.get(value)! : value)
+  const out: Record<string, unknown> = { ...update }
+  for (const key of TEMP_ID_KEYS) if (key in out) out[key] = swap(out[key])
+  if (Array.isArray(out.shotIds)) out.shotIds = out.shotIds.map(swap)
+  return out as DirectorCanvasUpdate
+}
+
+/** 더한 샷의 러프를 그리기 시작한다 — 카드의 [다시 그리기]와 같은 요청 길(force 없이: 이미 그림이 있으면 서버가 건너뛴다). */
+async function startAddedShotRough(projectId: string, shotId: string): Promise<void> {
+  try {
+    const response = await fetch('/api/writer/rough-storyboard', {
+      method: 'POST',
+      headers: { 'content-type': 'application/json' },
+      body: JSON.stringify({ projectId, shotIds: [shotId] }),
+    })
+    if (!response.ok) {
+      const body = await response.json().catch(() => ({}))
+      notifyIfQuotaExceeded(response.status, body)
+      return
+    }
+    refreshGenerationQueue()
+  } catch (err) {
+    console.error('[director/chat-add-shot] rough request failed:', err instanceof Error ? err.message : err)
+  }
+}
+
+export interface PlacedDirectorShots {
+  /** 남은 고침 — Storyboard 샷으로 넣은 샷 만들기 · 넣지 못한 샷 만들기는 빼고, 넣은 샷을 가리킨 임시 id 는 새 노드 id 로 바꿨다. */
+  updates: DirectorCanvasUpdate[]
+  /** 앱이 채팅에 덧붙일 줄(새 번호 · 못 찾음 · 저장 실패) — 채팅 언어. */
+  lines: string[]
+}
+
+/**
+ * 답의 샷 만들기 중 Storyboard 씬에 넣는 것을 먼저 저장한다(차례대로 — 앞의 더하기가 민 번호를 다음 자리가 본다).
+ * 나머지 고침(캔버스 샷 만들기 포함)은 그대로 돌려줘 applyUpdates 가 지금처럼 적용한다.
+ */
+export async function placeDirectorChatShots(
+  updates: readonly DirectorCanvasUpdate[],
+  ctx: { projectId: string; locale: AppLocale },
+): Promise<PlacedDirectorShots> {
+  const placed = new Map<string, string>()
+  const rest: DirectorCanvasUpdate[] = []
+  const lines: string[] = []
+  const say = (line: string) => {
+    if (!lines.includes(line)) lines.push(line)
+  }
+  for (const original of updates) {
+    const update = withPlacedIds(original, placed)
+    if (update.type !== 'addShot') {
+      rest.push(update)
+      continue
+    }
+    const writer = useWriterStore.getState()
+    const place = planDirectorShotPlace(update, useDirectorCanvasStore.getState().nodes, writer.sceneManifest, writer.shots)
+    if (place.kind === 'canvas') {
+      rest.push(update)
+      continue
+    }
+    if (place.kind === 'no_place') {
+      say(translate(ctx.locale, "I couldn't find where to put the new shot, so I didn't add it. Tell me the shot number, like 'before shot 3'."))
+      continue
+    }
+    const shotId = await writer.addShot(place.writerSceneId, {
+      afterShotId: place.afterShotId,
+      fields: { actionDescription: update.story ?? update.prompt ?? '' },
+      origin: 'chat',
+    })
+    if (!shotId) {
+      say(translate(ctx.locale, "Couldn't add the shot. The change was rolled back."))
+      continue
+    }
+    const after = useWriterStore.getState()
+    const shot = after.shots.find((candidate) => candidate.shotId === shotId)
+    const nodeId = shot && after.sceneManifest ? addWriterShotNode(shot, after.sceneManifest) : null
+    if (nodeId && update.tempId) placed.set(update.tempId, nodeId)
+    void startAddedShotRough(ctx.projectId, shotId)
+    const entries = boardShots(after.sceneManifest, after.shots)
+    const at = entries.findIndex((entry) => entry.shot.shotId === shotId)
+    const name = boardNodeNames(after.sceneManifest, after.shots, ctx.locale).shots.get(shotId)?.label ?? shotId
+    say(at >= 0 && at < entries.length - 1
+      ? translate(ctx.locale, 'Added the new shot as {shot}. The shots after it each moved back one number.', { shot: name })
+      : translate(ctx.locale, 'Added the new shot as {shot}.', { shot: name }))
+  }
+  return { updates: rest, lines }
+}
