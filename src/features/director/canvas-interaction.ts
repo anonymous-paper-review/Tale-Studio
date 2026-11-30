@@ -4,7 +4,7 @@
 // 렌더링과 분리해 두어 node 환경 단위 테스트로 격리 검증한다.
 
 import type { DirectorNode, DirectorNodeKind } from '@/types/director'
-import { videoCardStacks } from '@/lib/director/video-card-stack'
+import { collapseVideoCards, hiddenTakeIds, videoCardStacks, visibleCanvasEdges } from '@/lib/director/video-card-stack'
 
 export type DirectorViewMode = 'node' | 'storyboard'
 
@@ -131,4 +131,55 @@ export function revealPan(
   px: number,
 ): { x: number; y: number; zoom: number } {
   return { x: viewport.x, y: viewport.y - px, zoom: viewport.zoom }
+}
+
+/** 노드 보기 단축키가 할 일(page.tsx 의 keydown 이 그대로 실행한다). */
+export type CanvasKeyAction =
+  | { kind: 'none' }
+  | { kind: 'delete-node'; nodeId: string }
+  | { kind: 'delete-edges'; edgeIds: string[] }
+  | { kind: 'undo' }
+  | { kind: 'redo' }
+  | { kind: 'copy-image'; nodeId: string }
+
+/**
+ * 노드 보기 단축키 — Ctrl/Cmd+Z 되돌리기 · Ctrl/Cmd+Y · Shift+Z 다시 하기 · Del/Backspace 고른 노드 지우기 확인(없으면 고른 선 지우기) ·
+ * Ctrl/Cmd+C 고른 노드 그림 복사. 입력칸에서는 듣지 않고, 지우기 확인 창이 떠 있으면 지우기를 다시 열지 않으며, 글자를 고르는 중이면 복사는 브라우저에 맡긴다.
+ * 고른 노드 · 선은 캔버스에 그려지는 것만 본다 — 카드 뒤에 숨은 Take(와 그 선)는 고른 표시가 남아 있어도 대상이 아니다(검토 rev-director 1).
+ * 약속: tests/director/node-video-card.test.ts
+ */
+export function canvasKeyAction(
+  key: { key: string; ctrlKey: boolean; metaKey: boolean; shiftKey: boolean; inField: boolean; textSelected: boolean },
+  state: {
+    nodes: readonly DirectorNode[]
+    edges: readonly { id: string; source: string; target: string }[]
+    /** React Flow 가 고른 선(page 가 읽는다). 그려지지 않는 선은 여기서 뺀다. */
+    selectedEdgeIds: readonly string[]
+    selectedEdgeId: string | null
+    deleteConfirmOpen: boolean
+  },
+): CanvasKeyAction {
+  if (key.inField) return { kind: 'none' }
+  const stacks = videoCardStacks(state.nodes)
+  const pickedNode = () => collapseVideoCards(state.nodes, stacks).find((node) => node.selected) ?? null
+  if (key.key === 'Delete' || key.key === 'Backspace') {
+    if (state.deleteConfirmOpen) return { kind: 'none' }
+    const node = pickedNode()
+    if (node) return { kind: 'delete-node', nodeId: node.id }
+    // 약속 F1·F4(2026-09-04): 고른 선은 확인창 없이 지운다(Ctrl+Z 로 되돌림).
+    const drawn = new Set(visibleCanvasEdges(state.edges, hiddenTakeIds(stacks)).map((edge) => edge.id))
+    const picked = state.selectedEdgeIds.filter((id) => drawn.has(id))
+    const edgeIds = picked.length ? picked : state.selectedEdgeId && drawn.has(state.selectedEdgeId) ? [state.selectedEdgeId] : []
+    return edgeIds.length ? { kind: 'delete-edges', edgeIds } : { kind: 'none' }
+  }
+  if (!(key.ctrlKey || key.metaKey)) return { kind: 'none' }
+  const k = key.key.toLowerCase()
+  if (k === 'z' && !key.shiftKey) return { kind: 'undo' }
+  if (k === 'y' || (k === 'z' && key.shiftKey)) return { kind: 'redo' }
+  if (k === 'c') {
+    if (key.textSelected) return { kind: 'none' }
+    const node = pickedNode()
+    return node ? { kind: 'copy-image', nodeId: node.id } : { kind: 'none' }
+  }
+  return { kind: 'none' }
 }

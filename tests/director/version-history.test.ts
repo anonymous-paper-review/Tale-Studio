@@ -16,7 +16,7 @@ vi.mock('@/lib/shots-cache', () => ({ invalidateShots: () => Promise.resolve() }
 import { DirectorShotDetail } from '@/features/director/shot-detail/director-shot-detail'
 import { DirectorDetailPanel } from '@/features/director/canvas-panels/DirectorDetailPanel'
 import { gridVideoView } from '@/features/director/canvas-views/StoryboardGridView'
-import { REVEAL_EVENT, REVEAL_HOLD_MS, VersionStrip, closeWhileRevealing, revealBelow, stripBoxSize, stripPlace, type RevealBox } from '@/components/version-history/version-history-hover'
+import { HISTORY_BOX_ROOM, HistoryBoxRoom, REVEAL_EVENT, VersionStrip, revealBelow, stripBoxSize, stripPlace, type RevealBox } from '@/components/version-history/version-history-hover'
 import { currentImageVersion, historyStrip, pastImageVersions, pastTakes, takeHistoryItem } from '@/lib/version-history'
 import { revealPan } from '@/features/director/canvas-interaction'
 import { shotDetailTakes } from '@/lib/director/shot-detail'
@@ -143,7 +143,7 @@ describe('지난 판 줄', () => {
     expect(out).toContain('aria-label="Open v8 in details"')
     setLocale('ko')
     const ko = renderToStaticMarkup(createElement(VersionStrip, { cards, more: 2, onOpen: () => {}, onMore: () => {} }))
-    expect(ko).toContain('aria-label="지난 판"')
+    expect(ko).toContain('aria-label="판 기록"')
     expect(ko).toContain('aria-label="v8 상세 열기"')
     expect(ko).toContain('상세에서 나머지 2개 판 보기')
     const takes = renderToStaticMarkup(createElement(VersionStrip, { cards: [{ id: 't2', label: 'Take 2', thumbUrl: null, videoUrl: 'https://media.test/t2.mp4' }], more: 0, onOpen: () => {}, onMore: () => {} }))
@@ -204,6 +204,30 @@ describe('기록 상자 모양 · 자리 (오너 2026-12-01)', () => {
     expect(out).not.toContain('aspect-ratio')
   })
 
+  it('기록 상자 묶음은 "판 기록"으로 읽히고, 지금 칸은 "지금 판 상세 열기"로 읽힌다', () => {
+    // 왜: 지금 칸이 든 묶음을 "지난 판"으로 읽으면 화면 읽기 프로그램이 지금 판을 지난 판으로 알린다(검토 rev-director 11).
+    const out = renderToStaticMarkup(createElement(VersionStrip, { cards, more: 0, onOpen: () => {}, onMore: () => {} }))
+    expect(out).toContain('aria-label="Version history"')
+    expect(out).toContain('aria-label="Open the current version in details"')
+    expect(out).toContain('aria-label="Open Take 1 in details"')
+    setLocale('ko')
+    const ko = renderToStaticMarkup(createElement(VersionStrip, { cards, more: 0, onOpen: () => {}, onMore: () => {} }))
+    expect(ko).toContain('aria-label="판 기록"')
+    expect(ko).toContain('aria-label="지금 판 상세 열기"')
+  })
+
+  it('목록 끝에는 기록 상자가 들어갈 빈 자리를 둔다 — 마지막 줄 카드도 화면을 올려 상자를 카드 아래에 다 보일 수 있다', () => {
+    // 왜: 목록이 더 내려갈 곳이 없으면 마지막 줄 카드의 상자가 화면 아래로 잘려 누를 수 없었다(Storyboard · Director 스토리보드 · Artist, 검토 rev-director 3).
+    //   카드가 화면 아래 끝에 닿아 있어도 모자란 높이(틈 + 상자 + 화면 끝 여백)가 이 빈 자리보다 크지 않다.
+    const viewport = { width: 1440, height: 900 }
+    for (const cells of [1, 2, 5]) for (const more of [false, true]) {
+      expect(stripPlace({ bottom: viewport.height, left: 100 }, cells, more, viewport).reveal).toBeLessThanOrEqual(HISTORY_BOX_ROOM)
+    }
+    const room = renderToStaticMarkup(createElement(HistoryBoxRoom))
+    expect(room).toContain(`height:${HISTORY_BOX_ROOM}px`)
+    expect(room).toContain('aria-hidden="true"')
+  })
+
   it('기록 상자 맨 앞 지금 칸에는 "지금" 표시가 붙는다', () => {
     // 왜: 지금 판이 가장 새 판이 아닐 수 있다(채택한 옛 판) — 어느 칸이 카드에 보이는 판인지 글로 알린다(색만으로 말하지 않는다, d-history 혼자 정한 것 n).
     const out = renderToStaticMarkup(createElement(VersionStrip, { cards, more: 0, onOpen: () => {}, onMore: () => {} }))
@@ -242,16 +266,6 @@ describe('기록 상자 모양 · 자리 (오너 2026-12-01)', () => {
     // 가까운 스크롤 칸이 끝까지(50) 내리고, 모자란 70 은 바깥 스크롤 칸이 내린다.
     expect(list.scrolled).toEqual([50])
     expect(page.scrolled).toEqual([70])
-  })
-
-  it('화면을 올린 직후 브라우저가 "카드를 떠났다"고 알려도 그동안은 상자를 닫지 않는다', () => {
-    // 왜: 마우스는 그대로인데 카드가 올라가 브라우저가 "떠났다"를 먼저 알려 상자가 바로 닫혔다(12/01 Artist 화면 아래 끝 카드, 브라우저 확인).
-    //   열어 두는 동안이 지나면 마우스가 카드에도 상자에도 없을 때만 닫는다(그 확인은 화면 — 스크린샷).
-    const now = 1_000_000
-    expect(closeWhileRevealing(now, now + REVEAL_HOLD_MS)).toBe(false)
-    expect(closeWhileRevealing(now + REVEAL_HOLD_MS, now + REVEAL_HOLD_MS)).toBe(true)
-    expect(closeWhileRevealing(now, 0)).toBe(true)
-    expect(readFileSync('src/components/version-history/version-history-hover.tsx', 'utf8')).toMatch(/if \(!next && !closeWhileRevealing\(Date\.now\(\), holdUntilRef\.current\)\) return/)
   })
 
   it('Director 노드 캔버스에서는 상자 자리가 모자라면 캔버스를 그만큼 위로 민다', () => {

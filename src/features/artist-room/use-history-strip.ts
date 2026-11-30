@@ -27,7 +27,8 @@ export function useArtistHistoryStrip(
   return {
     cards: strip.shown.map((candidate) => {
       if (candidate === current) {
-        return { id: candidate.id, label: candidate.generatedAt ? relativeTime(candidate.generatedAt, t) : t('Current'), thumbUrl: candidate.url, current: true }
+        // 그린 때를 모르는 지금 그림(시트를 따로 만든 등)은 이름을 비운다 — 그림 위 "지금" 표시와 같은 말이 두 번 보였다(검토 rev-director 11).
+        return { id: candidate.id, label: candidate.generatedAt ? relativeTime(candidate.generatedAt, t) : '', thumbUrl: candidate.url, current: true }
       }
       const state = style.describe?.(candidate) ?? null
       return { id: candidate.id, label: relativeTime(candidate.generatedAt, t), thumbUrl: candidate.url, note: state?.note ?? null, dimmed: !!state?.disabled }

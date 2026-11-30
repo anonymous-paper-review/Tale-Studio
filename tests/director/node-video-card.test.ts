@@ -4,13 +4,14 @@ import {
   collapseVideoCards,
   hiddenTakeIds,
   nodeCardTake,
+  releaseHiddenSelection,
   remakeFailedAfter,
   stackDragChanges,
   videoCardStacks,
   visibleCanvasEdges,
 } from '@/lib/director/video-card-stack'
 import { arrangeDirectorCanvas, newTakePosition } from '@/features/director/canvas-layout'
-import { connectEndAction } from '@/features/director/canvas-interaction'
+import { canvasKeyAction, connectEndAction } from '@/features/director/canvas-interaction'
 import { useDirectorCanvasStore } from '@/stores/director-store'
 import { useProjectFormatStore } from '@/stores/project-format-store'
 import { useAssetStorageStore } from '@/stores/asset-storage-store'
@@ -35,6 +36,8 @@ function take(id: string, shotId: string | null, n: number, at: { x: number; y: 
 }
 const running = { status: 'generating', lastAttemptStatus: 'generating', videoUrl: null }
 const failed = { status: 'failed', lastAttemptStatus: 'failed', videoUrl: null }
+/** 아직 만들지 않은 Take — Lumi 가 바꾼 설정으로 더해 두었거나, 이미지가 끝나면 저절로 시작할 Take(한 번도 만들지 않음). */
+const draft = { status: 'pending', lastAttemptStatus: null, lastAttemptAt: null, videoUrl: null }
 
 /** 예전 화면에서 Take 가 샷 오른쪽 열에 세로로 쌓여 있던 판: 샷 A(Take 3개) · 샷 B(Take 1개). */
 function stacked(): DirectorNode[] {
@@ -55,8 +58,9 @@ describe('같이 정한 것', () => {
 })
 
 describe('혼자 정한 것', () => {
-  it('영상 카드는 만드는 중인 Take, 없으면 ★ Take, 없으면 가장 새 완성 Take, 그것도 없으면 가장 새로 시도한 Take 를 보인다', () => {
+  it('영상 카드는 만드는 중인 Take, 없으면 아직 만들지 않은 새 Take, 없으면 ★ Take, 없으면 가장 새 완성 Take, 그것도 없으면 가장 새로 시도한 Take 를 보인다', () => {
     // 왜: ★ 다음 가장 새 완성은 스토리보드 카드 · Editor 로 가는 Take 와 같은 규칙이다(m1126 f). 만드는 중을 먼저 보여야 그 카드에 기다림 · [멈추기]가 보인다.
+    //   아직 만들지 않은 새 Take 는 아래 따로(검토 rev-director 2).
     const at = { x: 0, y: 0 }
     expect(nodeCardTake(takesOf([take('t1', 'A', 1, at), take('t2', 'A', 2, at)]))?.id).toBe('t2')
     expect(nodeCardTake(takesOf([take('t1', 'A', 1, at, { final: true }), take('t2', 'A', 2, at)]))?.id).toBe('t1')
@@ -65,6 +69,19 @@ describe('혼자 정한 것', () => {
     // 화면에서 멈춘 Take 는 ★ 가 아니면 뒤늦게 끝나도 카드 영상이 아니다(오너 11/14 7번 규칙 그대로).
     expect(nodeCardTake(takesOf([take('t1', 'A', 1, at), take('t2', 'A', 2, at, { cancelledAt: '2026-12-01T03:00:00Z' })]))?.id).toBe('t1')
     expect(nodeCardTake([])).toBeNull()
+  })
+
+  it('아직 만들지 않은 새 Take(그 샷에서 가장 새로 더했고 한 번도 만들지 않음)는 영상 카드가 되고, 그보다 새 Take 가 생기면 다시 숨는다', () => {
+    // 왜: Lumi 가 바꾼 설정으로 더해 둔 Take · 이미지가 끝나면 저절로 시작할 Take 는 완성 Take 뒤에 숨으면 어디에도 안 보여 만들 수 없었다(검토 rev-director 2).
+    //   카드가 되면 예전 새 카드처럼 "영상을 만들 수 있어요" · 바꾼 설정 칩 · [영상 리테이크]가 보인다. 만드는 중인 Take 가 있으면 그것이 먼저다.
+    const at = { x: 0, y: 0 }
+    expect(nodeCardTake(takesOf([take('t1', 'A', 1, at), take('t2', 'A', 2, at, draft)]))?.id).toBe('t2')
+    expect(nodeCardTake(takesOf([take('t1', 'A', 1, at, { final: true }), take('t2', 'A', 2, at, draft)]))?.id).toBe('t2')
+    expect(nodeCardTake(takesOf([take('t1', 'A', 1, at), take('t2', 'A', 2, at, draft), take('t3', 'A', 3, at, running)]))?.id).toBe('t3')
+    // 그 뒤에 다른 Take 를 만들었으면 옛 빈 Take 는 숨는다(새 Take 가 카드).
+    expect(nodeCardTake(takesOf([take('t1', 'A', 1, at, draft), take('t2', 'A', 2, at)]))?.id).toBe('t2')
+    // 한 번 만들다 실패 · 멈춘 Take 는 아직 만들지 않은 Take 가 아니다.
+    expect(nodeCardTake(takesOf([take('t1', 'A', 1, at), take('t2', 'A', 2, at, { ...draft, cancelledAt: '2026-12-01T03:00:00Z' })]))?.id).toBe('t1')
   })
 
   it('나머지 Take 는 지우지 않고 캔버스에서만 숨긴다', () => {
@@ -137,7 +154,8 @@ describe('혼자 정한 것', () => {
   })
 
   it('샷의 점을 빈 곳으로 끌어 놓을 때 이미 영상 카드가 있는 샷은 새 Take 를 만들지 않고 그 카드를 고른다', () => {
-    // 왜: 만들어도 카드가 하나라 새 빈 Take 는 숨어 아무 일도 안 한 것처럼 보인다. 영상이 없는 샷은 지금처럼 새 영상 카드를 만든다.
+    // 왜: 영상 카드는 샷마다 하나라 놓은 자리에 새 카드가 생기지 않는다 — 잘못 끌어 놓은 한 번이 보이는 영상을 빈 카드로 바꾸지 않게 하고,
+    //   새 Take 는 카드의 [영상 리테이크]로 만든다(검토 rev-director 2 뒤 까닭 고침). 영상이 없는 샷은 지금처럼 새 영상 카드를 만든다.
     const nodes = [...stacked(), shot('C', 1200)]
     expect(connectEndAction(nodes, 'A')).toEqual({ kind: 'select', nodeId: 'A3' })
     expect(connectEndAction(nodes, 'C')).toEqual({ kind: 'add' })
@@ -157,6 +175,57 @@ describe('혼자 정한 것', () => {
     // 왜: 오너 문장은 실사 샷에서 나온 영상이다. 독립 영상은 샷 이미지가 없어 묶을 카드가 없다.
     const nodes = [take('V1', null, 1, { x: 0, y: 0 }), take('V2', null, 2, { x: 0, y: 300 })]
     expect(videoIds(collapseVideoCards(nodes))).toEqual(['V1', 'V2'])
+  })
+})
+
+describe('혼자 정한 것 — 숨은 Take 와 고르기 · 단축키(검토 rev-director 1)', () => {
+  const selected = (nodes: DirectorNode[], id: string) => nodes.find((n) => n.id === id)!.selected === true
+  const pick = (nodes: DirectorNode[], ...ids: string[]) => nodes.map((n) => (ids.includes(n.id) ? { ...n, selected: true } : n))
+  const key = (name: string, over: Partial<Parameters<typeof canvasKeyAction>[0]> = {}) =>
+    ({ key: name, ctrlKey: false, metaKey: false, shiftKey: false, inField: false, textSelected: false, ...over })
+  const edge = (id: string, source: string, target: string, picked = false) =>
+    ({ id, source, target, ...(picked ? { selected: true } : {}), data: { category: 'parent', relationText: '' } }) as unknown as DirectorEdge
+
+  it('카드가 다른 Take 로 바뀌어 고른 Take 가 숨으면 그 Take 는 골라진 채로 남지 않고, 고름은 보이는 카드로 옮긴다', () => {
+    // 왜: 숨은 Take 에 고름이 남아 Backspace 가 보이지 않는 ★ Take 를 지우려 했다(Enter 면 지워져 Editor 로 가는 Take 가 바뀐다, 검토 rev-director 1).
+    const nodes = pick(stacked(), 'A1')
+    const released = releaseHiddenSelection(nodes)
+    expect(selected(released, 'A1')).toBe(false)
+    expect(selected(released, 'A3')).toBe(true)
+    // 숨은 Take 에 고름이 없으면 그대로 돌려준다(다시 그리지 않게).
+    const plain = stacked()
+    expect(releaseHiddenSelection(plain)).toBe(plain)
+  })
+
+  it('지우기 · 그림 복사 단축키는 캔버스에 보이는 노드 · 선에만 듣는다 — 숨은 Take 는 고른 표시가 남아 있어도 지우거나 복사하지 않는다', () => {
+    // 왜: 단축키가 숨은 Take 를 지우면 사람이 보지 못한 Take 가 사라진다(검토 rev-director 1). 보이는 카드를 골랐으면 그 카드가 대상이다.
+    const hiddenPicked = pick(stacked(), 'A1')
+    const state = (nodes: DirectorNode[], edges: DirectorEdge[] = [], selectedEdgeId: string | null = null) =>
+      ({ nodes, edges, selectedEdgeIds: edges.filter((e) => e.selected).map((e) => e.id), selectedEdgeId, deleteConfirmOpen: false })
+    expect(canvasKeyAction(key('Backspace'), state(hiddenPicked))).toEqual({ kind: 'none' })
+    expect(canvasKeyAction(key('Delete'), state(hiddenPicked))).toEqual({ kind: 'none' })
+    expect(canvasKeyAction(key('c', { metaKey: true }), state(hiddenPicked))).toEqual({ kind: 'none' })
+    // 숨은 Take 에 붙은 선도 고른 표시가 남아 있으면 단축키가 지우지 않는다. 보이는 선은 지운다.
+    const edges = [edge('a-a1', 'A', 'A1', true), edge('b-b1', 'B', 'B1', true)]
+    expect(canvasKeyAction(key('Backspace'), state(stacked(), edges))).toEqual({ kind: 'delete-edges', edgeIds: ['b-b1'] })
+    expect(canvasKeyAction(key('Backspace'), state(stacked(), [edge('a-a1', 'A', 'A1')], 'a-a1'))).toEqual({ kind: 'none' })
+    expect(canvasKeyAction(key('Backspace'), state(stacked(), [edge('b-b1', 'B', 'B1')], 'b-b1'))).toEqual({ kind: 'delete-edges', edgeIds: ['b-b1'] })
+    // 보이는 카드를 골랐으면 그 카드가 대상이다.
+    const cardPicked = pick(stacked(), 'A3')
+    expect(canvasKeyAction(key('Backspace'), state(cardPicked))).toEqual({ kind: 'delete-node', nodeId: 'A3' })
+    expect(canvasKeyAction(key('c', { ctrlKey: true }), state(cardPicked))).toEqual({ kind: 'copy-image', nodeId: 'A3' })
+  })
+
+  it('단축키는 지금처럼 입력칸 · 지우기 확인 창 · 글자 고름 중에는 듣지 않고, 되돌리기 · 다시 하기는 그대로다', () => {
+    // 왜: 정상 경로 고정 — 단축키 판단을 한 곳(canvasKeyAction)으로 옮겨도 예전 동작이 그대로여야 한다.
+    const cardPicked = { nodes: pick(stacked(), 'A3'), edges: [], selectedEdgeIds: [], selectedEdgeId: null, deleteConfirmOpen: false }
+    expect(canvasKeyAction(key('Backspace', { inField: true }), cardPicked)).toEqual({ kind: 'none' })
+    expect(canvasKeyAction(key('Backspace'), { ...cardPicked, deleteConfirmOpen: true })).toEqual({ kind: 'none' })
+    expect(canvasKeyAction(key('c', { ctrlKey: true, textSelected: true }), cardPicked)).toEqual({ kind: 'none' })
+    expect(canvasKeyAction(key('z', { ctrlKey: true }), cardPicked)).toEqual({ kind: 'undo' })
+    expect(canvasKeyAction(key('Z', { metaKey: true, shiftKey: true }), cardPicked)).toEqual({ kind: 'redo' })
+    expect(canvasKeyAction(key('y', { ctrlKey: true }), cardPicked)).toEqual({ kind: 'redo' })
+    expect(canvasKeyAction(key('x'), cardPicked)).toEqual({ kind: 'none' })
   })
 })
 
