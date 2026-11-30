@@ -7,6 +7,10 @@ const db = vi.hoisted(() => ({
   inserts: [] as Array<Record<string, unknown>>,
   orderUpdates: [] as Array<{ shotId: string; sortOrder: unknown }>,
   failInsert: false,
+  /** 앞에서부터 이만큼의 샷 넣기만 거절한다. */
+  failInsertCount: 0,
+  /** 러프 요청을 서버가 이 까닭으로 건너뛴다(null 이면 접수). */
+  roughSkip: null as null | 'no_info' | 'gave_up',
 }))
 vi.mock('@/lib/chat-persistence', () => ({ saveChatMessage: vi.fn(), saveChatTrace: vi.fn(), saveChatTracePatch: vi.fn(), loadLatestChatTrace: vi.fn() }))
 // 러프 작업 기다리기 — 바로 끝난 것으로 둔다(어느 작업을 기다렸는지만 본다).
@@ -35,6 +39,7 @@ vi.mock('@/lib/supabase/client', () => ({
       return {
         insert: async (row: Record<string, unknown>) => {
           if (table === 'shots' && db.failInsert) return { error: { message: 'denied' } }
+          if (table === 'shots' && db.failInsertCount > 0) { db.failInsertCount -= 1; return { error: { message: 'denied' } } }
           if (table === 'shots') db.inserts.push(row)
           return { error: null }
         },
@@ -102,6 +107,8 @@ beforeEach(() => {
   db.inserts.length = 0
   db.orderUpdates.length = 0
   db.failInsert = false
+  db.failInsertCount = 0
+  db.roughSkip = null
   polled.jobIds.length = 0
   calls = []
   vi.stubGlobal('fetch', vi.fn(async (input: unknown, init?: { body?: unknown }) => {
@@ -110,7 +117,9 @@ beforeEach(() => {
     calls.push({ url, body })
     if (url.startsWith('/api/director/chat')) return Response.json({ reply: '씬 2에 새 샷을 넣을게요.', updates: modelUpdates })
     if (url.startsWith('/api/writer/rough-storyboard')) {
-      return Response.json({ ok: true, data: { submitted: (body?.shotIds ?? []).map((shotId: string) => ({ shotId, jobId: `job-rough-${shotId}` })), skipped: [] } })
+      const ids: string[] = body?.shotIds ?? []
+      if (db.roughSkip) return Response.json({ ok: true, data: { submitted: [], skipped: ids.map((shotId) => ({ shotId, reason: db.roughSkip })) } })
+      return Response.json({ ok: true, data: { submitted: ids.map((shotId) => ({ shotId, jobId: `job-rough-${shotId}` })), skipped: [] } })
     }
     return Response.json({ ok: true })
   }))
@@ -277,5 +286,84 @@ describe('Director 채팅으로 샷 만들기 — 말한 자리에 넣고 번호
     }
     const added = director.getState().nodes.find((node) => isShotData(node.data) && node.data.writerShotId === 'sh_02_04')
     expect(generate).toHaveBeenCalledWith(added?.id, expect.any(Object))
+  })
+})
+
+describe('Director 채팅으로 샷 만들기 — 검토 rev-director 4 · 5 · 7 · 8 (2026-12-01)', () => {
+  const lines = () => chat.getState().messages.filter((m) => m.role === 'model').map((m) => m.content)
+  const nodeOf = (shotId: string) => director.getState().nodes.find((node) => isShotData(node.data) && node.data.writerShotId === shotId)
+
+  // 왜: 한 답에 샷을 여럿 넣을 때 — 넣을 때마다 그 순간 보드로 번호를 말하면, 뒤에 넣은 샷이 먼저 넣은 샷보다 앞에 들어갈 때 먼저 말한 번호가 틀린다(검토 4).
+  it('한 답에서 샷을 둘 넣으면 둘 다 넣은 뒤의 보드 번호로 말한다 — 뒤에 넣은 샷이 먼저 넣은 샷보다 앞에 들어가도', async () => {
+    await ask('샷 3 뒤에 A, 샷 1 앞에 B 만들어줘', [
+      { type: 'addShot', sceneId: nodeIds.sc_02, story: '수민이 통화를 끊는다.', afterShotId: nodeIds.sh_02_03 },
+      { type: 'addShot', sceneId: nodeIds.sc_01, story: '수민이 부엌에 들어온다.', beforeShotId: nodeIds.sh_01_01 },
+    ])
+    expect(boardOrder()).toEqual(['sc_01/sh_01_03', 'sc_01/sh_01_01', 'sc_01/sh_01_02', 'sc_02/sh_02_03', 'sc_02/sh_02_04'])
+    const a = translate('ko', 'Added the new shot as {shot}.', { shot: '씬 2 · 샷 5' })
+    const b = translate('ko', 'Added the new shot as {shot}.', { shot: '씬 1 · 샷 1' })
+    const renumbered = translate('ko', 'The shots after the new shots were renumbered.')
+    expect(renumbered).toBe('새 샷 뒤의 샷 번호도 그에 맞춰 밀렸어요.')
+    expect(lines()).toEqual(expect.arrayContaining([a, b, renumbered]))
+    expect(lines().indexOf(a)).toBeLessThan(lines().indexOf(b))
+    expect(saidAll()).not.toContain('씬 2 · 샷 4 자리에')
+  })
+
+  // 왜: 저장 실패 뒤 다시 읽기를 기다리지 않으면 그 읽기가 다음 새 샷을 넣기 전의 보드를 읽고, 적용할 때 그 샷 카드를 지워
+  //   같은 답의 다음 고침(임시 id)이 사라진 카드를 가리킨다(검토 5). 다시 읽기는 넣기가 다 끝난 뒤 한 번만 기다려서 한다.
+  it('한 답의 첫 새 샷 저장이 실패해도 다음 새 샷 카드는 남고, 저장된 보드는 넣기가 다 끝난 뒤 한 번만 다시 읽는다', async () => {
+    db.failInsertCount = 1
+    const generate = vi.fn().mockResolvedValue(null)
+    const seenAtHydrate: number[] = []
+    const hydrate = vi.fn(async () => { seenAtHydrate.push(db.inserts.length) })
+    const original = { generate: director.getState().generateStoryboardImage, hydrate: director.getState().hydrateFromDb }
+    director.setState({ generateStoryboardImage: generate, hydrateFromDb: hydrate })
+    try {
+      await ask('샷3 앞에 하나, 샷 2 뒤에 하나 만들고 둘째 이미지도 만들어줘', [
+        { type: 'addShot', sceneId: nodeIds.sc_02, story: '수민이 휴대폰을 집어 든다.', beforeShotId: nodeIds.sh_02_03, tempId: 'H1' },
+        { type: 'addShot', sceneId: nodeIds.sc_01, story: '리암이 문을 닫는다.', afterShotId: nodeIds.sh_01_02, tempId: 'H2' },
+        { type: 'generateImage', id: 'H2' },
+      ] satisfies Array<Record<string, unknown>> as unknown as DirectorCanvasUpdate[])
+    } finally {
+      director.setState({ generateStoryboardImage: original.generate, hydrateFromDb: original.hydrate })
+    }
+    expect(hydrate).toHaveBeenCalledTimes(1)
+    expect(seenAtHydrate).toEqual([1])
+    expect(nodeOf('sh_01_03')).toBeDefined()
+    expect(generate).toHaveBeenCalledWith(nodeOf('sh_01_03')?.id, expect.any(Object))
+  })
+
+  // 왜: Storyboard 샷은 저장됐는데 되돌리기(Ctrl+Z)가 캔버스 카드만 지우면 카드와 보드가 어긋난다 — 동기화가 만든 카드처럼 기록을 남기지 않는다(검토 7).
+  it('Director 채팅으로 넣은 샷은 되돌리기 기록을 남기지 않는다', async () => {
+    director.setState({ historyPast: [], historyFuture: [] })
+    await ask('샷3 앞에 샷 만들어줘', [{ type: 'addShot', sceneId: nodeIds.sc_02, story: '수민이 휴대폰을 집어 든다.', beforeShotId: nodeIds.sh_02_03 }])
+    expect(nodeOf('sh_02_04')).toBeDefined()
+    expect(director.getState().historyPast).toEqual([])
+    director.getState().undo()
+    expect(nodeOf('sh_02_04')).toBeDefined()
+  })
+
+  // 왜: 모델이 이야기 없이 이름만 주면 빈 이야기로 저장돼 서버가 러프를 건너뛰고(no_info), 실사 그림이 러프를 기다리다 멈춘다(검토 8).
+  it('모델이 이야기 없이 이름(label)만 주면 그 이름을 이야기로 써서 빈 이야기로 저장하지 않는다', async () => {
+    await ask('샷3 앞에 샷 만들어줘', [{ type: 'addShot', sceneId: nodeIds.sc_02, label: 'pick_up_phone', beforeShotId: nodeIds.sh_02_03 }])
+    expect(db.inserts[0]).toEqual(expect.objectContaining({ shot_id: 'sh_02_04', action_description: 'pick up phone' }))
+  })
+
+  // 왜: 러프 요청이 받아져도 서버가 그 샷을 건너뛰면(이야기 없음 · 반복 실패) 아무 말이 없었다 — Director 에는 러프를 그릴 보드가 없어 사람이 알아야 한다(검토 8).
+  it('새 샷 러프를 서버가 건너뛰면(이야기 없음 · 반복 실패) 그 샷 번호와 까닭을 채팅에 알린다', async () => {
+    db.roughSkip = 'no_info'
+    await ask('샷3 앞에 샷 만들어줘', [{ type: 'addShot', sceneId: nodeIds.sc_02, story: '수민이 휴대폰을 집어 든다.', beforeShotId: nodeIds.sh_02_03 }])
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    const noInfo = translate('ko', "The rough storyboard for {shot} wasn't drawn because the shot has no story. Tell me what happens in it.", { shot: '씬 2 · 샷 3' })
+    expect(noInfo).toBe('씬 2 · 샷 3 러프를 그리지 않았어요: 샷에 이야기가 없어요. 그 샷에서 무슨 일이 일어나는지 말해 주세요.')
+    expect(lines()).toContain(noInfo)
+
+    db.roughSkip = 'gave_up'
+    await ask('샷 1 앞에 샷 만들어줘', [{ type: 'addShot', sceneId: nodeIds.sc_01, story: '수민이 부엌에 들어온다.', beforeShotId: nodeIds.sh_01_01 }])
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    const gaveUp = translate('ko', 'The rough storyboard for {shot} stopped after repeated failures. Press Retry on that card in Storyboard.', { shot: '씬 1 · 샷 1' })
+    expect(gaveUp).toBe('씬 1 · 샷 1 러프 그리기가 여러 번 실패해 멈췄어요. Storyboard 에서 그 카드의 다시 시도를 눌러 주세요.')
+    expect(lines()).toContain(gaveUp)
+    expect(polled.jobIds).toEqual([])
   })
 })

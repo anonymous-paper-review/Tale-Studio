@@ -4659,7 +4659,12 @@ export const useGlobalChatStore = create<GlobalChatState>((set, get) => ({
           // 샷 만들기(오너 2026-12-01 "기존 shot 앞에 만들어 달라고 하면 … 잘못된 위치") — Storyboard 씬에 넣는 샷은 먼저 말한 자리에 Storyboard 샷으로 저장한다.
           //   뒤 번호가 밀리고 다시 열어도 남는다. 아래 막이 · 보드 이름 · 적용은 넣은 뒤의 보드를 본다(lib/director/chat-add-shot).
           const placed = projectId
-            ? await placeDirectorChatShots(data.updates as DirectorCanvasUpdate[], { projectId, locale: contentLocale() })
+            ? await placeDirectorChatShots(data.updates as DirectorCanvasUpdate[], {
+              projectId,
+              locale: contentLocale(),
+              // 넣은 뒤 늦게 알게 되는 것(새 샷 러프를 서버가 건너뜀) — 그 프로젝트가 열려 있을 때만 Director 채팅에 남긴다(chat-add-shot 이 본다).
+              notify: (line) => get().notifyIssue('director', line),
+            })
             : { updates: data.updates as DirectorCanvasUpdate[], lines: [] }
           if (!isCurrentSession()) return
           for (const line of placed.lines) lumiSays(line)

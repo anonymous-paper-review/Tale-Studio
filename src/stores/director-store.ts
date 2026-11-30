@@ -766,6 +766,15 @@ export function hasPendingDirectorPositionSaves(): boolean {
   return pendingPositionSaves.size > 0
 }
 
+// 지우는 중인 Storyboard 샷 · 씬(프로젝트:종류:id) — deleteNode 가 카드를 먼저 지우고(낙관) Writer 쪽 목록은 지우기가 저장된 뒤에 빼므로,
+//   그 사이 진입 동기화가 "카드 없는 Writer 샷 · 씬"으로 보고 카드를 다시 만들지 않게 한다(검토 rev-director 6). 지우기가 끝나거나 실패하면 푼다.
+const writerItemsBeingDeleted = new Set<string>()
+const deletingKey = (projectId: string, kind: 'shot' | 'scene', id: string) => `${projectId}:${kind}:${id}`
+
+export function isWriterItemBeingDeleted(projectId: string, kind: 'shot' | 'scene', id: string): boolean {
+  return writerItemsBeingDeleted.has(deletingKey(projectId, kind, id))
+}
+
 /** 노드 종류별로 canvas_position을 올바른 테이블에 debounce write. key id null이면 skip. */
 function debouncedPositionSaveToDb(
   nodeId: string,
@@ -3235,6 +3244,11 @@ export const useDirectorCanvasStore = create<DirectorCanvasState>()(
         const shotIdsToDelete = removedNodes.flatMap((node) =>
           isShotData(node.data) && node.data.writerShotId ? [node.data.writerShotId] : [],
         )
+        // 지우는 동안 동기화가 이 샷 · 씬 카드를 다시 만들지 않게 — 아래 try 앞에서 걸고 finally 에서 푼다(그 사이는 모두 동기라 틈이 없다).
+        const deletingKeys = [
+          ...shotIdsToDelete.map((shotId) => deletingKey(projectId, 'shot', shotId)),
+          ...sceneIdsToDelete.map((sceneId) => deletingKey(projectId, 'scene', sceneId)),
+        ]
 
         set((s) => ({
           nodes: s.nodes
@@ -3318,6 +3332,7 @@ export const useDirectorCanvasStore = create<DirectorCanvasState>()(
         // #wiring-persistence: 소스 삭제로 정리된 입력들을 DB에 반영한다.
         scheduleWiringSweepToDb(get)
 
+        for (const key of deletingKeys) writerItemsBeingDeleted.add(key)
         try {
           await Promise.all(
             clipIdsToDelete.map(async (clipId) => {
@@ -3383,6 +3398,8 @@ export const useDirectorCanvasStore = create<DirectorCanvasState>()(
             }
           }
           throw error
+        } finally {
+          for (const key of deletingKeys) writerItemsBeingDeleted.delete(key)
         }
       },
 
