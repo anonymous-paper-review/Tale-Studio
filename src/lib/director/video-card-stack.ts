@@ -72,7 +72,7 @@ const byPlace = (a: DirectorNode, b: DirectorNode) => a.position.y - b.position.
 export function videoCardStacks(nodes: readonly DirectorNode[]): Map<string, VideoCardStack> {
   const byShot = new Map<string, TakeNode[]>()
   for (const node of nodes) {
-    if (!isTake(node) || node.data.parentShotNodeId === null) continue
+    if (!isTake(node) || node.data.parentShotNodeId == null) continue
     const list = byShot.get(node.data.parentShotNodeId) ?? []
     list.push(node)
     byShot.set(node.data.parentShotNodeId, list)
@@ -155,7 +155,7 @@ export function stackDragChanges<C extends { type: string }>(
 /** 그 카드의 기록 상자 — 지금 Take(카드) + 다 만든 지난 Take(가장 새 것부터). 카드가 아니면 null. */
 export function videoCardHistory(nodes: readonly DirectorNode[], cardId: string): { current: HistoryTake; past: HistoryTake[] } | null {
   const card = nodes.find((node) => node.id === cardId)
-  if (!card || !isTake(card) || card.data.parentShotNodeId === null) return null
+  if (!card || !isTake(card) || card.data.parentShotNodeId == null) return null
   const shotId = card.data.parentShotNodeId
   const takes = nodes.filter((node): node is TakeNode => isTake(node) && node.data.parentShotNodeId === shotId)
   const input = (take: TakeNode) => ({
@@ -174,7 +174,7 @@ export function videoCardHistory(nodes: readonly DirectorNode[], cardId: string)
  *  멈춘 Take 가 뒤에서 실패한 것은 실패가 아니다(오너 2026-11-14 7번 · 샷 상태와 같은 가장 새 시도 규칙). */
 export function remakeFailedAfter(nodes: readonly DirectorNode[], cardId: string): boolean {
   const card = nodes.find((node) => node.id === cardId)
-  if (!card || !isTake(card) || card.data.parentShotNodeId === null || !takeCountsAsVideo(card.data)) return false
+  if (!card || !isTake(card) || card.data.parentShotNodeId == null || !takeCountsAsVideo(card.data)) return false
   const shotId = card.data.parentShotNodeId
   const records = nodes.filter((node): node is TakeNode => isTake(node) && node.data.parentShotNodeId === shotId).map(selectionRecord)
   const latest = selectLatestShotAttempt(records)
