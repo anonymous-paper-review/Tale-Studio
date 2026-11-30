@@ -12,6 +12,7 @@ import {
 } from '@/lib/director/video-card-stack'
 import { arrangeDirectorCanvas, newTakePosition } from '@/features/director/canvas-layout'
 import { canvasKeyAction, connectEndAction } from '@/features/director/canvas-interaction'
+import { directorCanvasMeta } from '@/features/director/canvas-meta'
 import { useDirectorCanvasStore } from '@/stores/director-store'
 import { useProjectFormatStore } from '@/stores/project-format-store'
 import { useAssetStorageStore } from '@/stores/asset-storage-store'
@@ -169,6 +170,13 @@ describe('혼자 정한 것', () => {
     expect(remakeFailedAfter([shot('A'), take('t1', 'A', 1, at, failed), take('t2', 'A', 2, at)], 't2')).toBe(false)
     // 멈춘 Take 가 뒤에서 실패한 것은 실패가 아니다(오너 11/14 7번).
     expect(remakeFailedAfter([shot('A'), done, take('t2', 'A', 2, at, { ...failed, cancelledAt: '2026-12-01T03:00:00Z' })], 't1')).toBe(false)
+  })
+
+  it('노드 보기 머리의 노드 수는 화면에 그려진 노드만 센다', () => {
+    // 왜: 한 샷의 Take 들은 영상 카드 하나로 그린다 — 숨은 Take 까지 세면 머리 숫자가 화면과 달랐다(통합 QA 사본 A: 그려진 노드 26 · 머리 "노드 28").
+    const t = (text: string, params?: Record<string, string | number>) => text.replace(/\{(\w+)\}/g, (_, k: string) => String(params?.[k] ?? ''))
+    // 씬(그리지 않음) · 샷 A(Take 셋 → 카드 하나) · 샷 B(Take 하나) — 그려지는 노드는 샷 둘 · 영상 카드 둘.
+    expect(directorCanvasMeta(stacked(), t)).toBe('4 nodes · 2 shots')
   })
 
   it('샷 없이 만든 독립 영상 노드는 Take 마다 그대로 그린다', () => {
