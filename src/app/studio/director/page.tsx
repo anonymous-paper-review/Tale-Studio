@@ -846,7 +846,8 @@ function CanvasInner() {
       const px = (event as CustomEvent<{ px?: number }>).detail?.px
       if (typeof px !== 'number' || px <= 0) return
       event.preventDefault()
-      void applyViewport(revealPan(getViewport(), px), { duration: 200 })
+      // 한 번에 옮긴다 — 움직이는 동안 마우스가 카드를 벗어나면 상자가 닫힌다(기록 상자 revealBelow 와 같은 까닭).
+      void applyViewport(revealPan(getViewport(), px))
     }
     canvas.addEventListener(REVEAL_EVENT, onReveal)
     return () => canvas.removeEventListener(REVEAL_EVENT, onReveal)

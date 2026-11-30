@@ -62,14 +62,17 @@ export function stripBoxSize(cells: number, more: boolean): { width: number; hei
 }
 
 /** 상자를 놓을 자리(카드 기준) — 늘 카드 바로 아래(오너 12/01 "무조건 카드 아래", 위로 뒤집거나 카드에 겹치지 않는다).
+ *  상자 폭은 칸 폭과 카드 폭 중 큰 쪽(칸은 그대로 64 정사각, 왼쪽부터) — 화면을 올린 뒤 카드 아래에 있던 마우스가 상자 위에 놓이게.
  *  오른쪽 끝을 넘으면 왼쪽으로 민다. reveal = 화면 아래 끝이라 모자란 높이 — 그만큼 화면을 올려 상자를 다 보인다(revealBelow). */
 export function stripPlace(
-  rect: { bottom: number; left: number },
+  rect: { bottom: number; left: number; width?: number },
   cells: number,
   more: boolean,
   viewport: { width: number; height: number },
 ): { side: number; align: number; reveal: number } {
-  const { width, height } = stripBoxSize(cells, more)
+  const box = stripBoxSize(cells, more)
+  const width = Math.max(box.width, Math.round(rect.width ?? 0))
+  const height = box.height
   const overflowRight = rect.left + width - (viewport.width - EDGE)
   const align = overflowRight > 0 ? -Math.min(Math.round(overflowRight), Math.max(0, Math.round(rect.left - EDGE))) : 0
   return { side: GAP, align, reveal: Math.max(0, Math.ceil(rect.bottom + GAP + height + EDGE - viewport.height)) }
@@ -77,6 +80,15 @@ export function stripPlace(
 
 /** 화면을 올려 달라는 알림 — 스크롤 칸이 아닌 화면(Director 노드 캔버스)이 받아 그만큼 옮기고 preventDefault 한다. */
 export const REVEAL_EVENT = 'version-history-reveal'
+
+/** 화면을 올린 뒤 상자를 열어 두는 시간 — 마우스는 그대로인데 카드가 올라가 브라우저가 "카드를 떠났다"고 알려도 이 동안은 닫지 않는다.
+ *  지나면 마우스가 카드에도 상자에도 없을 때만 닫는다. */
+export const REVEAL_HOLD_MS = 500
+
+/** 화면을 올린 뒤 상자를 닫을지 — 열어 두는 동안은 닫지 않는다(브라우저가 알리는 "카드를 떠났다"는 화면이 옮겨서 생긴 것). */
+export function closeWhileRevealing(now: number, holdUntil: number): boolean {
+  return now >= holdUntil
+}
 
 /** 카드를 담은 요소 사슬 — DOM 요소면 되고, 시험은 흉내 낸 칸을 준다. */
 export interface RevealBox {
@@ -88,7 +100,8 @@ export interface RevealBox {
 }
 
 /** 상자가 화면 아래로 px 만큼 모자라면: 먼저 카드가 알림(REVEAL_EVENT)을 올려 보내고, 받은 화면이 없으면 카드를 담은 스크롤 칸을
- *  가까운 것부터 더 내릴 수 있는 만큼 내린다(모자란 만큼까지). 카드가 화면 위로 함께 올라가 상자가 카드 아래 그대로 보인다. */
+ *  가까운 것부터 더 내릴 수 있는 만큼 내린다(모자란 만큼까지). 카드가 화면 위로 함께 올라가 상자가 카드 아래 그대로 보인다.
+ *  한 번에 옮긴다 — 부드럽게 옮기면 마우스가 카드를 벗어난 뒤 상자에 닿기 전에 상자가 닫혔다(12/01 브라우저 확인). */
 export function revealBelow(
   trigger: RevealBox & { dispatchEvent: (event: Event) => boolean },
   px: number,
@@ -103,7 +116,7 @@ export function revealBelow(
     const room = (box.scrollHeight ?? 0) - (box.clientHeight ?? 0) - (box.scrollTop ?? 0)
     if (room <= 0) continue
     const by = Math.min(left, Math.floor(room))
-    box.scrollBy({ top: by, behavior: 'smooth' })
+    box.scrollBy({ top: by, behavior: 'instant' })
     left -= by
   }
 }
@@ -181,14 +194,26 @@ export function VersionHistoryHover({ cards, more, onOpen, onMore, children }: {
   const [open, setOpen] = useState(false)
   const [place, setPlace] = useState({ side: GAP, align: 0 })
   const triggerRef = useRef<HTMLElement | null>(null)
+  const contentRef = useRef<HTMLDivElement | null>(null)
+  const holdUntilRef = useRef(0)
   const has = cards.length > 0
   const changeOpen = (next: boolean) => {
+    // 화면을 올리는 동안 온 닫기는 받지 않는다(마우스는 그대로인데 카드가 올라가 "떠났다"가 온다) — 끝나고 아래에서 다시 본다.
+    if (!next && !closeWhileRevealing(Date.now(), holdUntilRef.current)) return
     // 열 때 카드 자리를 재어 상자 자리를 정하고, 화면 아래 끝이라 모자라면 그만큼 화면을 올린다(stripPlace · revealBelow).
     const trigger = triggerRef.current
     if (next && trigger) {
       const at = stripPlace(trigger.getBoundingClientRect(), cards.length, more > 0, { width: window.innerWidth, height: window.innerHeight })
       setPlace({ side: at.side, align: at.align })
-      if (at.reveal > 0) revealBelow(trigger, at.reveal)
+      if (at.reveal > 0) {
+        holdUntilRef.current = Date.now() + REVEAL_HOLD_MS
+        revealBelow(trigger, at.reveal)
+        // 화면이 다 옮긴 뒤: 마우스가 카드에도 상자에도 없으면 닫는다(있으면 다음 "떠났다"에서 평소처럼 닫힌다).
+        window.setTimeout(() => {
+          holdUntilRef.current = 0
+          if (!trigger.matches(':hover') && !contentRef.current?.matches(':hover')) setOpen(false)
+        }, REVEAL_HOLD_MS + 20)
+      }
     }
     setOpen(next)
   }
@@ -207,17 +232,20 @@ export function VersionHistoryHover({ cards, more, onOpen, onMore, children }: {
         {children}
       </HoverCardTrigger>
       {has ? (
-        // 상자 폭은 칸 수로 정해진다(카드 폭 · 그림 비율과 상관없다). 자리는 stripPlace — 늘 카드 아래, 화면에서 부딪혀도 뒤집지 않는다.
-        //   화면을 올리는 동안(스크롤 · 캔버스 이동) 카드를 따라가게 매 장면 자리를 다시 잰다. 상세를 열면 닫는다.
+        // 칸 크기는 그림 비율 · 카드 폭과 상관없다. 상자 폭은 칸 폭과 카드 폭 중 큰 쪽(카드 밑을 다 덮는다 — 화면을 올린 뒤 카드 아래에 놓인 마우스가
+        //   상자 위에 있게). 자리는 stripPlace — 늘 카드 아래, 화면에서 부딪혀도 뒤집지 않는다.
+        //   화면을 올린 뒤(스크롤 · 캔버스 이동) 카드를 따라가게 매 장면 자리를 다시 잰다. 상세를 열면 닫는다.
+        //   카드와 상자 사이 틈(6)은 보이지 않는 다리로 메운다 — 화면이 올라가 마우스가 그 틈에 놓여도 상자가 닫히지 않게.
         //   상자 안을 누르는 것이 카드(고르기 · 끌기)로 번지지 않게 막는다 — 상자는 body 로 나가 있어도 React 에서는 카드 아래다.
         <HoverCardContent
+          ref={contentRef}
           side="bottom"
           align="start"
           sideOffset={place.side}
           alignOffset={place.align}
           avoidCollisions={false}
           updatePositionStrategy="always"
-          className="w-auto max-w-none p-2"
+          className="relative w-auto max-w-none min-w-(--radix-hover-card-trigger-width) p-2 before:absolute before:inset-x-0 before:-top-2 before:h-2 before:content-['']"
           onClick={stop}
           onPointerDown={stop}
           onDoubleClick={stop}

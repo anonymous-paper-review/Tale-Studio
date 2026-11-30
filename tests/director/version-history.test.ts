@@ -16,7 +16,7 @@ vi.mock('@/lib/shots-cache', () => ({ invalidateShots: () => Promise.resolve() }
 import { DirectorShotDetail } from '@/features/director/shot-detail/director-shot-detail'
 import { DirectorDetailPanel } from '@/features/director/canvas-panels/DirectorDetailPanel'
 import { gridVideoView } from '@/features/director/canvas-views/StoryboardGridView'
-import { REVEAL_EVENT, VersionStrip, revealBelow, stripBoxSize, stripPlace, type RevealBox } from '@/components/version-history/version-history-hover'
+import { REVEAL_EVENT, REVEAL_HOLD_MS, VersionStrip, closeWhileRevealing, revealBelow, stripBoxSize, stripPlace, type RevealBox } from '@/components/version-history/version-history-hover'
 import { currentImageVersion, historyStrip, pastImageVersions, pastTakes, takeHistoryItem } from '@/lib/version-history'
 import { revealPan } from '@/features/director/canvas-interaction'
 import { shotDetailTakes } from '@/lib/director/shot-detail'
@@ -170,6 +170,18 @@ describe('지난 판 줄 자리', () => {
     expect(stripBoxSize(2, false).width).toBeLessThan(width)
     expect(stripBoxSize(5, true).width).toBeGreaterThan(width)
   })
+
+  it('기록 상자 폭은 칸 폭과 카드 폭 중 큰 쪽이라, 화면을 올린 뒤 카드 아래에 놓인 마우스가 상자 위에 있다', () => {
+    // 왜: 칸이 둘뿐인 상자(160)는 넓은 카드(420) 밑의 일부만 덮어, 화면을 올린 뒤 카드 가운데 아래에 놓인 마우스가 상자 밖이라 상자가 닫혔다(12/01 Artist 배경 카드, 브라우저 확인).
+    //   칸 크기는 그대로(64 정사각) — 넓어진 자리는 빈 바탕이다.
+    const viewport = { width: 1440, height: 900 }
+    const card = { bottom: 300, left: 1020, width: 420 }
+    // 넓은 카드가 오른쪽 끝에 닿아 있으면 상자(카드 폭)도 화면 안으로 민다 — 칸 폭(160)만 셌다면 밀 일이 없다.
+    expect(stripPlace(card, 2, false, viewport).align).toBe(-(1020 + 420 - (1440 - 8)))
+    expect(stripPlace({ bottom: 300, left: 1020 }, 2, false, viewport).align).toBe(0)
+    expect(stripPlace({ ...card, left: 100 }, 2, false, viewport).align).toBe(0)
+    expect(readFileSync('src/components/version-history/version-history-hover.tsx', 'utf8')).toContain('min-w-(--radix-hover-card-trigger-width)')
+  })
 })
 
 describe('기록 상자 모양 · 자리 (오너 2026-12-01)', () => {
@@ -230,6 +242,16 @@ describe('기록 상자 모양 · 자리 (오너 2026-12-01)', () => {
     // 가까운 스크롤 칸이 끝까지(50) 내리고, 모자란 70 은 바깥 스크롤 칸이 내린다.
     expect(list.scrolled).toEqual([50])
     expect(page.scrolled).toEqual([70])
+  })
+
+  it('화면을 올린 직후 브라우저가 "카드를 떠났다"고 알려도 그동안은 상자를 닫지 않는다', () => {
+    // 왜: 마우스는 그대로인데 카드가 올라가 브라우저가 "떠났다"를 먼저 알려 상자가 바로 닫혔다(12/01 Artist 화면 아래 끝 카드, 브라우저 확인).
+    //   열어 두는 동안이 지나면 마우스가 카드에도 상자에도 없을 때만 닫는다(그 확인은 화면 — 스크린샷).
+    const now = 1_000_000
+    expect(closeWhileRevealing(now, now + REVEAL_HOLD_MS)).toBe(false)
+    expect(closeWhileRevealing(now + REVEAL_HOLD_MS, now + REVEAL_HOLD_MS)).toBe(true)
+    expect(closeWhileRevealing(now, 0)).toBe(true)
+    expect(readFileSync('src/components/version-history/version-history-hover.tsx', 'utf8')).toMatch(/if \(!next && !closeWhileRevealing\(Date\.now\(\), holdUntilRef\.current\)\) return/)
   })
 
   it('Director 노드 캔버스에서는 상자 자리가 모자라면 캔버스를 그만큼 위로 민다', () => {
