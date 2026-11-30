@@ -1,6 +1,6 @@
 'use client'
 
-import { memo, useEffect, useRef, useState } from 'react'
+import { memo, useEffect, useRef, useState, type ReactNode } from 'react'
 import { NodeToolbar, Position, type NodeProps } from '@xyflow/react'
 import { Play, RefreshCw, Square, Star } from 'lucide-react'
 import { Button } from '@/components/ui/button'
@@ -34,6 +34,9 @@ import { useShotState } from '@/features/director/hooks/use-shot-states'
 import { dimmedByStatusFilter, takeCountsAsVideo, takeIsRunning, videoTakeFrame, videoTakeTail } from '@/lib/director/shot-state'
 import { StateTailLine } from '@/features/director/shot-status'
 import { videoOverrideChips } from '@/features/director/shot-detail/video-mode'
+import { VersionHistoryHover, type VersionStripCard } from '@/components/version-history/version-history-hover'
+import { historyStrip, type HistoryTake } from '@/lib/version-history'
+import { remakeFailedAfter, videoCardHistory } from '@/lib/director/video-card-stack'
 
 /** 영상 노드 틀의 높이 상한(세로·정사각 포맷) — 테이크 간격(VIDEO_OFFSET_Y 260px) 안에서 겹치지 않게. */
 const VIDEO_NODE_MEDIA_MAX_H = 150
@@ -132,6 +135,12 @@ function VideoNodeImpl({ id, data, selected }: NodeProps<DirectorNode>) {
   //   화면이 만든 요청 키라 멈추지 못한다(prose 상세와 같은 판단 isStoppableJob). 'default' 는 프로젝트를 열기 전 자리 값이라 묻지 않는다.
   const queueProjectId = useDirectorCanvasStore((s) => (s.projectId && s.projectId !== 'default' ? s.projectId : null))
   const activeJobs = useActiveGenerationJobs(queueProjectId)
+  // 노드 보기 영상 카드 하나(오너 2026-12-01) — 이 카드에 마우스를 올리면 그 샷의 Take 기록(이 Take = 지금 + 다 만든 지난 Take)이 아래에 뜬다.
+  //   글자 하나로 골라(값이 같으면 다시 그리지 않는다) 노드를 끌 때마다 모든 영상 카드가 다시 그려지지 않게 한다.
+  const openShotDetail = useDirectorCanvasStore((s) => s.openShotDetail)
+  const historyKey = useDirectorCanvasStore((s) => JSON.stringify(videoCardHistory(s.nodes, id)))
+  // 이 카드가 완성 Take 를 보이는데 그 뒤 다시 만들기가 실패했다 — 실패한 Take 는 숨어 있어 꼬리로 알린다(design §2.5 옛 영상 남기기와 같은 꼴).
+  const remakeFailed = useDirectorCanvasStore((s) => remakeFailedAfter(s.nodes, id))
 
   // effect 입력은 early-return 전에 안전 추출 (훅은 무조건 호출돼야 함).
   const vStatus = isVideoData(data) ? data.status : null
@@ -176,6 +185,30 @@ function VideoNodeImpl({ id, data, selected }: NodeProps<DirectorNode>) {
   // 해상도는 마더 Shot 을 바꾼 값이 아니다(마더에는 해상도가 없다) — 노란 "바꾼 설정" 표시 대신 아래 1080p 표시로 보인다.
   //   만드는 방식은 사람이 읽는 이름으로, 기본 방식 · 이어서 출처는 칩 없이(통합 확인 n-qa 고장 3 — videoOverrideChips).
   const overrideChips = data.parentShotNodeId === null ? [] : videoOverrideChips(data.override)
+
+  // Take 기록 상자 — 지금 Take 를 맨 앞, 다 만든 지난 Take 를 가장 새 것부터(모두 5칸까지). 지난 Take 가 없으면 뜨지 않는다.
+  const takeHistory = JSON.parse(historyKey) as { current: HistoryTake; past: HistoryTake[] } | null
+  const historyStripNow = takeHistory ? historyStrip(takeHistory.past, takeHistory.current) : null
+  const historyCards: VersionStripCard[] = (historyStripNow?.shown ?? []).map((take) => ({
+    id: take.id,
+    label: t('Take {n}', { n: take.takeNumber }),
+    thumbUrl: take.thumbUrl,
+    videoUrl: take.videoUrl,
+    note: take.stopped ? t('Finished after it was stopped') : null,
+    ...(take.id === id ? { current: true } : {}),
+  }))
+  // 샷의 영상 카드만 감싼다(독립 영상은 Take 마다 노드라 기록 상자가 없다). 노드 전체를 감싸 상자가 노드 아래에 뜬다(오너 12/01 "무조건 카드 아래").
+  const withHistory = (card: ReactNode) =>
+    parentShotId ? (
+      <VersionHistoryHover
+        cards={historyCards}
+        more={historyStripNow?.more ?? 0}
+        onOpen={(takeId) => openShotDetail(takeId, 'video')}
+        onMore={() => openShotDetail(id, 'video')}
+      >
+        <div>{card}</div>
+      </VersionHistoryHover>
+    ) : card
 
   const isStrongStale = data.stale
   const canMarkFinal =
@@ -271,6 +304,7 @@ function VideoNodeImpl({ id, data, selected }: NodeProps<DirectorNode>) {
           )}
         </div>
       </NodeToolbar>
+    {withHistory(
     <BaseNode
       id={id}
       theme="video"
@@ -431,8 +465,11 @@ function VideoNodeImpl({ id, data, selected }: NodeProps<DirectorNode>) {
         inert={generating}
       >
         {/* 다 만들면 "● 완료" 자리에 "✓ 완성" 배지(11/5 시안 완성 표시, 리드 b5). 빛 · 단계 색 테두리는 '고른 노드'와 헷갈려 넣지 않는다. */}
-        {completed ? (
+        {/* 카드가 완성 Take 를 보이는데 그 뒤 다시 만들기가 실패했으면 "✓ 완성" 대신 "다시 만들기 실패"(오너 12/01 영상 카드 하나). */}
+        {completed && !remakeFailed ? (
           <DoneBadge lumi={STAGE_PERSONA.director} />
+        ) : remakeFailed ? (
+          <StateTailLine {...REMAKE_FAILED_TAIL} />
         ) : (
           <StateTailLine {...videoTakeTail(data)} />
         )}
@@ -486,8 +523,12 @@ function VideoNodeImpl({ id, data, selected }: NodeProps<DirectorNode>) {
         />
       )}
     </BaseNode>
+    )}
     </>
   )
 }
+
+/** 숨은 Take 의 다시 만들기 실패 — 영상이 남은 Take 의 다시 만들기 실패와 같은 꼬리(videoTakeTail 'Remake failed'). */
+const REMAKE_FAILED_TAIL = { label: 'Remake failed', color: 'destructive', ring: false } as const
 
 export const VideoNode = memo(VideoNodeImpl)

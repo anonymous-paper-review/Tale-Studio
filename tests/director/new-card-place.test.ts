@@ -4,6 +4,7 @@ import { nextScenePosition, nextShotPosition, useDirectorCanvasStore } from '@/s
 import { useProjectFormatStore } from '@/stores/project-format-store'
 import { useAssetStorageStore } from '@/stores/asset-storage-store'
 import { UNMEASURED_NODE_SIZE } from '@/features/director/canvas-layout'
+import { collapseVideoCards } from '@/lib/director/video-card-stack'
 import type { DirectorNode } from '@/types/director'
 
 const api = () => useDirectorCanvasStore.getState()
@@ -20,8 +21,9 @@ function box(node: DirectorNode): Box {
 }
 const find = (id: string) => api().nodes.find((n) => n.id === id)!
 const bottom = (b: Box) => b.y + b.h
+/** 캔버스에 그려지는 카드끼리 겹친 쌍. 한 샷의 Take 는 영상 카드 하나로 그린다(오너 2026-12-01) — 숨은 Take 는 세지 않는다. */
 function overlapping(): string[] {
-  const cards = api().nodes.filter((n) => CARD_KINDS.has(n.data.kind)).map(box)
+  const cards = collapseVideoCards(api().nodes).filter((n) => CARD_KINDS.has(n.data.kind)).map(box)
   const out: string[] = []
   for (const [i, a] of cards.entries()) {
     for (const b of cards.slice(i + 1)) {
@@ -55,11 +57,12 @@ beforeEach(() => {
 
 describe('혼자 정한 것', () => {
   // 왜: 검토 C 1번. 정렬한 판에서 [영상 다시 만들기]로 생긴 테이크가 예전 넓은 간격(샷 x + 720)에 놓여 옆 씬의 샷 위에 겹쳤다.
-  it('자동 정렬 뒤 다시 만든 테이크는 그 샷의 테이크 열에서 아래로 이어 놓아 다른 카드와 겹치지 않는다', () => {
+  //   12/01 부터 한 샷의 영상 카드는 하나다(오너 "한 개만 만들어지고") — 다시 만든 테이크는 아래로 쌓지 않고 그 카드 자리에 둔다.
+  it('자동 정렬 뒤 다시 만든 테이크는 그 샷의 영상 카드 자리에 놓여 카드가 하나로 남고 다른 카드와 겹치지 않는다', () => {
     const take = api().addVideoTake(A)!
 
-    expect(find(take).position.x).toBe(find(A1).position.x)
-    expect(find(take).position.y).toBe(bottom(box(find(A1))) + 56)
+    expect(find(take).position).toEqual(find(A1).position)
+    expect(collapseVideoCards(api().nodes).filter((n) => n.data.kind === 'video' && (n.data as { parentShotNodeId: string }).parentShotNodeId === A)).toHaveLength(1)
     expect(overlapping()).toEqual([])
   })
 
@@ -85,14 +88,14 @@ describe('혼자 정한 것', () => {
   })
 
   // 왜: 정한 자리에 다른 카드(사람이 둔 프롬프트 노드 등)가 있으면 그 카드 밑으로 내려 겹치지 않게 한다(리드 2026-11-10 "안 겹칠 때까지 아래로").
-  it('새 테이크 · 샷 자리가 다른 카드와 겹치면 안 겹칠 때까지 아래로 내린다', () => {
-    const under = bottom(box(find(A1))) + 56
-    const prompt = api().addPromptNode({ x: find(A1).position.x, y: under })
+  //   12/01: 영상 카드가 이미 있는 샷의 새 테이크는 그 카드 자리라, 영상 카드가 없던 샷(B)의 첫 테이크로 본다.
+  it('새 영상 카드 · 샷 자리가 다른 카드와 겹치면 안 겹칠 때까지 아래로 내린다', () => {
+    const prompt = api().addPromptNode({ x: find(A1).position.x, y: find(B).position.y })
     measure([prompt], { width: 240, height: 150 })
 
-    const take = api().addVideoTake(A)!
+    const take = api().addVideoTake(B)!
 
-    expect(find(take).position.y).toBe(under + 150 + 56)
+    expect(find(take).position.y).toBe(find(B).position.y + 150 + 56)
     expect(overlapping()).toEqual([])
   })
 

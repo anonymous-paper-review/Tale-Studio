@@ -15,6 +15,9 @@ export const SCENE_WRITING_FROM_SHEET = `${SCENE_WRITING} stays: ${WHAT} in a co
 /** 지금 그림을 바탕으로 고치거나 다시 그릴 때 — 그 그림에 있는 장면 글자는 그대로(tail 은 마침표 앞에 붙는 조건). */
 export const sceneWritingAsIn = (picture: string, tail = ''): string => `${SCENE_WRITING}, such as ${WHAT} says, stays as it is in ${picture}${tail}.`
 
+/** 이미지 고치기의 예외 — 바꿀 점이 그 장면 글자를 고치라는 것이면 그 글자만 바꾼다("장면 글자는 그대로"와 다투지 않게, 리드 검토 rev-other). */
+export const SCENE_WRITING_CHANGE_EXCEPTION = 'If the change above is about that writing, change only that writing, exactly as asked.'
+
 /** 그린 표시를 지우는 밑층 — 장면 글자는 그린 표시가 아니다. */
 export const SCENE_WRITING_NOT_A_MARK = `${SCENE_WRITING}, such as ${WHAT} says, is not drawn on top: keep it.`
 

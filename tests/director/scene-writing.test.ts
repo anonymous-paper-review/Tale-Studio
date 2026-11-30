@@ -85,6 +85,18 @@ describe('혼자 정한 것 c — 다른 그림체 실사도 같은 글자 규�
   })
 })
 
+describe('혼자 정한 것 — 바꿀 점이 장면 글자일 때 (리드 검토 rev-other)', () => {
+  it('이미지 고치기 지시문은 장면 글자를 지금 그림대로 두되, 바꿀 점이 그 글자를 고치라는 것이면 그 글자만 바꾸라고 적는다', () => {
+    // 왜: "휴대폰 화면 글자를 Call ended 로 바꿔 줘" 같은 고치기에서 "장면 글자는 지금 그림대로"만 있으면 지시문이 바꿀 점과 다툰다(리드 검토 rev-other 중간).
+    const prompt = buildStripFixPrompt({ change: "make the phone screen say 'Call ended'", shotDescription: SHOT, characterRefCount: 1, worldRefCount: 0, extraRefCount: 0 })
+    const keep = prompt.indexOf('stays as it is in the first reference image.')
+    const except = prompt.indexOf('If the change above is about that writing, change only that writing, exactly as asked.')
+    expect(prompt).toContain("Make ONLY this change: make the phone screen say 'Call ended'")
+    expect(keep).toBeGreaterThan(0)
+    expect(except).toBeGreaterThan(keep)
+  })
+})
+
 describe('혼자 정한 것 — 콘티 표시 글자는 지금처럼 막는다', () => {
   it('실사 그림체 지시문은 화살표 이름 · 연출 메모 · KEY · FOCUS · 색온도 캡션 띠 · 칸 이름 · 번호 · 말풍선 · 자막을 그림 위에 쓰지 말라고 적는다 (한 샷 · 네 샷)', () => {
     // 왜(혼자 정한 것 a): 글자 줄을 통째로 지우면 러프 연출 칸의 FREEZES · PRESSES · 손으로 쓴 "zoom out" · KEY / FOCUS / WARM 2700K 띠가 실사로 옮겨진다(개발 사본 sh_02_03 러프).

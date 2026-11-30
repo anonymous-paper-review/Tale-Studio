@@ -148,7 +148,7 @@ describe('같이 정한 것', () => {
     hooks.cursor = 0
     const out = (ArtistHistoryHover as unknown as (props: Record<string, unknown>) => Element)({ candidates: MINHO_MAIN, shownUrl: url('now'), onOpen: () => {}, onMore: () => {}, children: null })
     expect(out.type).toBe(VersionHistoryHover)
-    expect((out.props.cards as Array<{ id: string }>).map((card) => card.id)).toEqual(['old2', 'old1'])
+    expect((out.props.cards as Array<{ id: string }>).map((card) => card.id)).toEqual(['now', 'old2', 'old1'])
   })
 })
 
