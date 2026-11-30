@@ -20,10 +20,8 @@ import { useBoardUiStore } from '@/features/writer/board-ui-store'
 import { StoryboardDirectorDialog } from '@/features/writer/storyboard-director-dialog'
 import { handOverToDirector } from '@/features/writer/storyboard-director'
 import { RealShotCard } from '@/features/storyboard/real-shot-card'
-import { VersionHistoryHover, imageVersionCards, stripAspect } from '@/components/version-history/version-history-hover'
-import { historyStrip, pastImageVersions } from '@/lib/version-history'
-import { useProjectFormatStore } from '@/stores/project-format-store'
-import { aspectRatioFromFormat } from '@/types/project'
+import { VersionHistoryHover, imageVersionCards } from '@/components/version-history/version-history-hover'
+import { currentImageVersion, historyStrip, pastImageVersions } from '@/lib/version-history'
 import type { StoryboardImage } from '@/types/director'
 import { RealShotDialog } from '@/features/storyboard/real-shot-dialog'
 import { StoryboardHeader } from '@/features/storyboard/storyboard-header'
@@ -87,8 +85,6 @@ export function RealBoardView() {
   const cardDrawing = useBoardUiStore((s) => s.cardDrawing)
   const detailShotId = useBoardUiStore((s) => s.shotEditId)
   const setDetailShotId = useBoardUiStore((s) => s.setShotEditId)
-  // 지난 판 줄(오너 2026-11-26 S3) — 작은 칸 비율은 프로젝트 화면비.
-  const projectFormat = useProjectFormatStore((s) => s.format)
   const directorConfirmOpen = useBoardUiStore((s) => s.directorConfirmOpen)
   const setDirectorConfirmOpen = useBoardUiStore((s) => s.setDirectorConfirmOpen)
   const mentionedRefs = useChatUiStore((s) => s.mentionedRefs)
@@ -414,15 +410,15 @@ export function RealBoardView() {
                         const label = sceneShotName(locale, sceneIdx + 1, shotNoById.get(shot.shotId) ?? shotIdx + 1)
                         const wait = waitOf(shot.shotId)
                         const picture = storyboardCardPicture(shot.roughStoryboard, images[shot.shotId])
-                        // 지난 판 줄(S3) — 실사가 있는 카드만(Director 와 같은 판 기록). 콘티(러프)는 판 기록이 없다.
-                        const history = picture.kind === 'real' ? historyStrip(pastImageVersions(images[shot.shotId] as StoryboardImage | null, { arrowMiddleThumb: true })) : null
+                        // 기록 상자(S3 · 오너 12/01) — 실사가 있는 카드만(Director 와 같은 판 기록), 지금 판 + 지난 판 5칸까지. 콘티(러프)는 판 기록이 없다.
+                        const current = picture.kind === 'real' ? currentImageVersion(images[shot.shotId] as StoryboardImage | null, { arrowMiddleThumb: true }) : null
+                        const history = picture.kind === 'real' ? historyStrip(pastImageVersions(images[shot.shotId] as StoryboardImage | null, { arrowMiddleThumb: true }), current) : null
                         return (
                           // 줄은 DOM 칸 하나를 기준으로 뜬다 — 카드 부품을 grid 칸으로 감싸 카드 높이는 지금처럼 줄 높이에 맞는다.
                           <VersionHistoryHover
                             key={shot.shotId}
-                            cards={history ? imageVersionCards(history.shown, t) : []}
+                            cards={history ? imageVersionCards(history.shown, t, current?.id) : []}
                             more={history?.more ?? 0}
-                            aspect={stripAspect(aspectRatioFromFormat(projectFormat ?? 'horizontal_16:9'))}
                             onOpen={(versionId) => openDetailVersion(shot.shotId, versionId)}
                             onMore={() => openDetail(shot.shotId)}
                           >

@@ -3098,6 +3098,7 @@ export const KO: Record<string, string> = {
   'Load': '불러오기',
   // 지난 판 줄 · 채택(오너 2026-11-26 A4 · S3 · D2) — 카드 아래 작은 카드, 상세의 [채택].
   'Earlier versions': '지난 판',
+  'Current': '지금',
   'Open {label} in details': '{label} 상세 열기',
   'See all {count} more versions in details': '상세에서 나머지 {count}개 판 보기',
   'Adopt': '채택',

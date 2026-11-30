@@ -1,4 +1,4 @@
-// Director 스토리보드 카드와 노드형 샷 노드는 같은 지난 판 부품으로 감싸여, 마우스를 올리면 그 아래에 지난 판이 뜨고 누르면 그 판의 상세가 열린다 (오너 2026-11-26 D2)
+// Director 스토리보드 카드 · 노드형 샷 노드 · 노드형 영상 카드는 같은 기록 상자 부품으로 감싸여, 마우스를 올리면 그 아래에 지금 판과 지난 판이 뜨고 누르면 그 판의 상세가 열린다 (오너 2026-11-26 D2 · 2026-12-01)
 import { readFileSync } from 'node:fs'
 import { isValidElement, type ReactElement, type ReactNode } from 'react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
@@ -46,6 +46,9 @@ vi.mock('@/lib/generation-queue', async (original) => ({
 }))
 
 import { ShotNode } from '@/features/director/canvas-nodes/ShotNode'
+import { VideoNode } from '@/features/director/canvas-nodes/VideoNode'
+import { VersionStrip } from '@/components/version-history/version-history-hover'
+import { BaseNode } from '@/features/director/canvas-nodes/BaseNode'
 import { StoryboardGridView } from '@/features/director/canvas-views/StoryboardGridView'
 import { withStoryboardVersion } from '@/lib/director/storyboard-image-versions'
 import { useDirectorCanvasStore as director } from '@/stores/director-store'
@@ -67,6 +70,12 @@ function renderShotNode(id: string): Element[] {
   const impl = (ShotNode as unknown as { type: (props: Record<string, unknown>) => ReactNode }).type
   return elements(impl({ id, data, selected: false }))
 }
+function renderVideoNode(id: string): Element[] {
+  hooks.cursor = 0
+  const data = director.getState().nodes.find((node) => node.id === id)!.data
+  const impl = (VideoNode as unknown as { type: (props: Record<string, unknown>) => ReactNode }).type
+  return elements(impl({ id, data, selected: false }))
+}
 /** 스토리보드 보기의 그 샷 카드 — 보드를 그리고 그 안의 카드 부품을 부른다. */
 function renderCard(id: string): Element[] {
   hooks.cursor = 0
@@ -77,6 +86,7 @@ function renderCard(id: string): Element[] {
 }
 const hoverOf = (tree: Element[]) => tree.find(named('VersionHistoryHover'))!
 const labels = (hover: Element) => (hover.props.cards as Array<{ label: string }>).map((card) => card.label)
+const currents = (hover: Element) => (hover.props.cards as Array<{ current?: boolean }>).map((card) => card.current === true)
 
 const version = (n: number) => ({
   id: `job-${n}`,
@@ -114,45 +124,58 @@ beforeEach(() => {
 })
 
 describe('같이 정한 것', () => {
-  it('노드형 샷 노드의 그림에 마우스를 올리면 그 아래에 지난 이미지 판이 5개까지 뜨고, 누르면 왼쪽 상세가 그 판을 먼저 보인다', () => {
-    // 왜: 오너 D2 "이미지/영상 호버링하면 과거 이력 아래에 뜨기 (5개까지)" — 노드형에서도 지난 이미지 판은 캔버스에 보이지 않는다.
+  it('노드형 샷 노드에 마우스를 올리면 노드 아래에 지금 판과 지난 이미지 판이 5칸까지 뜨고, 누르면 왼쪽 상세가 그 판을 먼저 보인다', () => {
+    // 왜: 오너 D2 "이미지/영상 호버링하면 과거 이력 아래에 뜨기 (5개까지)" · 12/01 "지금 버전도 5개의 리스트에 포함" — 노드형에서도 지난 이미지 판은 캔버스에 보이지 않는다.
     const hover = hoverOf(renderShotNode(shotId))
-    expect(labels(hover)).toEqual(['v6', 'v5', 'v4', 'v3', 'v2'])
-    expect(hover.props.more).toBe(1)
+    expect(labels(hover)).toEqual(['v7', 'v6', 'v5', 'v4', 'v3'])
+    expect(currents(hover)).toEqual([true, false, false, false, false])
+    expect(hover.props.more).toBe(2)
     ;(hover.props.onOpen as (id: string) => void)('job-2')
     expect(director.getState()).toMatchObject({ detailNodeId: shotId, detailTab: 'image', detailVersionId: 'job-2' })
     ;(hover.props.onMore as () => void)()
     expect(director.getState()).toMatchObject({ detailNodeId: shotId, detailTab: 'image', detailVersionId: null })
   })
 
-  it('스토리보드 카드에 마우스를 올리면 카드 아래에 지난 이미지 판이 뜨고, 누르면 상세 팝업이 그 판을 먼저 보인다', () => {
-    // 왜: 오너 D2 — 스토리보드 보기의 카드도 노드와 같은 줄 · 같은 상세다.
+  it('스토리보드 카드에 마우스를 올리면 카드 아래에 지금 판과 지난 이미지 판이 뜨고, 누르면 상세 팝업이 그 판을 먼저 보인다', () => {
+    // 왜: 오너 D2 — 스토리보드 보기의 카드도 노드와 같은 줄 · 같은 상세다. 12/01 지금 판도 5칸에 든다.
     const hover = hoverOf(renderCard(shotId))
-    expect(labels(hover)).toEqual(['v6', 'v5', 'v4', 'v3', 'v2'])
+    expect(labels(hover)).toEqual(['v7', 'v6', 'v5', 'v4', 'v3'])
     ;(hover.props.onOpen as (id: string) => void)('job-3')
     expect(director.getState()).toMatchObject({ detailNodeId: shotId, detailTab: 'image', detailVersionId: 'job-3' })
   })
 
-  it('영상이 있는 스토리보드 카드에 마우스를 올리면 지난 Take 가 가장 새 것부터 뜨고, 누르면 영상 탭이 그 Take 를 먼저 보인다', () => {
-    // 왜: 오너 D2 "이미지/영상" — 카드가 영상을 틀면 줄도 영상(Take)이다. 카드가 트는 Take(★, 없으면 가장 새 것)는 빼고 보인다.
+  it('영상이 있는 스토리보드 카드에 마우스를 올리면 카드가 트는 Take 를 맨 앞에, 나머지 Take 를 가장 새 것부터 보이고, 누르면 영상 탭이 그 Take 를 먼저 보인다', () => {
+    // 왜: 오너 D2 "이미지/영상" — 카드가 영상을 틀면 줄도 영상(Take)이다. 12/01 카드가 트는 Take(★, 없으면 가장 새 것)도 맨 앞 칸에 든다.
     const t1 = done(shotId, 1)
     done(shotId, 2)
     done(shotId, 3)
     const hover = hoverOf(renderCard(shotId))
-    expect(labels(hover)).toEqual(['Take 2', 'Take 1'])
-    expect((hover.props.cards as Array<{ videoUrl?: string }>)[1]!.videoUrl).toBe('https://media.test/take-1.mp4')
+    expect(labels(hover)).toEqual(['Take 3', 'Take 2', 'Take 1'])
+    expect((hover.props.cards as Array<{ videoUrl?: string }>)[2]!.videoUrl).toBe('https://media.test/take-1.mp4')
     ;(hover.props.onOpen as (id: string) => void)(t1)
     expect(director.getState()).toMatchObject({ detailNodeId: t1, detailTab: 'video' })
-    // ★ 로 Take 1 을 채택했으면 카드는 Take 1 을 틀고 줄은 Take 3 · Take 2.
+    // ★ 로 Take 1 을 채택했으면 카드는 Take 1 을 틀고 상자는 Take 1(지금) · Take 3 · Take 2.
     director.getState().updateNodeData<'video'>(t1, { final: true })
-    expect(labels(hoverOf(renderCard(shotId)))).toEqual(['Take 3', 'Take 2'])
+    expect(labels(hoverOf(renderCard(shotId)))).toEqual(['Take 1', 'Take 3', 'Take 2'])
   })
 
-  it('세 탭이 같은 지난 판 부품을 쓴다 — 스토리보드 카드 · 노드형 샷 노드가 공용 부품으로 감싸여 있다', () => {
+  it('세 탭이 같은 지난 판 부품을 쓴다 — 스토리보드 카드 · 노드형 샷 노드 · 노드형 영상 카드가 공용 부품으로 감싸여 있다', () => {
     // 왜: 리드 "세 탭이 같은 부품 · 같은 모양" — 화면마다 다른 줄을 만들면 모양이 갈린다(Artist · Storyboard 는 합친 뒤 같은 부품을 붙인다).
-    for (const file of ['src/features/director/canvas-views/StoryboardGridView.tsx', 'src/features/director/canvas-nodes/ShotNode.tsx']) {
-      expect(readFileSync(file, 'utf8'), file).toMatch(/import \{ VersionHistoryHover, stripAspect[^}]*\} from '@\/components\/version-history\/version-history-hover'/)
+    for (const file of ['src/features/director/canvas-views/StoryboardGridView.tsx', 'src/features/director/canvas-nodes/ShotNode.tsx', 'src/features/director/canvas-nodes/VideoNode.tsx']) {
+      expect(readFileSync(file, 'utf8'), file).toMatch(/import \{ VersionHistoryHover[^}]*\} from '@\/components\/version-history\/version-history-hover'/)
     }
+  })
+
+  it('노드 보기 영상 카드에 마우스를 올리면 그 샷의 Take 기록이 지금 Take 를 맨 앞에 두고 뜨고, 누르면 왼쪽 상세가 그 Take 를 보인다', () => {
+    // 왜: 오너 12/01 "한 개만 만들어지고 마우스 호버링하면 히스토리 나오게" — 숨은 Take 는 이 상자와 상세에서 고르고, 상세의 [☆ 채택]이 카드 Take 를 바꾼다.
+    const t1 = done(shotId, 1)
+    done(shotId, 2)
+    const t3 = done(shotId, 3)
+    const hover = hoverOf(renderVideoNode(t3))
+    expect(labels(hover)).toEqual(['Take 3', 'Take 2', 'Take 1'])
+    expect(currents(hover)).toEqual([true, false, false])
+    ;(hover.props.onOpen as (id: string) => void)(t1)
+    expect(director.getState()).toMatchObject({ detailNodeId: t1, detailTab: 'video' })
   })
 })
 
@@ -164,8 +187,40 @@ describe('혼자 정한 것', () => {
     expect(renderShotNode(shotId).find(named('VersionHistoryHover'))).toBeUndefined()
   })
 
-  it('노드형 Take 노드에는 지난 판 줄이 없다 — Take 하나가 노드 하나라 지난 Take 가 캔버스에 이미 보인다', () => {
-    // 왜: 줄이 아래 Take 노드를 덮고, 노드마다 ★ 가 있다(혼자 정한 것 j).
-    expect(readFileSync('src/features/director/canvas-nodes/VideoNode.tsx', 'utf8')).not.toContain('VersionHistoryHover')
+  it('노드 보기에서는 기록 상자가 노드 전체를 감싸 상자가 노드 아래에 뜬다 — 샷 노드 · 영상 카드 모두', () => {
+    // 왜: 그림만 감싸면 상자가 노드 가운데(그림 밑)에 떠 노드 아래쪽 꼬리를 덮는다 — 오너 12/01 "카드 위에 박스가 나와"(d-history 혼자 정한 것 l).
+    const take = done(shotId, 1)
+    done(shotId, 2)
+    for (const tree of [renderShotNode(shotId), renderVideoNode(take)]) {
+      const hover = hoverOf(tree)
+      expect(elements(hover.props.children as ReactNode).some((el) => el.type === BaseNode)).toBe(true)
+    }
+  })
+
+  it('기록 상자의 지금 칸을 누르면 지난 판 없이 상세를 연다', () => {
+    // 왜: 지금 판을 "보는 판"으로 열면 [채택]이 뜻 없이 켜진다 — 지금 판 그대로의 상세를 연다(d-history 혼자 정한 것 o).
+    const opened: string[] = []
+    let more = 0
+    hooks.cursor = 0
+    const tree = elements((VersionStrip as unknown as (props: Record<string, unknown>) => ReactNode)({
+      cards: [{ id: 'now', label: 'v7', thumbUrl: null, current: true }, { id: 'job-6', label: 'v6', thumbUrl: null }],
+      more: 0, onOpen: (id: string) => opened.push(id), onMore: () => { more += 1 },
+    }))
+    const buttons = tree.filter((el) => el.type === 'button' && el.props['data-testid'] === 'version-strip-card')
+    ;(buttons[0]!.props.onClick as () => void)()
+    expect(more).toBe(1)
+    expect(opened).toEqual([])
+    ;(buttons[1]!.props.onClick as () => void)()
+    expect(opened).toEqual(['job-6'])
+  })
+
+  it('영상 카드가 완성 Take 를 보이는데 그 뒤 다시 만들기가 실패했으면 카드 꼬리가 "다시 만들기 실패"다', () => {
+    // 왜: 실패한 Take 는 카드로 그리지 않아(카드 = Editor 로 가는 Take) 꼬리로 알린다 — design §2.5 "옛 영상이 남으면 꼬리만 다시 만들기 실패"와 같은 꼴(d-history 혼자 정한 것 j).
+    const card = done(shotId, 1)
+    const retry = director.getState().addVideoTake(shotId)!
+    director.getState().updateNodeData<'video'>(retry, { takeNumber: 2, status: 'failed', lastAttemptStatus: 'failed', videoUrl: null, createdAt: '2026-11-26T02:00:00Z', lastAttemptAt: '2026-11-26T02:00:00Z' })
+    const tree = renderVideoNode(card)
+    expect(tree.find(named('StateTailLine'))?.props.label).toBe('Remake failed')
+    expect(tree.find(named('DoneBadge'))).toBeUndefined()
   })
 })

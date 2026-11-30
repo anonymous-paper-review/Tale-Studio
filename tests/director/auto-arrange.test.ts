@@ -1,6 +1,7 @@
 // Director 노드 보기의 [자동 정렬]은 11/5 시안(D1 · DG)의 간격으로 카드를 가깝게 놓고, 카드 크기가 달라도 겹치지 않는다 (오너 2026-11-10)
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { arrangeDirectorCanvas, UNMEASURED_NODE_SIZE } from '@/features/director/canvas-layout'
+import { hiddenTakeIds, videoCardStacks } from '@/lib/director/video-card-stack'
 import { nextScenePosition, useDirectorCanvasStore } from '@/stores/director-store'
 import { useAssetStorageStore } from '@/stores/asset-storage-store'
 import type { DirectorNode } from '@/types/director'
@@ -18,12 +19,14 @@ const video = (id: string, shotId: string | null, height = 200, y = 0) =>
 const asset = (id: string, assetKind: 'character' | 'world', height = 220, y = 0) =>
   node(id, { kind: 'asset', assetKind, assetId: id, label: id }, { width: 240, height }, { x: 0, y })
 
+/** 정렬 뒤 캔버스에 그려지는 카드의 자리. 한 샷의 Take 는 영상 카드 하나로 그린다(오너 2026-12-01) — 숨은 Take 는 세지 않는다. */
 function boxes(nodes: DirectorNode[]): Map<string, Box> {
   const placed = arrangeDirectorCanvas(nodes)
+  const hidden = hiddenTakeIds(videoCardStacks(nodes))
   const out = new Map<string, Box>()
   for (const n of nodes) {
     const p = placed.get(n.id)
-    if (!p || n.data.kind === 'scene') continue
+    if (!p || n.data.kind === 'scene' || hidden.has(n.id)) continue
     const size = n.measured?.width && n.measured?.height ? n.measured : UNMEASURED_NODE_SIZE[n.data.kind as keyof typeof UNMEASURED_NODE_SIZE]
     out.set(n.id, { x: p.x, y: p.y, w: size!.width!, h: size!.height! })
   }
@@ -42,12 +45,12 @@ describe('같이 정한 것', () => {
     expect(b.get('V')!.x - right(b.get('A')!)).toBe(96)
   })
 
-  // 왜: 시안 DG 는 위아래 카드 사이가 56 이다(샷끼리 · 영상 테이크끼리). 예전엔 샷 줄 간격이 560 이라 카드 사이가 250 넘게 비었다.
+  // 왜: 시안 DG 는 위아래 카드 사이가 56 이다. 예전엔 샷 줄 간격이 560 이라 카드 사이가 250 넘게 비었다.
+  //   (12/01 부터 한 샷의 영상 카드는 하나라 영상 테이크끼리 쌓는 간격은 없다 — 오너 "한 개만 만들어지고".)
   it('자동 정렬은 위아래 카드 사이를 시안처럼 56 띄운다', () => {
-    const b = boxes([scene('S'), shot('A', 'S', 300, 0), shot('B', 'S', 300, 10), video('V1', 'B', 200, 0), video('V2', 'B', 200, 10)])
+    const b = boxes([scene('S'), shot('A', 'S', 300, 0), shot('B', 'S', 300, 10)])
 
     expect(b.get('B')!.y - bottom(b.get('A')!)).toBe(56)
-    expect(b.get('V2')!.y - bottom(b.get('V1')!)).toBe(56)
   })
 
   // 왜: 시안 D1 · DG 는 에셋(인물 · 배경) 열과 첫 샷 열 사이가 116, 에셋 카드끼리는 35 다. 샷 왼쪽의 입력 구멍 라벨 자리가 그 사이에 든다.
@@ -79,11 +82,12 @@ describe('혼자 정한 것', () => {
     }
   })
 
-  // 왜: 한 샷에 테이크가 여럿 쌓이면 그 줄이 샷보다 길어진다. 다음 샷 줄을 그만큼 내려야 테이크가 아래 샷의 영상과 겹치지 않는다.
-  it('한 샷의 영상 테이크가 샷보다 길게 쌓이면 다음 샷 줄을 그만큼 아래로 내린다', () => {
-    const b = boxes([scene('S'), shot('A', 'S', 300, 0), video('A1', 'A', 200, 0), video('A2', 'A', 200, 1), shot('B', 'S', 300, 1)])
+  // 왜: 영상 카드(세로 영상 · 바꾼 설정 줄)가 샷보다 길면 그 줄이 샷보다 길어진다. 다음 샷 줄을 그만큼 내려야 아래 샷의 영상과 겹치지 않는다.
+  //   (12/01 부터 한 샷의 Take 는 영상 카드 하나로 그려 쌓지 않는다 — 오너 "한 개만 만들어지고".)
+  it('한 샷의 영상 카드가 샷보다 길면 다음 샷 줄을 그만큼 아래로 내린다', () => {
+    const b = boxes([scene('S'), shot('A', 'S', 300, 0), video('A1', 'A', 400, 0), shot('B', 'S', 300, 1)])
 
-    expect(b.get('B')!.y - bottom(b.get('A2')!)).toBe(56)
+    expect(b.get('B')!.y - bottom(b.get('A1')!)).toBe(56)
   })
 
   // 왜: 시안에는 씬이 하나뿐이다. 씬이 여럿이면 지금처럼 씬 묶음을 왼쪽에서 오른쪽으로 두되, 묶음끼리는 열 간격(96)보다 조금 더(160) 띄워 씬이 갈려 보이게 한다.

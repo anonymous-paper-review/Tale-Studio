@@ -25,9 +25,8 @@ import {
   selectLatestShotAttempt,
   type VideoTakeSelectionRecord,
 } from '@/lib/director-video-take-selection'
-import { VersionHistoryHover, stripAspect, type VersionStripCard } from '@/components/version-history/version-history-hover'
-import { historyStrip, pastImageVersions, pastTakes } from '@/lib/version-history'
-import { aspectRatioFromFormat } from '@/types/project'
+import { VersionHistoryHover, imageVersionCards, type VersionStripCard } from '@/components/version-history/version-history-hover'
+import { currentImageVersion, historyStrip, pastImageVersions, pastTakes, takeHistoryItem, type TakeHistoryInput } from '@/lib/version-history'
 import {
   getChildShots,
   effectivePrompt,
@@ -510,20 +509,23 @@ function ShotCell({
       ? t('{seconds}s', { seconds: Math.round(data.durationSeconds) })
       : null
 
-  // 지난 판 줄(오너 2026-11-26 D2, 시안 없음) — 카드에 마우스를 올리면 아래에 지난 판이 5개까지: 카드가 영상을 틀면 지난 Take,
-  //   그림이면 지난 이미지 판. 러프 보기는 판 기록이 없다. 누르면 그 판의 상세가 열리고 상세의 [채택]이 그 판을 최종으로.
-  const historyTakes = mediaMode === 'real' && cardTake
-    ? historyStrip(pastTakes(takeRecords.map((r) => ({
-        id: r.node.id,
-        takeNumber: r.take_number,
-        createdAt: r.created_at,
-        status: r.status,
-        videoUrl: r.url,
-        thumbnailUrl: isVideoData(r.node.data) ? r.node.data.thumbnailUrl : null,
-        cancelledAt: r.cancelled_at,
-      })), cardTake.node.id))
+  // 기록 상자(오너 2026-11-26 D2 · 2026-12-01, 시안 없음) — 카드에 마우스를 올리면 아래에 지금 판 + 지난 판이 5칸까지: 카드가 영상을 틀면
+  //   Take(지금 = 카드가 트는 Take), 그림이면 이미지 판. 러프 보기는 판 기록이 없다. 누르면 그 판의 상세가 열리고 상세의 [채택]이 그 판을 최종으로.
+  const takeInput = (r: GridVideoTakeRecord): TakeHistoryInput => ({
+    id: r.node.id,
+    takeNumber: r.take_number,
+    createdAt: r.created_at,
+    status: r.status,
+    videoUrl: r.url,
+    thumbnailUrl: isVideoData(r.node.data) ? r.node.data.thumbnailUrl : null,
+    cancelledAt: r.cancelled_at,
+  })
+  const currentTake = mediaMode === 'real' && cardTake ? takeHistoryItem(takeInput(cardTake)) : null
+  const historyTakes = currentTake && cardTake
+    ? historyStrip(pastTakes(takeRecords.map(takeInput), cardTake.node.id), currentTake)
     : null
-  const historyImages = mediaMode === 'real' && !historyTakes ? historyStrip(pastImageVersions(img)) : null
+  const currentImage = mediaMode === 'real' && !historyTakes ? currentImageVersion(img) : null
+  const historyImages = mediaMode === 'real' && !historyTakes ? historyStrip(pastImageVersions(img), currentImage) : null
   const historyCards: VersionStripCard[] = historyTakes
     ? historyTakes.shown.map((take) => ({
         id: take.id,
@@ -531,13 +533,9 @@ function ShotCell({
         thumbUrl: take.thumbUrl,
         videoUrl: take.videoUrl,
         note: take.stopped ? t('Finished after it was stopped') : null,
+        ...(take.id === currentTake?.id ? { current: true } : {}),
       }))
-    : (historyImages?.shown ?? []).map((version) => ({
-        id: version.id,
-        label: `v${version.n}`,
-        thumbUrl: version.thumbUrl,
-        note: version.upload ? t('Uploaded image') : version.stopped ? t('Finished after it was stopped') : null,
-      }))
+    : imageVersionCards(historyImages?.shown ?? [], t, currentImage?.id)
   const openHistory = (id: string) => {
     // 지난 Take 는 그 Take 를 연다(영상 탭이 그 Take 를 먼저 보인다), 지난 이미지 판은 이미지 탭이 그 판을 먼저 보인다.
     if (historyTakes) openShotDetail(id, 'video')
@@ -562,7 +560,6 @@ function ShotCell({
     <VersionHistoryHover
       cards={historyCards}
       more={(historyTakes ?? historyImages)?.more ?? 0}
-      aspect={stripAspect(aspectRatioFromFormat(projectFormat ?? 'horizontal_16:9'))}
       onOpen={openHistory}
       onMore={() => openShotDetail(node.id, historyTakes ? 'video' : 'image')}
     >

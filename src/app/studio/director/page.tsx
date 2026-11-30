@@ -125,8 +125,18 @@ import { DirectorNodePopup } from '@/features/director/canvas-popups/DirectorNod
 import { DirectorDetailPanel } from '@/features/director/canvas-panels/DirectorDetailPanel'
 import {
   doubleClickActionForKind,
+  connectEndAction,
   connectRouteForTargetHandle,
+  revealPan,
 } from '@/features/director/canvas-interaction'
+import {
+  collapseVideoCards,
+  hiddenTakeIds,
+  stackDragChanges,
+  videoCardStacks,
+  visibleCanvasEdges,
+} from '@/lib/director/video-card-stack'
+import { REVEAL_EVENT } from '@/components/version-history/version-history-hover'
 import { useT } from '@/lib/i18n'
 import { useContentLocale } from '@/lib/i18n/content'
 import { useBoardNodeNames } from '@/features/director/hooks/use-board-node-names'
@@ -571,7 +581,8 @@ function CanvasInner() {
     if (!arrangePending) return
     let cancelled = false
     const stop = arrangeOnceCardsRendered({
-      cardIds: () => useDirectorCanvasStore.getState().nodes.filter((n) => !HIDDEN_ON_CANVAS.has(n.data.kind)).map((n) => n.id),
+      // 그려지는 카드만 기다린다 — 숨은 Take(한 샷의 영상 카드는 하나, 오너 2026-12-01)는 그려지지 않는다.
+      cardIds: () => collapseVideoCards(useDirectorCanvasStore.getState().nodes.filter((n) => !HIDDEN_ON_CANVAS.has(n.data.kind))).map((n) => n.id),
       renderedIds: renderedCardSizes,
       arrange: () => {
         const store = useDirectorCanvasStore.getState()
@@ -654,7 +665,9 @@ function CanvasInner() {
   const [contextMenu, setContextMenu] = useState<CanvasMenuState | null>(null)
 
   const onNodesChange = useCallback(
-    (changes: NodeChange[]) => {
+    (rawChanges: NodeChange[]) => {
+      // 영상 카드를 끌면 그 샷의 Take 들이 같은 만큼 같이 움직인다(오너 2026-12-01 영상 카드 하나 — 카드가 다른 Take 자리로 튀지 않게).
+      const changes = stackDragChanges(rawChanges, nodes)
       const next = applyNodeChanges(
         changes.filter((change) => change.type !== 'remove'),
         nodes,
@@ -772,6 +785,12 @@ function CanvasInner() {
       if (!sourceNode) return
 
       if (isShotData(sourceNode.data)) {
+        // 영상 카드가 이미 있는 샷은 새 빈 Take 를 만들지 않고 그 카드를 고른다(오너 2026-12-01 영상 카드 하나 — 만들어도 숨는다).
+        const action = connectEndAction(useDirectorCanvasStore.getState().nodes, sourceId)
+        if (action.kind === 'select') {
+          selectNode(action.nodeId)
+          return
+        }
         const newId = addVideoTake(sourceId, position)
         if (newId) selectNode(newId)
       }
@@ -804,21 +823,39 @@ function CanvasInner() {
 
   // #scene-hide: 씬 노드와 씬 관련 엣지는 캔버스에 안 그린다 (데이터는 유지 —
   //   Writer 동기화·스토리보드 뷰·챗 명령이 계속 쓴다). 구 persist의 파생 카드 쟔재도 함께 거른다.
-  const hiddenNodeIds = new Set(
-    nodes.filter((n) => HIDDEN_ON_CANVAS.has(n.data.kind)).map((n) => n.id),
-  )
+  // 오너 2026-12-01: 실사 샷 하나에 영상 카드는 하나 — 그 샷의 다른 Take 는 그리지 않고(지우지 않음) 카드의 기록 상자에 둔다.
+  //   카드는 그 샷 Take 들 중 가장 위 자리에 그린다(저장된 자리는 그대로, lib/director/video-card-stack).
+  const videoStacks = useMemo(() => videoCardStacks(nodes), [nodes])
+  const hiddenNodeIds = new Set([
+    ...nodes.filter((n) => HIDDEN_ON_CANVAS.has(n.data.kind)).map((n) => n.id),
+    ...hiddenTakeIds(videoStacks),
+  ])
   // 오너 QA 2026-11-03 3번: 인물 · 배경 카드가 위아래로 겹치면 그릴 때만 아래로 내린다(저장된 자리는 그대로).
   const visibleNodes = useMemo(
-    () => separateAssetCards(nodes.filter((n) => !HIDDEN_ON_CANVAS.has(n.data.kind))),
-    [nodes],
+    () => separateAssetCards(collapseVideoCards(nodes.filter((n) => !HIDDEN_ON_CANVAS.has(n.data.kind)), videoStacks)),
+    [nodes, videoStacks],
   )
-  const visibleEdges = edges.filter(
-    (e) => !hiddenNodeIds.has(e.source) && !hiddenNodeIds.has(e.target),
-  )
+  const visibleEdges = visibleCanvasEdges(edges, hiddenNodeIds)
+
+  // 기록 상자가 화면 아래로 모자라면(오너 2026-12-01 "무조건 카드 아래") 카드가 이 알림을 올려 보낸다 — 캔버스를 그만큼 위로 민다.
+  const canvasRef = useRef<HTMLDivElement | null>(null)
+  useEffect(() => {
+    const canvas = canvasRef.current
+    if (!canvas) return
+    const onReveal = (event: Event) => {
+      const px = (event as CustomEvent<{ px?: number }>).detail?.px
+      if (typeof px !== 'number' || px <= 0) return
+      event.preventDefault()
+      void applyViewport(revealPan(getViewport(), px), { duration: 200 })
+    }
+    canvas.addEventListener(REVEAL_EVENT, onReveal)
+    return () => canvas.removeEventListener(REVEAL_EVENT, onReveal)
+  }, [applyViewport, getViewport])
 
   return (
     // B-D1 fix: wrapper div에 onDoubleClick 등록해 ReactFlow 내부 처리와 독립적으로 캐처
     <div
+      ref={canvasRef}
       className="relative h-full w-full"
       onDoubleClick={onPaneDoubleClick}
     >

@@ -1,4 +1,4 @@
-// 카드에 마우스를 올리면 카드 아래에 지난 판이 가장 새 것부터 5개까지 작은 카드로 뜨고, 누르면 그 판의 상세가 열리며, 상세의 [채택]이 그 판을 지금(최종) 판으로 만든다 (오너 2026-11-26 D2 · A4 · S3)
+// 카드에 마우스를 올리면 카드 바로 아래에 지금 판과 지난 판이 5칸까지 둥근 정사각형 칸으로 뜨고, 누르면 그 판의 상세가 열리며, 상세의 [채택]이 그 판을 지금(최종) 판으로 만든다 (오너 2026-11-26 D2 · A4 · S3 · 2026-12-01)
 import { readFileSync } from 'node:fs'
 import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
@@ -16,8 +16,9 @@ vi.mock('@/lib/shots-cache', () => ({ invalidateShots: () => Promise.resolve() }
 import { DirectorShotDetail } from '@/features/director/shot-detail/director-shot-detail'
 import { DirectorDetailPanel } from '@/features/director/canvas-panels/DirectorDetailPanel'
 import { gridVideoView } from '@/features/director/canvas-views/StoryboardGridView'
-import { VersionStrip, stripPlace } from '@/components/version-history/version-history-hover'
-import { historyStrip, pastImageVersions, pastTakes } from '@/lib/version-history'
+import { REVEAL_EVENT, VersionStrip, revealBelow, stripBoxSize, stripPlace, type RevealBox } from '@/components/version-history/version-history-hover'
+import { currentImageVersion, historyStrip, pastImageVersions, pastTakes, takeHistoryItem } from '@/lib/version-history'
+import { revealPan } from '@/features/director/canvas-interaction'
 import { shotDetailTakes } from '@/lib/director/shot-detail'
 import { selectStoryboardVersion, withStoryboardVersion } from '@/lib/director/storyboard-image-versions'
 import { useDirectorCanvasStore as director } from '@/stores/director-store'
@@ -79,14 +80,17 @@ beforeEach(() => {
 afterEach(() => vi.unstubAllGlobals())
 
 describe('지난 판 고르기', () => {
-  it('지난 이미지 판은 지금 그림인 판을 빼고 가장 새 판부터 5개까지 보이고, 넘치는 판 수를 센다', () => {
-    // 왜: 오너 D2 "과거 이력 아래에 뜨기 (5개까지)" — 카드가 곧 지금 판이라 줄에는 지난 판만, 가장 새 것이 왼쪽(혼자 정한 것 a · c · d).
-    const strip = historyStrip(pastImageVersions(made(8, 3)))
-    expect(strip.shown.map((v) => `v${v.n}`)).toEqual(['v8', 'v7', 'v6', 'v5', 'v4'])
-    expect(strip.more).toBe(2)
-    expect(strip.shown[0]).toMatchObject({ id: 'job-8', thumbUrl: 'https://media.test/v8-s.png', upload: false, stopped: false })
-    // 지금 그림이 가장 새 판이면 그 앞 판들만.
-    expect(historyStrip(pastImageVersions(made(3))).shown.map((v) => v.n)).toEqual([2, 1])
+  it('기록 상자 5칸은 맨 앞이 지금 판이고 나머지는 지난 판이 가장 새 판부터 4개까지이며, 넘치는 판 수를 센다', () => {
+    // 왜: 오너 12/01 "지금 버전도 5개의 리스트에 포함되어서 띄워줘" — 지금 판이 가장 새 판이 아닐 수 있어(채택한 옛 판) 맨 앞에 따로 둔다(d-history 혼자 정한 것 n). 지난 판은 가장 새 것이 왼쪽(m1126 d).
+    const image = made(8, 3)
+    const strip = historyStrip(pastImageVersions(image), currentImageVersion(image))
+    expect(strip.shown.map((v) => `v${v.n}`)).toEqual(['v3', 'v8', 'v7', 'v6', 'v5'])
+    expect(strip.more).toBe(3)
+    expect(strip.shown[0]).toMatchObject({ id: 'job-3', thumbUrl: 'https://media.test/v3-s.png', upload: false, stopped: false })
+    expect(strip.shown[1]).toMatchObject({ id: 'job-8', thumbUrl: 'https://media.test/v8-s.png', upload: false, stopped: false })
+    // 지금 그림이 가장 새 판이면 지금 판 다음에 그 앞 판들.
+    const three = made(3)
+    expect(historyStrip(pastImageVersions(three), currentImageVersion(three)).shown.map((v) => v.n)).toEqual([3, 2, 1])
   })
 
   it('지난 판이 없으면(판이 하나뿐이거나 그림이 없으면) 줄에 보일 것이 없고 줄이 뜨지 않는다', () => {
@@ -97,8 +101,8 @@ describe('지난 판 고르기', () => {
     expect(readFileSync('src/components/version-history/version-history-hover.tsx', 'utf8')).toMatch(/open=\{has && open\}/)
   })
 
-  it('지난 Take 줄에는 카드가 트는 Take 를 뺀, 다 만든 Take 만 가장 새 것부터 들어간다', () => {
-    // 왜: 실패 · 만드는 중 Take 는 채택할 영상이 없다. 멈춘 뒤 끝난 Take 는 영상이 있어 ★ 로 고를 수 있다(혼자 정한 것 e).
+  it('Take 기록 상자는 카드가 트는 Take 를 맨 앞(지금)에 두고, 그 밖에는 다 만든 Take 만 가장 새 것부터 넣는다', () => {
+    // 왜: 오너 12/01 "지금 버전도 5개의 리스트에 포함". 실패 · 만드는 중 Take 는 채택할 영상이 없다. 멈춘 뒤 끝난 Take 는 영상이 있어 ★ 로 고를 수 있다(m1126 e).
     const take = (id: string, takeNumber: number, over: Partial<Parameters<typeof pastTakes>[0][number]> = {}) =>
       ({ id, takeNumber, status: 'completed', videoUrl: `https://media.test/${id}.mp4`, thumbnailUrl: null, cancelledAt: null, ...over })
     const takes = [
@@ -112,6 +116,9 @@ describe('지난 판 고르기', () => {
     expect(past.map((p) => p.id)).toEqual(['t4', 't1'])
     expect(past[0]).toMatchObject({ takeNumber: 4, stopped: true, thumbUrl: null, videoUrl: 'https://media.test/t4.mp4' })
     expect(past[1]).toMatchObject({ thumbUrl: 'https://media.test/t1.jpg', stopped: false })
+    const strip = historyStrip(past, takeHistoryItem(takes[4]!))
+    expect(strip.shown.map((p) => p.id)).toEqual(['t5', 't4', 't1'])
+    expect(strip.shown[0]).toMatchObject({ takeNumber: 5, videoUrl: 'https://media.test/t5.mp4', stopped: false })
   })
 
   it('스토리보드 카드는 ★ 로 고른(채택한) Take 를 틀고, 고르지 않았으면 가장 새 완성 Take 를 튼다', () => {
@@ -129,17 +136,17 @@ describe('지난 판 줄', () => {
   it('지난 판 줄은 작은 카드마다 판 이름(v8 · Take 2)을 보이고, 넘치는 판이 있으면 끝에 +N 을 보인다', () => {
     // 왜: 오너 D2 · A4 "5개까지 작은 카드 형태로" — 더 있다는 것은 알게 하고 모든 판은 상세에서 본다(혼자 정한 것 c).
     const cards = historyStrip(pastImageVersions(made(8, 3))).shown.map((v) => ({ id: v.id, label: `v${v.n}`, thumbUrl: v.thumbUrl }))
-    const out = renderToStaticMarkup(createElement(VersionStrip, { cards, more: 2, aspect: '16 / 9', onOpen: () => {}, onMore: () => {} }))
+    const out = renderToStaticMarkup(createElement(VersionStrip, { cards, more: 2, onOpen: () => {}, onMore: () => {} }))
     expect(out.match(/data-testid="version-strip-card"/g)).toHaveLength(5)
     for (const name of ['v8', 'v7', 'v6', 'v5', 'v4']) expect(out).toContain(`>${name}<`)
     expect(out).toContain('>+2<')
     expect(out).toContain('aria-label="Open v8 in details"')
     setLocale('ko')
-    const ko = renderToStaticMarkup(createElement(VersionStrip, { cards, more: 2, aspect: '16 / 9', onOpen: () => {}, onMore: () => {} }))
+    const ko = renderToStaticMarkup(createElement(VersionStrip, { cards, more: 2, onOpen: () => {}, onMore: () => {} }))
     expect(ko).toContain('aria-label="지난 판"')
     expect(ko).toContain('aria-label="v8 상세 열기"')
     expect(ko).toContain('상세에서 나머지 2개 판 보기')
-    const takes = renderToStaticMarkup(createElement(VersionStrip, { cards: [{ id: 't2', label: 'Take 2', thumbUrl: null, videoUrl: 'https://media.test/t2.mp4' }], more: 0, aspect: '9 / 16', onOpen: () => {}, onMore: () => {} }))
+    const takes = renderToStaticMarkup(createElement(VersionStrip, { cards: [{ id: 't2', label: 'Take 2', thumbUrl: null, videoUrl: 'https://media.test/t2.mp4' }], more: 0, onOpen: () => {}, onMore: () => {} }))
     expect(takes).toContain('>Take 2<')
     expect(takes).toContain('src="https://media.test/t2.mp4#t=0.1"')
     expect(takes).not.toContain('autoplay')
@@ -148,18 +155,93 @@ describe('지난 판 줄', () => {
 })
 
 describe('지난 판 줄 자리', () => {
-  it('카드 바로 아래에 자리가 있으면 줄은 카드 아래에 뜨고, 화면 끝이라 자리가 없으면 윗줄 카드를 덮지 않게 카드 안 아래쪽에 뜬다', () => {
-    // 왜: 오너 "아래에 뜨기" — 화면 끝 카드에서 줄이 위로 뒤집혀 윗줄 카드에 붙자 그 카드의 지난 판으로 보였다(브라우저 확인 11/26, 혼자 정한 것 m).
+  it('기록 상자는 늘 카드 바로 아래에 뜨고, 화면 아래 끝이라 자리가 모자라도 위로 가거나 카드에 겹치지 않고 모자란 만큼을 센다', () => {
+    // 왜: 오너 12/01 "해당 박스가 무조건 카드 아래에 뜨게 해줘(지금은 카드 아래가 화면에 안 나올 경우 카드 위에 박스가 나와)" — 모자란 만큼은 화면을 올려 보인다(d-history 혼자 정한 것 q).
     const viewport = { width: 1440, height: 900 }
-    expect(stripPlace({ top: 100, bottom: 400, left: 100, width: 400 }, '16 / 9', false, viewport)).toEqual({ side: 6, align: 0 })
-    const low = { top: 470, bottom: 830, left: 100, width: 400 }
-    const place = stripPlace(low, '16 / 9', false, viewport)
-    expect(place.side).toBeLessThan(0)
-    // 줄 위 끝은 그 카드 안(윗줄 카드로 넘어가지 않는다)이고, 줄 아래 끝은 화면 안이다.
-    expect(low.bottom + place.side).toBeGreaterThanOrEqual(low.top)
-    expect(low.bottom + place.side + 80).toBeLessThanOrEqual(viewport.height)
-    // 오른쪽 끝 카드는 줄을 왼쪽으로 민다(좁은 카드도 줄 폭은 256).
-    expect(stripPlace({ top: 100, bottom: 300, left: 1300, width: 120 }, '16 / 9', false, viewport).align).toBe(-124)
+    const { height, width } = stripBoxSize(5, false)
+    expect(stripPlace({ bottom: 400, left: 100 }, 5, false, viewport)).toEqual({ side: 6, align: 0, reveal: 0 })
+    const low = stripPlace({ bottom: 830, left: 100 }, 5, false, viewport)
+    expect(low.side).toBe(6)
+    expect(low.reveal).toBe(830 + 6 + height + 8 - 900)
+    // 카드 아래 끝이 화면 밖이어도 위로 뒤집지 않는다.
+    expect(stripPlace({ bottom: 1000, left: 100 }, 5, false, viewport).side).toBe(6)
+    // 오른쪽 끝 카드는 상자를 왼쪽으로 민다(상자 폭은 카드 폭이 아니라 칸 수로 정해진다).
+    expect(stripPlace({ bottom: 300, left: 1300 }, 5, false, viewport).align).toBe(-(1300 + width - (1440 - 8)))
+    expect(stripBoxSize(2, false).width).toBeLessThan(width)
+    expect(stripBoxSize(5, true).width).toBeGreaterThan(width)
+  })
+})
+
+describe('기록 상자 모양 · 자리 (오너 2026-12-01)', () => {
+  const cards = [
+    { id: 'now', label: 'Take 2', thumbUrl: null, videoUrl: 'https://media.test/t2.mp4', current: true },
+    { id: 't1', label: 'Take 1', thumbUrl: 'https://media.test/t1.jpg' },
+  ]
+
+  it('기록 상자의 작은 칸은 그림 · 영상 비율과 상관없이 모서리가 살짝 둥근 같은 크기 정사각형이다', () => {
+    // 왜: 오너 12/01 "모양 round가 약간 들어간 정사각형으로 해서 영상 비율에 영향 안 받게" — 세로 영상 프로젝트는 칸이 세로로 길어 상자가 컸다(12/01 화면 확인).
+    useProjectFormatStore.setState({ format: 'vertical_9:16' })
+    syncStores()
+    const out = renderToStaticMarkup(createElement(VersionStrip, { cards, more: 0, onOpen: () => {}, onMore: () => {} }))
+    const thumbs = [...out.matchAll(/<span[^>]*data-testid="version-strip-thumb"[^>]*>/g)].map((m) => m[0])
+    expect(thumbs).toHaveLength(2)
+    for (const tag of thumbs) {
+      expect(tag).toMatch(/class="[^"]*\bsize-16\b/)
+      expect(tag).toMatch(/class="[^"]*\brounded-sm\b/)
+    }
+    expect(out).not.toContain('aspect-ratio')
+  })
+
+  it('기록 상자 맨 앞 지금 칸에는 "지금" 표시가 붙는다', () => {
+    // 왜: 지금 판이 가장 새 판이 아닐 수 있다(채택한 옛 판) — 어느 칸이 카드에 보이는 판인지 글로 알린다(색만으로 말하지 않는다, d-history 혼자 정한 것 n).
+    const out = renderToStaticMarkup(createElement(VersionStrip, { cards, more: 0, onOpen: () => {}, onMore: () => {} }))
+    const buttons = [...out.matchAll(/<button[^>]*data-testid="version-strip-card"[^>]*>/g)].map((m) => m[0])
+    expect(buttons[0]).toContain('aria-current="true"')
+    expect(buttons[1]).not.toContain('aria-current')
+    expect(out).toContain('>Current<')
+    setLocale('ko')
+    expect(renderToStaticMarkup(createElement(VersionStrip, { cards, more: 0, onOpen: () => {}, onMore: () => {} }))).toContain('>지금<')
+  })
+
+  it('지금 판뿐이고 지난 판이 없으면 기록 상자는 뜨지 않는다', () => {
+    // 왜: 한 칸짜리 상자는 기록이 아니다 — 빈 줄이 뜨면 고장처럼 보인다(m1126 b 그대로, d-history 혼자 정한 것 p).
+    const one = made(1)
+    expect(historyStrip(pastImageVersions(one), currentImageVersion(one))).toEqual({ shown: [], more: 0 })
+  })
+
+  /** 스크롤 칸 흉내 — 더 내릴 수 있는 만큼(room)과 내린 값(scrolled)을 둔다. */
+  type FakeBox = RevealBox & { overflowY: string; scrolled: number[] }
+  function scroller(room: number, parent: RevealBox | null = null): FakeBox {
+    const box: FakeBox = {
+      parentElement: parent, scrollHeight: 1000 + room, clientHeight: 1000, scrollTop: 0, overflowY: 'auto', scrolled: [],
+      scrollBy: ({ top }) => { box.scrolled.push(top ?? 0) },
+    }
+    return box
+  }
+  const plain = (parent: RevealBox | null): FakeBox => ({ parentElement: parent, overflowY: 'visible', scrolled: [] })
+  const styleOf = (el: RevealBox) => ({ overflowY: (el as FakeBox).overflowY ?? 'visible' })
+
+  it('화면 아래 끝이라 상자 자리가 모자라면 카드가 든 스크롤 칸을 모자란 만큼 내린다', () => {
+    // 왜: 상자를 늘 카드 아래에 두면서 다 보이게 하는 길(d-history 혼자 정한 것 q) — 위로 뒤집으면 윗줄 카드 것으로 보였고(m1126), 겹치면 카드를 가린다(오너 12/01).
+    const page = scroller(500)
+    const list = scroller(50, page)
+    const card = { parentElement: plain(list), dispatchEvent: () => true }
+    revealBelow(card, 120, styleOf)
+    // 가까운 스크롤 칸이 끝까지(50) 내리고, 모자란 70 은 바깥 스크롤 칸이 내린다.
+    expect(list.scrolled).toEqual([50])
+    expect(page.scrolled).toEqual([70])
+  })
+
+  it('Director 노드 캔버스에서는 상자 자리가 모자라면 캔버스를 그만큼 위로 민다', () => {
+    // 왜: 노드 캔버스는 스크롤 칸이 아니다 — 캔버스가 상자 알림을 받아 화면을 옮기면 바깥 스크롤 칸은 건드리지 않는다(d-history 혼자 정한 것 q).
+    const page = scroller(500)
+    let event: CustomEvent<{ px: number }> | null = null
+    const card = { parentElement: page, dispatchEvent: (e: Event) => { event = e as CustomEvent<{ px: number }>; e.preventDefault(); return false } }
+    revealBelow(card, 120, styleOf)
+    expect(event!.type).toBe(REVEAL_EVENT)
+    expect(event!.detail.px).toBe(120)
+    expect(page.scrolled).toEqual([])
+    expect(revealPan({ x: 10, y: 20, zoom: 0.5 }, 120)).toEqual({ x: 10, y: -100, zoom: 0.5 })
   })
 })
 

@@ -4,13 +4,15 @@
 //   예전에 잰 크기와 넉넉한 크기 중 큰 값, 잰 적 없으면 넉넉한 크기(검토 C 3번): 그림 비율 · 테이크 수가 달라도 겹치지 않는다.
 //   씬 없는 샷 · 샷 없는 영상 · 프롬프트 노드는 옮기지 않고, 그 카드들을 피해 놓는다(검토 C 2번).
 //   새로 만드는 테이크 · 샷의 자리도 같은 간격 · 크기 셈으로 정하고 다른 카드와 겹치면 아래로 내린다(검토 C 1번).
-//   약속: tests/director/auto-arrange.test.ts · arrange-sizes.test.ts · new-card-place.test.ts
+//   한 샷의 Take 는 영상 카드 하나로 그린다(오너 2026-12-01, lib/director/video-card-stack) — 정렬은 카드 하나 크기로 세고 그 샷의 Take 를
+//   모두 카드 자리로 모은다. 새 Take 는 그 카드 자리에 만들고, 숨은 Take 는 다른 카드로 세지 않는다.
+//   약속: tests/director/auto-arrange.test.ts · arrange-sizes.test.ts · new-card-place.test.ts · node-video-card.test.ts
 import type { XYPosition } from '@xyflow/react'
+import { collapseVideoCards, hiddenTakeIds, videoCardStacks } from '@/lib/director/video-card-stack'
 import {
   isAssetData,
   isSceneData,
   isShotData,
-  isVideoData,
   SHOT_OFFSET_X,
   VIDEO_OFFSET_X,
   type DirectorNode,
@@ -96,6 +98,10 @@ const intersects = (a: Box, b: Box) => a.x < b.x + b.w && b.x < a.x + a.w && a.y
 export function arrangeDirectorCanvas(nodes: readonly DirectorNode[], sizing: CardSizing = {}): Map<string, XYPosition> {
   const placed = new Map<string, XYPosition>()
   const sizeOf = (node: DirectorNode) => cardSize(node, sizing)
+  // 한 샷의 Take 는 영상 카드 하나(오너 2026-12-01) — 카드 크기로 세고, 숨은 Take 는 카드 자리로 모은다.
+  const stacks = videoCardStacks(nodes)
+  const hidden = hiddenTakeIds(stacks)
+  const byId = new Map(nodes.map((node) => [node.id, node]))
 
   // 1) 에셋 한 열: 인물 먼저, 배경 다음. 같은 종류는 지금 순서대로.
   const assets = nodes.filter((node) => isAssetData(node.data)).sort((a, b) => assetRank(a) - assetRank(b) || byPlace(a, b))
@@ -108,13 +114,11 @@ export function arrangeDirectorCanvas(nodes: readonly DirectorNode[], sizing: Ca
     assetColumnWidth = Math.max(assetColumnWidth, size.width)
   }
 
-  // 2) 씬 묶음: 왼쪽에서 오른쪽으로. 묶음 안은 샷 줄을 위에서 아래로, 테이크는 샷 오른쪽 열에 쌓는다.
+  // 2) 씬 묶음: 왼쪽에서 오른쪽으로. 묶음 안은 샷 줄을 위에서 아래로, 영상 카드(그 샷의 Take 들)는 샷 오른쪽 열에 하나.
   //    테이크가 없는 씬도 영상 열 자리는 비워 둔다: 안 비우면 다음 씬 샷 열이 붙어, 처음 만든 테이크가 그 열과 겹쳐 맨 아래로 밀린다.
   let groupX = assets.length > 0 ? ORIGIN.x + assetColumnWidth + ASSET_TO_SHOT_GAP : ORIGIN.x
   for (const scene of nodes.filter((node) => isSceneData(node.data)).sort(byPlace)) {
     const shots = nodes.filter((node) => isShotData(node.data) && node.data.parentSceneNodeId === scene.id).sort(byPlace)
-    const videosOf = (shotId: string) =>
-      nodes.filter((node) => isVideoData(node.data) && node.data.parentShotNodeId === shotId).sort(byPlace)
     const shotColumnWidth = Math.max(UNMEASURED_NODE_SIZE.shot.width, ...shots.map((shot) => sizeOf(shot).width))
     const videoX = groupX + shotColumnWidth + NODE_COLUMN_GAP
     let videoColumnWidth: number = UNMEASURED_NODE_SIZE.video.width
@@ -122,26 +126,28 @@ export function arrangeDirectorCanvas(nodes: readonly DirectorNode[], sizing: Ca
     placed.set(scene.id, { x: groupX - SHOT_OFFSET_X, y: ORIGIN.y })
     for (const shot of shots) {
       placed.set(shot.id, { x: groupX, y: rowY })
-      let takeY = rowY
-      for (const video of videosOf(shot.id)) {
-        const size = sizeOf(video)
-        placed.set(video.id, { x: videoX, y: takeY })
-        takeY += size.height + NODE_ROW_GAP
+      let cardBottom = rowY
+      const stack = stacks.get(shot.id)
+      const card = stack ? byId.get(stack.cardId) : undefined
+      if (stack && card) {
+        const size = sizeOf(card)
+        for (const id of stack.takeIds) placed.set(id, { x: videoX, y: rowY })
+        cardBottom = rowY + size.height
         videoColumnWidth = Math.max(videoColumnWidth, size.width)
       }
-      const takesBottom = takeY > rowY ? takeY - NODE_ROW_GAP : rowY
-      rowY = Math.max(rowY + sizeOf(shot).height, takesBottom) + NODE_ROW_GAP
+      rowY = Math.max(rowY + sizeOf(shot).height, cardBottom) + NODE_ROW_GAP
     }
     groupX = videoX + videoColumnWidth + SCENE_GROUP_GAP
   }
 
   // 3) 옮기지 않는 카드(프롬프트 · 씬 없는 샷 · 샷 없는 영상)를 피한다(검토 C 2번): 정렬한 카드(+ 입력 구멍 라벨 · 줄 간격)와 겹치면
   //    정렬 전체를 그 카드 오른쪽 열 간격 뒤로 민다. 멀리 있는 카드는 건드리지 않는다.
-  const obstacles = nodes
+  //    숨은 Take 는 그리지 않으니 세지 않고, 옮기지 않는 영상 카드는 그려지는 자리(카드 자리)로 센다.
+  const obstacles = collapseVideoCards(nodes, stacks)
     .filter((node) => CARD_KINDS.has(node.data.kind) && !placed.has(node.id))
     .map((node) => boxAt(node.position, sizeOf(node)))
   const arranged = nodes
-    .filter((node) => CARD_KINDS.has(node.data.kind) && placed.has(node.id))
+    .filter((node) => CARD_KINDS.has(node.data.kind) && placed.has(node.id) && !hidden.has(node.id))
     .map((node) => ({ id: node.id, size: sizeOf(node) }))
   for (let round = 0; round <= obstacles.length; round++) {
     const boxes = arranged.map(({ id, size }) => boxAt(placed.get(id)!, size))
@@ -159,10 +165,10 @@ export function arrangeDirectorCanvas(nodes: readonly DirectorNode[], sizing: Ca
 
 /**
  * start 에서 시작해, 같은 세로줄(가로로 겹치는)의 다른 카드와 줄 간격(56)보다 가까우면 그 카드 밑으로 내린다.
- * 새 카드 크기는 모르니 넉넉한 크기로 센다.
+ * 새 카드 크기는 모르니 넉넉한 크기로 센다. 다른 카드는 캔버스에 그려지는 것만(숨은 Take 빼고, 영상 카드는 카드 자리) 센다.
  */
 function freeSpotBelow(nodes: readonly DirectorNode[], start: XYPosition, size: Size, sizing: CardSizing): XYPosition {
-  const cards = nodes.filter((node) => CARD_KINDS.has(node.data.kind)).map((node) => boxAt(node.position, cardSize(node, sizing)))
+  const cards = collapseVideoCards(nodes).filter((node) => CARD_KINDS.has(node.data.kind)).map((node) => boxAt(node.position, cardSize(node, sizing)))
   let y = start.y
   for (let round = 0; round <= cards.length; round++) {
     const blocker = cards.find(
@@ -178,27 +184,23 @@ function freeSpotBelow(nodes: readonly DirectorNode[], start: XYPosition, size: 
 const topOf = (list: readonly DirectorNode[]) => [...list].sort(byPlace)[0]
 
 /**
- * 새 테이크 자리(검토 C 1번): 그 샷에 테이크가 있으면 그 테이크 열에서 맨 아래 테이크 밑, 없으면 그 씬의 테이크 열
- * (씬에 테이크가 없으면 샷 오른쪽 열 간격 = 샷 x + VIDEO_OFFSET_X)에서 샷 높이부터. 다른 카드와 겹치면 아래로 내린다.
+ * 새 테이크 자리: 그 샷에 영상 카드가 있으면 그 카드 자리(오너 2026-12-01 — 한 샷에 영상 카드 하나, 아래로 쌓지 않는다).
+ * 없으면 그 씬의 영상 열(씬에 영상이 없으면 샷 오른쪽 열 간격 = 샷 x + VIDEO_OFFSET_X)에서 샷 높이부터, 다른 카드와 겹치면 아래로 내린다(검토 C 1번).
  */
 export function newTakePosition(nodes: readonly DirectorNode[], shotId: string, sizing: CardSizing = {}): XYPosition | null {
   const shot = nodes.find((node) => node.id === shotId)
   if (!shot || !isShotData(shot.data)) return null
   const sceneId = shot.data.parentSceneNodeId
-  const takesOf = (id: string) => nodes.filter((node) => isVideoData(node.data) && node.data.parentShotNodeId === id)
-  const siblings = takesOf(shotId)
-  let start: XYPosition
-  if (siblings.length > 0) {
-    start = {
-      x: topOf(siblings)!.position.x,
-      y: Math.max(...siblings.map((take) => take.position.y + cardSize(take, sizing).height)) + NODE_ROW_GAP,
-    }
-  } else {
-    const sceneShots = sceneId ? nodes.filter((node) => isShotData(node.data) && node.data.parentSceneNodeId === sceneId) : []
-    const sceneTakes = sceneShots.flatMap((sceneShot) => takesOf(sceneShot.id))
-    start = { x: sceneTakes.length > 0 ? topOf(sceneTakes)!.position.x : shot.position.x + VIDEO_OFFSET_X, y: shot.position.y }
-  }
-  return freeSpotBelow(nodes, start, generousCardSize('video', sizing.tall), sizing)
+  const stacks = videoCardStacks(nodes)
+  const own = stacks.get(shotId)
+  if (own) return { ...own.slot }
+  const sceneShots = sceneId ? nodes.filter((node) => isShotData(node.data) && node.data.parentSceneNodeId === sceneId) : []
+  const sceneSlots = sceneShots.flatMap((sceneShot) => {
+    const stack = stacks.get(sceneShot.id)
+    return stack ? [stack.slot] : []
+  })
+  const columnX = sceneSlots.length > 0 ? [...sceneSlots].sort((a, b) => a.y - b.y || a.x - b.x)[0]!.x : shot.position.x + VIDEO_OFFSET_X
+  return freeSpotBelow(nodes, { x: columnX, y: shot.position.y }, generousCardSize('video', sizing.tall), sizing)
 }
 
 /**
@@ -211,12 +213,17 @@ export function newShotPosition(nodes: readonly DirectorNode[], sceneId: string,
   const siblings = nodes.filter((node) => isShotData(node.data) && node.data.parentSceneNodeId === sceneId)
   let start: XYPosition
   if (siblings.length > 0) {
-    const rowBottom = (shot: DirectorNode) => Math.max(
-      shot.position.y + cardSize(shot, sizing).height,
-      ...nodes
-        .filter((node) => isVideoData(node.data) && node.data.parentShotNodeId === shot.id)
-        .map((take) => take.position.y + cardSize(take, sizing).height),
-    )
+    // 줄 아래 끝 = 샷과 그 영상 카드(그려지는 카드 하나 — 숨은 Take 는 세지 않는다) 중 아래.
+    const stacks = videoCardStacks(nodes)
+    const byId = new Map(nodes.map((node) => [node.id, node]))
+    const rowBottom = (shot: DirectorNode) => {
+      const stack = stacks.get(shot.id)
+      const card = stack ? byId.get(stack.cardId) : undefined
+      return Math.max(
+        shot.position.y + cardSize(shot, sizing).height,
+        ...(stack && card ? [stack.slot.y + cardSize(card, sizing).height] : []),
+      )
+    }
     start = { x: topOf(siblings)!.position.x, y: Math.max(...siblings.map(rowBottom)) + NODE_ROW_GAP }
   } else {
     start = { x: scene.position.x + SHOT_OFFSET_X, y: scene.position.y }
