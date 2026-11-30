@@ -28,7 +28,8 @@ describe('실사 끝 장 지시문', () => {
     expect(plan.prompt).toContain('live-action film still')
     expect(plan.prompt).toContain(PHOTO_TEXTURE_PEOPLE)
     expect(plan.prompt).toContain(CLAUSE)
-    expect(plan.prompt).toContain('No text, letters, numbers, arrows or marks anywhere.')
+    // 그림 위 글자 · 표시만 막는다 — "어디에도 글자 없음"은 시작 장의 휴대폰 화면 글자까지 지웠다(오너 2026-12-01, tests/director/scene-writing.test.ts).
+    expect(plan.prompt).toContain('No arrows, marks or text drawn over the picture.')
     expect(plan.prompt).not.toMatch(/pencil|mannequin|sketch/i)
   })
 

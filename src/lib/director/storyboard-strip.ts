@@ -6,6 +6,7 @@
 // 크롭 지오메트리가 같은 STRIP_COLS/GRID_ROWS 비례에서 나오므로 왕복이 정합.
 import { REPAINT_INSET_FRAC } from '@/lib/writer/rough-grid-crop'
 import { gridMovementLines, stripMovementLines } from '@/lib/director/direction-line-prompt'
+import { OTHER_STYLE_TEXT } from '@/lib/director/scene-writing'
 import { readFile } from 'node:fs/promises'
 import path from 'node:path'
 import sharp from 'sharp'
@@ -355,7 +356,8 @@ export function buildRealGridPrompt(
     ...renderGridCineBlock(cineLines),
     ...gridMovementLines(opts.directionLines),
     ...(hasStyleRef && opts.styleAvoid?.trim() ? [`- ${opts.styleAvoid.trim()}`] : []),
-    `- No text anywhere except row 2's arrow labels.`,
+    // 그림 위 글자만 막고 장면 글자는 남긴다(오너 2026-12-01). 문장 고르기는 scene-writing.ts 한 곳(SCENE_WRITING_IN_OTHER_STYLES).
+    OTHER_STYLE_TEXT.gridLast,
   ].join('\n')
 }
 
@@ -536,7 +538,7 @@ export function buildRealStripPrompt(
     // #tfix-repaint-prompt 2026-08-11: A1 실측 체계 결함 2건 보강 —
     //   ④ 정지 샷(sh_02_10)에 없던 화살표가 3반복 모두 추가됨 → 원본에 없는 주석 발명 금지.
     //   ③ 2동작 샷(sh_01_09)의 END 패널이 3반복 전부 실패 → 도착 상태 전건 완료 재현 명시.
-    `- Middle panel: the exact same image as the ${p1.toLowerCase()} panel, with the SAME direction arrows and labels from reference panel 2 redrawn boldly on top as an annotation overlay, clearly visible. This is the only panel with text. Never invent arrows or labels that are not in reference panel 2 — if the rough sheet has no arrows (a static hold), the middle panel stays clean with no annotation.`,
+    `- Middle panel: the exact same image as the ${p1.toLowerCase()} panel, with the SAME direction arrows and labels from reference panel 2 redrawn boldly on top as an annotation overlay, clearly visible. ${OTHER_STYLE_TEXT.middlePanel} Never invent arrows or labels that are not in reference panel 2 — if the rough sheet has no arrows (a static hold), the middle panel stays clean with no annotation.`,
     `- ${p3} panel: full-quality repaint of the END frame — the same shot after the motion completes, matching reference panel 3's composition exactly. Reproduce panel 3's arrived state faithfully: every element the motion changed (a drawer now open, a figure now moved or turned, an object now displaced) must be shown in its completed end state. If the shot contains two or more movements, show ALL of them completed — never repeat the ${p1.toLowerCase()} panel's state.`,
     // #end-fidelity: 그리드 쪽과 동일 — 샷 사이즈 불변(재프레이밍 금지) 명시.
     `- Every panel keeps its reference panel's exact shot size and camera distance — never push in, pull out or reframe: an extreme close-up stays an extreme close-up, a full shot stays a full shot, and each figure's size within the frame stays the same as in the reference.`,
@@ -575,7 +577,8 @@ export function buildRealStripPrompt(
           `- Cinematography — realize these lighting, focus, lens and color intents the pencil cannot show; apply them WITHOUT changing framing, composition or poses: ${cineLine.trim()}`,
         ]
       : []),
-    `- No text anywhere except the middle panel's arrow labels.`,
+    // 그림 위 글자만 막고 장면 글자는 남긴다(오너 2026-12-01). 문장 고르기는 scene-writing.ts 한 곳(SCENE_WRITING_IN_OTHER_STYLES).
+    OTHER_STYLE_TEXT.stripLast,
   ]
   return lines.join('\n')
 }
