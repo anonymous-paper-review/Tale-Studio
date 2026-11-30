@@ -87,6 +87,7 @@ vi.mock('@/lib/i18n', async () => {
 vi.mock('@/stores/locale-store', () => ({ useLocaleStore: Object.assign((select: (s: unknown) => unknown) => select({ locale: 'ko' }), { getState: () => ({ locale: 'ko' }) }) }))
 
 import { RealBoardView } from '@/features/storyboard/real-board-view'
+import { HistoryBoxRoom } from '@/components/version-history/version-history-hover'
 import { RealShotDialog } from '@/features/storyboard/real-shot-dialog'
 import { useBoardUiStore } from '@/features/writer/board-ui-store'
 
@@ -162,6 +163,12 @@ describe('같이 정한 것', () => {
 })
 
 describe('혼자 정한 것', () => {
+  it('보드 끝에 기록 상자가 들어갈 빈 자리를 두어, 맨 끝까지 내린 마지막 줄 카드의 상자도 카드 아래에 다 보인다', () => {
+    // 왜: 보드를 끝까지 내렸거나 샷이 적어 스크롤이 없으면 마지막 줄 카드의 상자가 화면 아래로 잘려 누를 수 없었다(검토 rev-director 3).
+    const tree = renderBoard()
+    expect(tree.filter((el) => el.type === HistoryBoxRoom)).toHaveLength(1)
+  })
+
   it('그 샷 실사를 다시 그리는 중이면 [채택]이 꺼진다', () => {
     // 왜: 그리는 중에 채택하면 끝난 새 그림이 그 채택을 덮는다 — Director 상세와 같은 규칙.
     data.jobs = [{ id: 'j1', kind: 'shot_storyboard', target: { writerShotId: 'b' } }]

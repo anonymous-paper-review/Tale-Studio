@@ -78,6 +78,15 @@ export function stripPlace(
   return { side: GAP, align, reveal: Math.max(0, Math.ceil(rect.bottom + GAP + height + EDGE - viewport.height)) }
 }
 
+/** 목록 끝 빈 자리 높이 — 카드가 화면 아래 끝에 닿아 있어도 상자를 다 보이려고 올려야 하는 높이(틈 + 상자 + 화면 끝 여백, 칸 수와 상관없다). */
+export const HISTORY_BOX_ROOM = GAP + stripBoxSize(1, false).height + EDGE
+
+/** 목록 끝 빈 자리(검토 rev-director 3) — 목록을 끝까지 내렸거나 짧아 스크롤이 없으면 마지막 줄 카드의 상자를 올려 보일 곳이 없어
+ *  화면 아래로 잘렸다. 카드 목록(Storyboard 보드 · Director 스토리보드 보기 · Artist)의 스크롤 내용 맨 끝에 둔다. */
+export function HistoryBoxRoom() {
+  return <div aria-hidden data-testid="history-box-room" className="shrink-0" style={{ height: HISTORY_BOX_ROOM }} />
+}
+
 /** 화면을 올려 달라는 알림 — 스크롤 칸이 아닌 화면(Director 노드 캔버스)이 받아 그만큼 옮기고 preventDefault 한다. */
 export const REVEAL_EVENT = 'version-history-reveal'
 
@@ -131,14 +140,15 @@ export function VersionStrip({ cards, more, onOpen, onMore }: {
 }) {
   const t = useT()
   return (
-    <div role="group" aria-label={t('Earlier versions')} data-testid="version-strip" className="flex items-start gap-1.5">
+    // 묶음 이름은 "판 기록" — 지금 칸이 들어 있어 "지난 판"이 아니다(검토 rev-director 11).
+    <div role="group" aria-label={t('Version history')} data-testid="version-strip" className="flex items-start gap-1.5">
       {cards.map((card) => (
         <button
           key={card.id}
           type="button"
           onClick={() => (card.current ? onMore() : onOpen(card.id))}
           title={[card.label, card.current ? t('Current') : null, card.note].filter(Boolean).join(' · ')}
-          aria-label={t('Open {label} in details', { label: card.label })}
+          aria-label={card.current ? t('Open the current version in details') : t('Open {label} in details', { label: card.label })}
           aria-current={card.current ? 'true' : undefined}
           data-testid="version-strip-card"
           data-id={card.id}
@@ -162,7 +172,8 @@ export function VersionStrip({ cards, more, onOpen, onMore }: {
               </span>
             ) : null}
           </span>
-          <span className={cn('truncate px-0.5 font-num text-micro', card.current ? 'text-foreground' : 'text-muted-foreground')}>{card.label}</span>
+          {/* 이름이 없는 칸(그린 때를 모르는 지금 그림)도 줄 높이는 그대로 둔다 — 상자 높이 셈(stripBoxSize)과 같게. */}
+          <span className={cn('min-h-[17px] truncate px-0.5 font-num text-micro', card.current ? 'text-foreground' : 'text-muted-foreground')}>{card.label}</span>
         </button>
       ))}
       {more > 0 ? (

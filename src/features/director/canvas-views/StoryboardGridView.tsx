@@ -25,7 +25,7 @@ import {
   selectLatestShotAttempt,
   type VideoTakeSelectionRecord,
 } from '@/lib/director-video-take-selection'
-import { VersionHistoryHover, imageVersionCards, type VersionStripCard } from '@/components/version-history/version-history-hover'
+import { VersionHistoryHover, HistoryBoxRoom, imageVersionCards, type VersionStripCard } from '@/components/version-history/version-history-hover'
 import { currentImageVersion, historyStrip, pastImageVersions, pastTakes, takeHistoryItem, type TakeHistoryInput } from '@/lib/version-history'
 import {
   getChildShots,
@@ -1149,6 +1149,8 @@ export function StoryboardGridView({
             )}
           </section>
         ))}
+        {/* 마지막 줄 카드의 기록 상자도 카드 아래에 다 보이게 목록 끝에 상자가 들어갈 빈 자리(검토 rev-director 3). */}
+        <HistoryBoxRoom />
       </div>
       </ScrollArea>
     </div>

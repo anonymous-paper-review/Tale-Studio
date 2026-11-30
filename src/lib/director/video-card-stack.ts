@@ -1,7 +1,8 @@
 // 노드 보기 영상 카드 하나(오너 2026-12-01 "한 개의 실사 샷 이미지에서 여러 개가 만들어지는게 아니라 한 개만 만들어지고 마우스 호버링하면
 //   히스토리 나오게") — 한 샷의 Take 들은 캔버스에 영상 카드 하나로 그린다. 나머지 Take 는 지우지 않고 숨기며(상점 · DB 그대로),
 //   그 카드의 기록 상자와 상세 Take 목록에서 고른다. 순수 규칙만 둔다(화면 · 상점 의존 없음).
-//   - 카드 Take: 만드는 중 > ★ > 가장 새 완성 > 가장 새 시도(nodeCardTake). ★ 다음 가장 새 완성은 스토리보드 카드 · Editor 와 같은 규칙.
+//   - 카드 Take: 만드는 중 > 아직 만들지 않은 새 Take > ★ > 가장 새 완성 > 가장 새 시도(nodeCardTake). ★ 다음 가장 새 완성은 스토리보드 카드 · Editor 와 같은 규칙.
+//   - 숨은 Take 는 고른 채로 두지 않고(releaseHiddenSelection) 단축키도 그리는 노드에만 듣는다(canvas-interaction canvasKeyAction, 검토 rev-director 1).
 //   - 카드 자리: 그 샷 Take 들 중 가장 위에 놓인 Take 자리(slot). 저장된 Take 자리는 그리기 때문에 바꾸지 않는다.
 //   - 카드를 끌면 그 샷의 Take 들이 같은 만큼 같이 움직인다(stackDragChanges) — 카드가 다른 Take 자리로 튀지 않게.
 //   - 샷 없이 만든 독립 영상은 Take 마다 그대로 그린다.
@@ -42,12 +43,22 @@ function selectionRecord(node: TakeNode) {
 
 const newestFirst = (a: TakeNode, b: TakeNode) => compareDirectorVideoTakeOrder(selectionRecord(a), selectionRecord(b))
 
-/** 카드가 보이는 Take — 만드는 중인 Take(기다림 카드 · [멈추기]가 보이게) > ★ Take > 가장 새 완성 Take > 가장 새로 시도한 Take. */
+/** 아직 만들지 않은 Take — Lumi 가 바꾼 설정으로 더해 두었거나 이미지가 끝나면 저절로 시작할 Take(한 번도 만들지 않았고 멈춘 적도 없다). */
+function neverMade(take: TakeNode): boolean {
+  const url = take.data.videoUrl
+  return take.data.status === 'pending' && take.data.lastAttemptStatus == null && !take.data.generationJobId &&
+    take.data.cancelledAt == null && !(typeof url === 'string' && url.trim().length > 0)
+}
+
+/** 카드가 보이는 Take — 만드는 중인 Take(기다림 카드 · [멈추기]가 보이게) > 아직 만들지 않은 새 Take(그 샷에서 가장 새 Take 일 때 —
+ *  "영상을 만들 수 있어요" · 바꾼 설정이 보여야 만든다, 검토 rev-director 2) > ★ Take > 가장 새 완성 Take > 가장 새로 시도한 Take. */
 export function nodeCardTake(takes: readonly DirectorNode[]): DirectorNode | null {
   const list = takes.filter(isTake)
   const pick = (match: (take: TakeNode) => boolean) => list.filter(match).sort(newestFirst)[0] ?? null
+  const newest = [...list].sort(newestFirst)[0] ?? null
   const chosen =
     pick((take) => takeIsRunning(take.data)) ??
+    (newest && neverMade(newest) ? newest : null) ??
     pick((take) => take.data.final && takeCountsAsVideo(take.data)) ??
     pick((take) => takeCountsAsVideo(take.data))
   if (chosen) return chosen
@@ -91,6 +102,27 @@ export function collapseVideoCards(nodes: readonly DirectorNode[], stacks: Reado
     const slot = slotOf.get(node.id)
     return slot && (slot.x !== node.position.x || slot.y !== node.position.y) ? [{ ...node, position: { ...slot } }] : [node]
   })
+}
+
+/** 숨은 Take 는 고른 채로 두지 않는다 — 카드가 다른 Take 로 바뀌어 고른 Take 가 숨으면 고름을 보이는 카드로 옮긴다(검토 rev-director 1:
+ *  숨은 Take 에 남은 고름 때문에 Backspace 가 보이지 않는 ★ Take 를 지우려 했다). 바꿀 것이 없으면 받은 목록을 그대로 돌려준다. */
+export function releaseHiddenSelection(nodes: DirectorNode[], stacks: ReadonlyMap<string, VideoCardStack> = videoCardStacks(nodes)): DirectorNode[] {
+  const hidden = hiddenTakeIds(stacks)
+  const pickedHidden = new Set(nodes.filter((node) => node.selected && hidden.has(node.id)).map((node) => node.id))
+  if (pickedHidden.size === 0) return nodes
+  const cards = new Set([...stacks.values()].filter((stack) => stack.takeIds.some((id) => pickedHidden.has(id))).map((stack) => stack.cardId))
+  return nodes.map((node) => {
+    if (pickedHidden.has(node.id)) return { ...node, selected: false }
+    if (cards.has(node.id) && !node.selected) return { ...node, selected: true }
+    return node
+  })
+}
+
+/** 숨은 Take 에 붙은 선도 고른 채로 두지 않는다(그리지 않는 선이라 사람이 풀 수 없다). 바꿀 것이 없으면 그대로 돌려준다. */
+export function releaseHiddenEdgeSelection<E extends { source: string; target: string; selected?: boolean }>(edges: E[], hidden: ReadonlySet<string>): E[] {
+  const stale = (edge: E) => edge.selected === true && (hidden.has(edge.source) || hidden.has(edge.target))
+  if (!edges.some(stale)) return edges
+  return edges.map((edge) => (stale(edge) ? { ...edge, selected: false } : edge))
 }
 
 /** 그릴 선 — 숨은 Take 에 붙은 선은 그리지 않는다(카드로 옮겨 그리면 다른 Take 의 연결로 읽힌다). */

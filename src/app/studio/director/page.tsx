@@ -126,6 +126,7 @@ import { StoryboardViewPopups } from '@/features/director/canvas-popups/Storyboa
 import { DirectorDetailPanel } from '@/features/director/canvas-panels/DirectorDetailPanel'
 import {
   doubleClickActionForKind,
+  canvasKeyAction,
   connectEndAction,
   connectRouteForTargetHandle,
   revealPan,
@@ -133,6 +134,8 @@ import {
 import {
   collapseVideoCards,
   hiddenTakeIds,
+  releaseHiddenEdgeSelection,
+  releaseHiddenSelection,
   stackDragChanges,
   videoCardStacks,
   visibleCanvasEdges,
@@ -416,46 +419,44 @@ function CanvasInner() {
     const onKey = (e: KeyboardEvent) => {
       const el = e.target as HTMLElement | null
       const tag = el?.tagName
-      if (tag === 'INPUT' || tag === 'TEXTAREA' || el?.isContentEditable) return
       // 삭제: Del/Backspace → 선택 노드가 있으면 확인 모달(버튼 삭제와 동일 경로). RF 내장
       //   deleteKeyCode 는 비활성화(null)라 여기서만 삭제가 시작된다 → 항상 확인을 거친다.
       //   선택 기준은 RF 선택(node.selected) — 캔버스 클릭 선택이 여기 반영된다(store.selectedNodeId는
-      //   상세 패널용 별개 상태라 캔버스 클릭으로는 안 채워진다).
-      if (e.key === 'Delete' || e.key === 'Backspace') {
-        const st = useDirectorCanvasStore.getState()
-        if (st.deleteConfirmInfo) return
-        const target = st.nodes.find((n) => n.selected) ?? null
-        if (target) {
-          e.preventDefault()
-          st.openDeleteConfirm(target.id)
-          return
-        }
-        // 약속 F1·F4(2026-09-04): 고른 선은 확인창 없이 지운다(Ctrl+Z 로 되돌림). 선 위의 X 와 같은 경로.
-        const selectedEdgeIds = st.edges.filter((edge) => edge.selected).map((edge) => edge.id)
-        const edgeIds = selectedEdgeIds.length ? selectedEdgeIds : st.selectedEdgeId ? [st.selectedEdgeId] : []
-        if (edgeIds.length) {
-          e.preventDefault()
-          for (const edgeId of edgeIds) st.deleteEdge(edgeId)
-        }
-        return
-      }
-      if (!(e.ctrlKey || e.metaKey)) return
-      const k = e.key.toLowerCase()
-      if (k === 'z' && !e.shiftKey) {
+      //   상세 패널용 별개 상태라 캔버스 클릭으로는 안 채워진다). 판단은 canvasKeyAction 한 곳 — 캔버스에 그려지는 노드 · 선만 본다
+      //   (카드 뒤에 숨은 Take 는 고른 표시가 남아 있어도 지우거나 복사하지 않는다, 검토 rev-director 1).
+      const st = useDirectorCanvasStore.getState()
+      const sel = window.getSelection()
+      // 약속 F1·F4(2026-09-04): 고른 노드가 없으면 고른 선은 확인창 없이 지운다(Ctrl+Z 로 되돌림) — 숨은 Take 의 선은 canvasKeyAction 이 뺀다.
+      const selectedEdgeIds = st.edges.filter((edge) => edge.selected).map((edge) => edge.id)
+      const action = canvasKeyAction(
+        {
+          key: e.key,
+          ctrlKey: e.ctrlKey,
+          metaKey: e.metaKey,
+          shiftKey: e.shiftKey,
+          inField: tag === 'INPUT' || tag === 'TEXTAREA' || !!el?.isContentEditable,
+          // Cmd/Ctrl+C: 페이지 텍스트를 드래그해 복사하는 중이면 브라우저 기본 동작이 우선.
+          textSelected: !!sel && !sel.isCollapsed,
+        },
+        { nodes: st.nodes, edges: st.edges, selectedEdgeIds, selectedEdgeId: st.selectedEdgeId, deleteConfirmOpen: !!st.deleteConfirmInfo },
+      )
+      if (action.kind === 'delete-node') {
+        e.preventDefault()
+        st.openDeleteConfirm(action.nodeId)
+      } else if (action.kind === 'delete-edges') {
+        // 선 위의 X 와 같은 경로.
+        e.preventDefault()
+        const edgeIds = action.edgeIds
+        for (const edgeId of edgeIds) st.deleteEdge(edgeId)
+      } else if (action.kind === 'undo') {
         e.preventDefault()
         undo()
-      } else if (k === 'y' || (k === 'z' && e.shiftKey)) {
+      } else if (action.kind === 'redo') {
         e.preventDefault()
         redo()
-      } else if (k === 'c') {
+      } else if (action.kind === 'copy-image') {
         // Cmd/Ctrl+C = 선택 노드의 대표 이미지 복사(#node-copy-image).
-        //   페이지 텍스트를 드래그해 복사하는 중이면 브라우저 기본 동작이 우선.
-        const sel = window.getSelection()
-        if (sel && !sel.isCollapsed) return
-        const st = useDirectorCanvasStore.getState()
-        const target = st.nodes.find((n) => n.selected)
-        if (!target) return
-        const url = nodePrimaryImageUrl(st.nodes, target.id)
+        const url = nodePrimaryImageUrl(st.nodes, action.nodeId)
         if (!url) return
         e.preventDefault()
         void copyImageUrlToClipboard(url)
@@ -837,6 +838,18 @@ function CanvasInner() {
     [nodes, videoStacks],
   )
   const visibleEdges = visibleCanvasEdges(edges, hiddenNodeIds)
+
+  // 카드가 다른 Take 로 바뀌어 고른 Take(와 그 선)가 숨으면 고름을 풀고 보이는 카드로 옮긴다 — 숨은 것은 캔버스에 없어 사람이 풀 수 없다(검토 rev-director 1).
+  useEffect(() => {
+    const st = useDirectorCanvasStore.getState()
+    const nextNodes = releaseHiddenSelection(st.nodes)
+    const nextEdges = releaseHiddenEdgeSelection(st.edges, hiddenTakeIds(videoCardStacks(nextNodes)))
+    if (nextNodes === st.nodes && nextEdges === st.edges) return
+    useDirectorCanvasStore.setState({
+      ...(nextNodes !== st.nodes ? { nodes: nextNodes } : {}),
+      ...(nextEdges !== st.edges ? { edges: nextEdges } : {}),
+    })
+  }, [nodes, edges])
 
   // 기록 상자가 화면 아래로 모자라면(오너 2026-12-01 "무조건 카드 아래") 카드가 이 알림을 올려 보낸다 — 캔버스를 그만큼 위로 민다.
   const canvasRef = useRef<HTMLDivElement | null>(null)
