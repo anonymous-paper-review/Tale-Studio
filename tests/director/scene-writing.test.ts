@@ -16,29 +16,31 @@ const fix = () => buildStripFixPrompt({ change: 'make her shirt blue', shotDescr
 const end = (photoLook: { clause: string | null } | null) =>
   realEndFramePlan({ start: 'https://media.test/ws/p1/shots/sh_02_03_storyboard_start.png?v=1', line: 'She presses the call button.', seconds: 4, photoLook }).prompt
 
-// 처음 그리기 · 같은 설정 다시 그리기의 실사 지시문 전부 — 사진 길(실사 그림체) · 다른 그림체 길, 한 샷 · 네 샷 시트, 멈춘 러프 · 사람 없는 샷 · 그림체 없음.
-const STRIPS = () => [photoStrip(), photoStrip({ staticHold: true }), photoStrip({ noPeople: true, characterRefCount: 0 }), photoStrip({ frameAxis: 'cols' }), otherStrip(), otherStrip({ hasStyleRef: false }), otherStrip({ frameAxis: 'cols' })]
-const GRIDS = () => [photoGrid(), photoGrid({ noPeople: true, characterRefCount: 0 }), otherGrid(), otherGrid({ hasStyleRef: false })]
+// 처음 그리기 · 같은 설정 다시 그리기의 실사 지시문 — 실사 그림체(사진 길): 한 샷 · 네 샷 시트, 멈춘 러프 · 사람 없는 샷 · 가로 세 칸.
+const PHOTO_STRIPS = () => [photoStrip(), photoStrip({ staticHold: true }), photoStrip({ noPeople: true, characterRefCount: 0 }), photoStrip({ frameAxis: 'cols' })]
+const PHOTO_GRIDS = () => [photoGrid(), photoGrid({ noPeople: true, characterRefCount: 0 })]
+// 다른 그림체(일본 멜로 · 애니 · 그림체 없음 …) 길 — 혼자 정한 것 c(오너 확인 대기). "실사 그림체만"이면 scene-writing.ts 한 줄과 아래 c 묶음을 함께 되돌린다.
+const OTHER_STRIPS = () => [otherStrip(), otherStrip({ hasStyleRef: false }), otherStrip({ frameAxis: 'cols' })]
+const OTHER_GRIDS = () => [otherGrid(), otherGrid({ hasStyleRef: false })]
 
 const KEEP_FROM_ROUGH = 'Writing that is part of the scene itself stays: what a phone screen, a sign, a note or a label in the shot says, in the words the pencil panels show; where they show none, in the words the shot description gives.'
 const KEEP_FROM_SHEET = "Writing that is part of the scene itself stays: what a phone screen, a sign, a note or a label in a column's shot says, in the words its pencil panels show."
 const NO_STORYBOARD_TEXT = '- No text drawn over the picture in any panel: no arrow labels, no direction notes (such as "zoom out"), no technical caption block (such as KEY, FOCUS or WARM 2700K), no panel names or shot numbers, no speech bubbles or subtitles.'
 
 describe('같이 정한 것 — 장면 속 글자를 지우라고 하지 않는다', () => {
-  it('실사 한 샷 · 네 샷 시트 지시문에는 "어디에도 글자 없음" · "간판 · 화면에 글자 없음" 줄이 없다 — 실사 그림체 · 다른 그림체 모두', () => {
+  it('실사 그림체의 실사 한 샷 · 네 샷 시트 지시문에는 "어디에도 글자 없음" · "간판 · 화면에 글자 없음" 줄이 없다', () => {
     // 왜: 운영 903c010a sh_02_03 — 러프 휴대폰 화면의 "911 Emergency Call"이 실사에서 빨간 점만 남았다(오너 12/1 "글자를 지우라는 문구가 있어서 글자가 다 날아가는데").
-    for (const prompt of [...STRIPS(), ...GRIDS()]) {
+    for (const prompt of [...PHOTO_STRIPS(), ...PHOTO_GRIDS()]) {
       expect(prompt).not.toMatch(/No text, letters or numbers anywhere/)
       expect(prompt).not.toMatch(/No text anywhere/)
       expect(prompt).not.toMatch(/carry no lettering|letter-like shapes/)
-      expect(prompt).not.toMatch(/the only panel with text/)
     }
   })
 
-  it('실사 한 샷 · 네 샷 시트 지시문은 휴대폰 화면 · 간판 · 쪽지 · 상표 같은 장면 속 글자는 남기라고 적는다 — 실사 그림체 · 다른 그림체 모두', () => {
+  it('실사 그림체의 실사 한 샷 · 네 샷 시트 지시문은 휴대폰 화면 · 간판 · 쪽지 · 상표 같은 장면 속 글자는 남기라고 적는다', () => {
     // 왜: 같은 제보 — 글자 줄만 바꾸고 남기라는 말이 없으면, 러프를 다시 그리는 모델이 화면 · 쪽지 글자를 표시 글자로 보고 지울 수 있다.
-    for (const prompt of STRIPS()) expect(prompt).toContain(KEEP_FROM_ROUGH)
-    for (const prompt of GRIDS()) expect(prompt).toContain(KEEP_FROM_SHEET)
+    for (const prompt of PHOTO_STRIPS()) expect(prompt).toContain(KEEP_FROM_ROUGH)
+    for (const prompt of PHOTO_GRIDS()) expect(prompt).toContain(KEEP_FROM_SHEET)
   })
 
   it('이미지 고치기 지시문은 시작 · 끝 칸의 장면 글자를 없애라고 하지 않고, 장면 글자는 지금 그림대로 두라고 적는다', () => {
@@ -59,6 +61,30 @@ describe('같이 정한 것 — 장면 속 글자를 지우라고 하지 않는�
   })
 })
 
+describe('혼자 정한 것 c — 다른 그림체 실사도 같은 글자 규칙 (오너 확인 대기, 되돌리기는 scene-writing.ts 한 줄)', () => {
+  it('다른 그림체의 실사 한 샷 · 네 샷 시트 지시문에도 "어디에도 글자 없음" 줄이 없고, 장면 속 글자는 남기라고 적는다', () => {
+    // 왜(혼자 정한 것 c): 장면 글자가 지워지는 것은 실사 그림체만의 일이 아니다 — 다른 그림체의 마지막 줄도 "No text anywhere except …"였다(리드 2026-12-01 "모든 그림체에").
+    for (const prompt of [...OTHER_STRIPS(), ...OTHER_GRIDS()]) {
+      expect(prompt).not.toMatch(/No text anywhere/)
+      expect(prompt).not.toMatch(/the only panel with text/)
+    }
+    for (const prompt of OTHER_STRIPS()) expect(prompt).toContain(KEEP_FROM_ROUGH)
+    for (const prompt of OTHER_GRIDS()) expect(prompt).toContain(KEEP_FROM_SHEET)
+  })
+
+  it('다른 그림체 실사의 가운데 칸은 지금처럼 화살표와 화살표 이름만 그림 위에 둔다 (한 샷 · 네 샷)', () => {
+    // 왜(혼자 정한 것 d): 11/23 오너가 "1 이전"으로 고정한 동작이고 이번 요청 밖이다 — 장면 글자를 지우던 말만 바꾼다.
+    for (const prompt of OTHER_STRIPS()) {
+      expect(prompt).toContain('redrawn boldly on top as an annotation overlay, clearly visible. This is the only panel with annotations.')
+      expect(prompt).toContain("- No text drawn over the picture except the middle panel's arrow labels.")
+    }
+    for (const prompt of OTHER_GRIDS()) {
+      expect(prompt).toContain('arrows and labels redrawn boldly only in row 2')
+      expect(prompt).toContain("- No text drawn over the picture except row 2's arrow labels.")
+    }
+  })
+})
+
 describe('혼자 정한 것 — 콘티 표시 글자는 지금처럼 막는다', () => {
   it('실사 그림체 지시문은 화살표 이름 · 연출 메모 · KEY · FOCUS · 색온도 캡션 띠 · 칸 이름 · 번호 · 말풍선 · 자막을 그림 위에 쓰지 말라고 적는다 (한 샷 · 네 샷)', () => {
     // 왜(혼자 정한 것 a): 글자 줄을 통째로 지우면 러프 연출 칸의 FREEZES · PRESSES · 손으로 쓴 "zoom out" · KEY / FOCUS / WARM 2700K 띠가 실사로 옮겨진다(개발 사본 sh_02_03 러프).
@@ -75,24 +101,12 @@ describe('혼자 정한 것 — 콘티 표시 글자는 지금처럼 막는다',
     for (const photoLook of [PHOTO, null]) expect(end(photoLook)).toContain('No arrows, marks or text drawn over the picture.')
   })
 
-  it('한 샷 실사 지시문은 장면 글자를 러프 칸이 보여 주는 말부터 따르고 러프에 없을 때만 샷 글의 말을 쓰라고 하며, 샷 글이 없는 네 샷 시트는 러프 칸의 말만 따르라고 한다', () => {
+  it('실사 그림체의 한 샷 실사 지시문은 장면 글자를 러프 칸이 보여 주는 말부터 따르고 러프에 없을 때만 샷 글의 말을 쓰라고 하며, 샷 글이 없는 네 샷 시트는 러프 칸의 말만 따르라고 한다', () => {
     // 왜(혼자 정한 것 b): 사람이 보고 확정한 것은 러프다 — 개발 사본 sh_01_01 은 러프 쪽지가 "last note", 샷 글이 "OPEN ME"로 서로 다르다.
-    for (const prompt of STRIPS()) expect(prompt).toContain('in the words the pencil panels show; where they show none, in the words the shot description gives.')
-    for (const prompt of GRIDS()) {
+    for (const prompt of PHOTO_STRIPS()) expect(prompt).toContain('in the words the pencil panels show; where they show none, in the words the shot description gives.')
+    for (const prompt of PHOTO_GRIDS()) {
       expect(prompt).toContain('in the words its pencil panels show.')
       expect(prompt).not.toMatch(/shot description gives/)
-    }
-  })
-
-  it('다른 그림체 실사의 가운데 칸은 지금처럼 화살표와 화살표 이름만 그림 위에 둔다 (한 샷 · 네 샷)', () => {
-    // 왜(혼자 정한 것 d): 11/23 오너가 "1 이전"으로 고정한 동작이고 이번 요청 밖이다 — 장면 글자를 지우던 말만 바꾼다.
-    for (const prompt of [otherStrip(), otherStrip({ hasStyleRef: false })]) {
-      expect(prompt).toContain('redrawn boldly on top as an annotation overlay, clearly visible. This is the only panel with annotations.')
-      expect(prompt).toContain("- No text drawn over the picture except the middle panel's arrow labels.")
-    }
-    for (const prompt of [otherGrid(), otherGrid({ hasStyleRef: false })]) {
-      expect(prompt).toContain('arrows and labels redrawn boldly only in row 2')
-      expect(prompt).toContain("- No text drawn over the picture except row 2's arrow labels.")
     }
   })
 

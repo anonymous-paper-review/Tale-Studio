@@ -24,3 +24,24 @@ export const NO_STORYBOARD_TEXT =
 
 // 올린 그림체의 "피할 것"(분석기가 쓴 "Avoid …, readable text, …")은 손대지 않는다 — 오너 2026-10-10 결정(tests/director/grid-user-style.test.ts)이
 //   그 문장을 그대로 싣게 했다. 그 줄 뒤의 마지막 줄이 장면 글자는 남기라고 적는다. 글자 항목을 뺄지는 오너 결정 대기(d-realtext 끝 보고).
+
+// ── 다른 그림체(일본 멜로 · 애니 · 수채 · 그림체 없음 …)의 실사 ─────────────────────────────
+// 장면 글자가 지워지는 것은 실사 그림체만의 일이 아니라 다른 그림체에도 같은 규칙을 쓴다(리드 2026-12-01 (c), 오너 확인 대기).
+//   "실사 그림체만"으로 되돌리려면 아래 한 줄을 false 로 바꾼다 — 다른 그림체 지시문이 11/23 오너 고정본 문장으로 글자까지 돌아간다.
+//   그때 시험도 같이: tests/fixtures/other-style-prompts.json 의 strip/ · grid/ 를 f07191ad 판으로, scene-writing.test.ts 의 "다른 그림체" 묶음과
+//   other-styles-unchanged 의 이름 꼬리 "(장면 글자 줄만 12/1 오너 요청대로)"를 오너 문장대로.
+export const SCENE_WRITING_IN_OTHER_STYLES = true
+
+/** 다른 그림체 실사 지시문의 글자 문장 셋(storyboard-strip 이 쓴다) — 고르는 곳은 여기 한 곳. */
+export const OTHER_STYLE_TEXT = SCENE_WRITING_IN_OTHER_STYLES
+  ? {
+      /** 한 샷 가운데 칸 — 표시 글자는 이 칸에만(장면 글자는 칸마다 남는다). */
+      middlePanel: 'This is the only panel with annotations.',
+      stripLast: `- No text drawn over the picture except the middle panel's arrow labels. ${SCENE_WRITING_FROM_ROUGH}`,
+      gridLast: `- No text drawn over the picture except row 2's arrow labels. ${SCENE_WRITING_FROM_SHEET}`,
+    }
+  : {
+      middlePanel: 'This is the only panel with text.',
+      stripLast: "- No text anywhere except the middle panel's arrow labels.",
+      gridLast: "- No text anywhere except row 2's arrow labels.",
+    }
