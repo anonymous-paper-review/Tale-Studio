@@ -28,7 +28,8 @@ export interface WriterStatus {
     total_ms: number | null
     stages?: Record<string, number>  // stage key → ms
   } | null
-  // #coverage-first: shotCheck 결정론 연출 점검(완주 시). 구버전 응답엔 없을 수 있다.
+  // #coverage-first: shotCheck 결정론 연출 점검. 2026-12-01부터 서버가 누구에게도 보내지 않는다(오너 "연출 점검도 ADMIN에서 안 뜨게 하기") —
+  //   러프 보드의 띠 코드를 지울지는 오너 결정 대기라 칸은 남겨 둔다.
   directing_issues?: Array<{ severity: string; location: string; message: string; suggestion: string | null }>
   // 구 응답과의 형식 호환용. 검토 대기·부분 실행이 구분된 표본이 없어 서버는 null/0을 반환한다.
   eta_total_ms?: number | null
