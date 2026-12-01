@@ -32,15 +32,19 @@ type Screen = {
   serverDrawCheckedAt: number | null
   anyImage: boolean
   drawing: boolean
+  /** Storyboard 를 이미 열었나(도달 단계) — 단계 확인 전에는 저장된 단계(Artist)로 짐작한다. */
+  storyboardOpened?: boolean
+  /** 이 프로젝트의 단계 확인(verifyWriterGate)이 끝났나 — 주지 않으면 끝난 것으로 본다. */
+  stageChecked?: boolean
 }
 const DESIGNED = { started: true, pipeline_completed: true }
 const PEOPLE = [{ entityType: 'person' as const }, { entityType: 'person' as const }, { entityType: 'person' as const }]
 const PLACES = [{}, {}]
 function screenBrief(screen: Screen): string | null {
   const shotCount = 3
-  const phase = artistPhase({ proseLocked: true, draftRun: false, status: screen.status, hasAssets: true, artistCompleted: false, shotsExist: shotCount > 0, imagesStarted: screen.imagesStarted, anyImage: screen.anyImage, drawing: screen.drawing, allDrawn: false })
+  const phase = artistPhase({ proseLocked: true, draftRun: false, status: screen.status, hasAssets: true, artistCompleted: screen.storyboardOpened ?? false, shotsExist: shotCount > 0, imagesStarted: screen.imagesStarted, anyImage: screen.anyImage, drawing: screen.drawing, allDrawn: false })
   const imageStateKnown = screen.imagesStarted !== null || screen.serverDrawCheckedAt !== null
-  const briefPhaseKnown = artistBriefPhaseKnown({ writerStatus: screen.status, shotsExist: shotCount > 0, imageStateKnown })
+  const briefPhaseKnown = artistBriefPhaseKnown({ writerStatus: screen.status, shotsExist: shotCount > 0, imageStateKnown, stageChecked: screen.stageChecked ?? true })
   const briefCounts = artistBriefCounts({ ready: true, phase, characters: PEOPLE, worlds: PLACES })
   return briefPhaseKnown ? artistBriefFor(tKo, { phase, concepts: briefCounts ? artistBriefText(tKo, briefCounts) : null, anyImage: screen.anyImage }) : null
 }
@@ -51,7 +55,8 @@ function openArtist(...screens: Screen[]) {
 /** Artist 화면(page.tsx)이 위와 같은 순서로 고르는지 — 단계가 확인된 뒤에만 첫 안내 글을 짓는다. */
 function expectScreenWaitsForPhase() {
   const page = readFileSync('src/app/studio/artist/page.tsx', 'utf8')
-  expect(page).toMatch(/const briefPhaseKnown = artistBriefPhaseKnown\(\{ writerStatus, shotsExist: shotCount > 0, imageStateKnown \}\)/)
+  expect(page).toMatch(/const briefPhaseKnown = artistBriefPhaseKnown\(\{ writerStatus, shotsExist: shotCount > 0, imageStateKnown, stageChecked: writerGateChecked \}\)/)
+  expect(page).toMatch(/const writerGateChecked = useWriterGateChecked\(projectId\)/)
   expect(page).toMatch(/const artistBriefContent = briefPhaseKnown \? artistBriefFor\(/)
 }
 
@@ -140,6 +145,18 @@ describe('혼자 정한 것', () => {
       { status: DESIGNED, imagesStarted: false, serverDrawCheckedAt: 1, anyImage: false, drawing: false },
     )
     expect(artistLines()).toEqual([artistBriefFor(tKo, { phase: 'ready', concepts: CONCEPTS, anyImage: false })])
+    expectScreenWaitsForPhase()
+  })
+
+  it('Storyboard 를 이미 연 프로젝트를 Artist 에서 바로 열면, 단계 확인이 끝나기 전에 [이미지 만들기] 안내를 남기지 않는다', () => {
+    // 왜: 바로 열면 도달 단계는 저장된 단계(Artist)로 시작해 단계 확인이 끝나야 "Storyboard 를 열었다"로 바뀐다 — 그 사이 "그림을 기다린다"로 짐작하고
+    //   단추가 없는 화면에 누르라는 안내가 남았다(2026-12-01 개발 서버 사본 861ada09 에서 확인).
+    openArtist(
+      { status: DESIGNED, imagesStarted: false, serverDrawCheckedAt: 1, anyImage: false, drawing: false, storyboardOpened: false, stageChecked: false },
+      { status: DESIGNED, imagesStarted: false, serverDrawCheckedAt: 1, anyImage: false, drawing: false, storyboardOpened: true, stageChecked: true },
+    )
+    expect(artistLines().join('\n')).not.toContain(BUTTON_KO)
+    expect(artistLines()).toEqual([OLD_BRIEF])
     expectScreenWaitsForPhase()
   })
 

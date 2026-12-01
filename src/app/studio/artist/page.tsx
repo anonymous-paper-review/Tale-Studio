@@ -55,6 +55,7 @@ import { VersionHistoryDialog } from '@/features/artist-room/version-history-dia
 import { completeVersionBlock, useArtistVersionStore, versionsNeedRefresh } from '@/stores/artist-version-store'
 import { regenOverlayDescription, regenStepLines, versionStyleLabel } from '@/lib/artist/style-versions'
 import { propsAutoDrawOpen } from '@/lib/artist/props'
+import { useWriterGateChecked } from '@/lib/writer/gate-check'
 import { ArtistBoardEnd } from '@/features/artist/artist-board-end'
 import { ARTIST_SECTIONS, activeArtistSection, artistDataLoading, artistSectionCounts, artistSectionId, jumpToArtistSection, keyScrollsArtistBoard, shownArtistSection, type ArtistSection } from '@/lib/artist/card-filter'
 
@@ -412,8 +413,10 @@ export default function VisualPage() {
   // 그림을 기다리는 화면(phase 'ready', 오른쪽 위 [이미지 만들기])이면 컨셉이 준비됐다고 하지 않고 그 단추를 누르라고 말한다(오너 2026-12-01).
   const chatHistoryLoaded = useGlobalChatStore((s) => s.messagesLoadedProjectId === projectId)
   const briefCounts = artistBriefCounts({ ready, phase, characters: characterAssets, worlds: worldAssets })
-  // 단계가 확인된 뒤에만 고른다(자동 그리기와 같은 두 막이) — 바로 열면 첫 화면의 단계는 짐작이라 틀린 안내가 남았다(검토 rev-other-r2 #1).
-  const briefPhaseKnown = artistBriefPhaseKnown({ writerStatus, shotsExist: shotCount > 0, imageStateKnown })
+  // 단계가 확인된 뒤에만 고른다(자동 그리기와 같은 두 막이 + 이 프로젝트의 단계 확인이 끝남 — Storyboard 를 열었나) —
+  //   바로 열면 첫 화면의 단계는 짐작이라 틀린 안내가 남았다(검토 rev-other-r2 #1).
+  const writerGateChecked = useWriterGateChecked(projectId)
+  const briefPhaseKnown = artistBriefPhaseKnown({ writerStatus, shotsExist: shotCount > 0, imageStateKnown, stageChecked: writerGateChecked })
   const artistBriefContent = briefPhaseKnown ? artistBriefFor(t, { phase, concepts: briefCounts ? artistBriefText(t, briefCounts) : null, anyImage: anyArtistImage }) : null
   useEffect(() => {
     if (!projectId || !artistBriefContent || !chatHistoryLoaded || artistBriefedRef.current === projectId) return
