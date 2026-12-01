@@ -57,6 +57,7 @@ import { useProjectStore as project } from '@/stores/project-store'
 import { nextScenePosition, useDirectorCanvasStore as director } from '@/stores/director-store'
 import { useWriterStore as writer } from '@/stores/writer-store'
 import { addWriterShotNode } from '@/lib/director/writer-shot-node'
+import { NODE_ROW_GAP, UNMEASURED_NODE_SIZE } from '@/features/director/canvas-layout'
 import { isSceneData, isShotData } from '@/types/director'
 
 const scene = (sceneId: string, sortOrder: number): Scene => ({
@@ -169,6 +170,25 @@ describe('보드 · 콘티에서 더한 샷 카드의 첫 자리(결정 14)', ()
     await enterDirector({ reset: true })
     await waitForSaves()
     expect(db.positionWrites).toEqual([])
+  })
+
+  // 왜: 검토 rev-director-r2 2-1 — 아직 자리를 안 정한 다른 새 카드를 지금 자리로 세어, 한 씬에 새 카드가 둘이면 서로를 밀어 새 카드 수만큼 빈 줄이 생긴 채 저장됐다(혼자 정한 것 14d).
+  it('한 씬에 더한 샷 카드가 둘 이상이면 그 씬 줄 맨 아래부터 보드 순서대로 빈 줄 없이 차례로 놓이고, 각 자리가 저장된다 — 다른 카드는 그대로', async () => {
+    const first = await addOnBoard()
+    const second = (await writer.getState().addShot('sc_01', { afterShotId: first, origin: 'board' }))!
+    manual.add(second)
+    await enterDirector({ reset: false })
+    const placed = positions()
+    const step = UNMEASURED_NODE_SIZE.shot.height + NODE_ROW_GAP
+    // 씬 1 줄(샷 2 와 같은 x): 샷 2 바로 밑에 첫째, 그 바로 밑에 둘째.
+    expect(placed[first]).toEqual({ x: SAVED.sh_01_02.x, y: SAVED.sh_01_02.y + step })
+    expect(placed[second]).toEqual({ x: SAVED.sh_01_02.x, y: SAVED.sh_01_02.y + step * 2 })
+    for (const [id, position] of Object.entries(SAVED)) expect(placed[id]).toEqual(position)
+    await waitForSaves()
+    expect([...db.positionWrites].sort()).toEqual([first, second].sort())
+    await enterDirector({ reset: true })
+    expect(positions()[first]).toEqual(placed[first])
+    expect(positions()[second]).toEqual(placed[second])
   })
 
   // 왜: 자리가 저장되지 않은 옛 프로젝트의 파이프라인 카드가 한꺼번에 옮겨지거나 저장되지 않게 — 사람이 더한 샷만 맡는다(혼자 정한 것 14c).
