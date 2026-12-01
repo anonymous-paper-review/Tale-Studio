@@ -558,6 +558,8 @@ export async function POST(req: NextRequest) {
       // 지시문에 싣는 줄만 있다(스위치를 끈 다른 그림체는 처음부터 null).
       const sceneWriting: Array<string | null> = group.map((s) => s.sceneWriting)
       const keptLines = () => sceneWriting.filter((line): line is string => !!line)
+      // 이 시트에서 뺀 장면 글자 줄 — 관측 기록은 시트를 실제로 낼 때(자리 예약 뒤) 한 번만 남긴다(검토 rev-other-r2 5-4).
+      const droppedSceneWriting: Array<{ shotId: string; cause: unknown }> = []
       let moderation
       try {
         moderation = await checkSheetText(keptLines())
@@ -605,8 +607,7 @@ export async function POST(req: NextRequest) {
         }
         for (const [i, cause] of [...blocked].sort(([a], [b]) => a - b)) {
           skippedSceneWriting.push({ shotId: group[i].shot_id, reason: 'scene_writing_blocked' })
-          // 거절처럼 관측 기록에도 남긴다 — 서버 로그는 하루만 남는다. 그 줄의 글은 싣지 않는다.
-          recordSceneWritingDropped(cause, { ...moderationCtx, shotId: group[i].shot_id, reason: 'scene_writing_blocked' })
+          droppedSceneWriting.push({ shotId: group[i].shot_id, cause })
         }
         console.warn('[director/generate-storyboard-batch] scene writing lines left out after moderation:', [...blocked.keys()].map((i) => group[i].shot_id).join(','))
       }
@@ -687,6 +688,13 @@ export async function POST(req: NextRequest) {
       recordModerationPass(moderation, {
         projectId, kind: 'storyboard_real_grid', userId: access.userId, jobId: job.id,
       })
+      // 뺀 장면 글자 줄도 거절처럼 관측 기록에 남긴다(서버 로그는 하루만 남는다, 검토 rev-other-r2 5-2) — 그 줄의 글은 싣지 않는다.
+      //   통과 기록처럼 자리 예약 뒤에: 시트가 다음 판으로 밀려도 판마다 쌓이지 않고, 작업 id · 판 id 로 묶어 셀 수 있다(5-4).
+      for (const { shotId, cause } of droppedSceneWriting) {
+        recordSceneWritingDropped(cause, {
+          projectId, kind: 'storyboard_real_grid', userId: access.userId, jobId: job.id, batchRunId, shotId, reason: 'scene_writing_blocked',
+        })
+      }
 
       try {
         // 외부 접수는 한 번뿐이다. 응답을 잃은 호출을 SDK 재시도로 복제하지 않는다(러프와 같은 이유 —

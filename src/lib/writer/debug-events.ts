@@ -50,7 +50,7 @@ export const WRITER_OBSERVABILITY_EVENTS = [
   'generation_submit_moderation_passed',
   // [시작] 네 샷 시트의 장면 글자 줄(2026-12-01 결정 11)만 검사에 걸려 그 줄을 빼고 그렸을 때(검토 rev-other-r2 5-2) —
   //   서버 로그는 하루만 남아 나중에 셀 수 없었다. 거절과 이름을 나눈다: 거절은 "아무것도 안 그림"이고 이것은 그림이 나갔다.
-  //   싣는 것: 샷 id · 사유 · 판정 · 검사 id. 그 줄의 글은 싣지 않는다.
+  //   싣는 것: 작업 id · 판 id · 샷 id · 사유 · 판정 · 검사 id. 그 줄의 글은 싣지 않는다. 시트를 실제로 낼 때(자리 예약 뒤) 한 번만(5-4).
   'generation_submit_scene_writing_dropped',
   // Coordinate (4) of the generation lifecycle: the client actually folded a settled job's
   // result into visible UI state (store rehydrate after the job left the active queue).

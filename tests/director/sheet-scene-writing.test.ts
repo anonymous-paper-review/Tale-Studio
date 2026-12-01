@@ -159,13 +159,43 @@ describe('검토 뒤 고침 2 — 뺀 장면 글자 줄의 관측 기록 (rev-ot
       return { decision: 'allow', id: 'mod_ok', checked_at: '2026-12-01T00:00:00.000Z', chars: 10 }
     })
     expect((await POST(request())).status).toBe(200)
-    const events = mocks.recordEvent.mock.calls as unknown as Array<[string, string, Record<string, unknown>]>
+    const events = mocks.recordEvent.mock.calls as unknown as Array<[string, string, Record<string, unknown>, Record<string, unknown>?]>
     const dropped = events.filter(([, event]) => event === 'generation_submit_scene_writing_dropped')
+    // 5-4(리드 12/1 저녁): 자리 예약 뒤에 남기며 생성 작업 id(와 판 id)를 싣는다 — 이 판은 판 id 없이 보냈다.
     expect(dropped).toEqual([
-      [PROJECT_ID, 'generation_submit_scene_writing_dropped', { kind: 'storyboard_real_grid', shotId: 'sh_01_03', reason: 'scene_writing_blocked', decision: 'flag', moderationId: 'mod_1', userId: 'user-1' }],
+      [PROJECT_ID, 'generation_submit_scene_writing_dropped', { kind: 'storyboard_real_grid', jobId: 'job-1', batchRunId: null, shotId: 'sh_01_03', reason: 'scene_writing_blocked', decision: 'flag', moderationId: 'mod_1', userId: 'user-1' }, { generationJobId: 'job-1' }],
     ])
     expect(JSON.stringify(dropped)).not.toContain('GO AWAY')
     // 시트는 그려졌으므로 "아무것도 안 그린" 거절 기록은 남기지 않는다 — 거절 수가 부풀지 않게.
     expect(events.map(([, event]) => event)).not.toContain('generation_submit_rejected_content_policy')
+  })
+})
+
+describe('검토 뒤 고침 3 — 뺀 줄 기록은 시트를 실제로 낼 때 한 번 (rev-other-r2 5-4)', () => {
+  it('뺀 장면 글자 줄 기록은 그 시트를 실제로 낼 때 한 번만, 생성 작업 id 와 함께 남긴다', async () => {
+    // 왜(검토 5-4): 다른 탭이 먼저 자리를 잡았거나 자리가 없어 시트가 다음 판으로 밀리면 검사 · 줄 빼기가 되풀이돼,
+    //   같은 샷 기록이 판마다 한 줄씩 쌓였고 작업 id 가 없어 묶어 셀 수도 없었다.
+    mocks.assertUserTextAllowed.mockImplementation(async (texts: Array<string | null | undefined>) => {
+      if (texts.includes(SIGN)) throw new ModerationBlockedError('flag', 'mod_1')
+      return { decision: 'allow', id: 'mod_ok', checked_at: '2026-12-01T00:00:00.000Z', chars: 10 }
+    })
+    const RUN_ID = '33333333-3333-4333-8333-333333333333'
+    const runRequest = () => new Request('http://localhost/api/director/generate-storyboard-batch', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ projectId: PROJECT_ID, runId: RUN_ID }) }) as never
+    const dropped = () => (mocks.recordEvent.mock.calls as unknown as unknown[][]).filter((call) => call[1] === 'generation_submit_scene_writing_dropped')
+    // 첫 판: 다른 탭의 작업이 먼저 자리를 잡아 이 시트는 내지 못하고 다음 판으로 밀린다.
+    mocks.reserveGenerationJob.mockRejectedValueOnce({ code: 'P0001', message: 'storyboard_already_generating', details: '44444444-4444-4444-8444-444444444444' })
+    expect((await POST(runRequest())).status).toBe(200)
+    expect(mocks.reserveGenerationJob).toHaveBeenCalledTimes(1)
+    expect(dropped()).toEqual([])
+    // 다음 판: 시트를 낸다 — 그때 한 번, 생성 작업 id(와 판 id)와 함께.
+    expect((await POST(runRequest())).status).toBe(200)
+    expect(dropped()).toEqual([
+      [
+        PROJECT_ID,
+        'generation_submit_scene_writing_dropped',
+        { kind: 'storyboard_real_grid', jobId: 'job-1', batchRunId: RUN_ID, shotId: 'sh_01_03', reason: 'scene_writing_blocked', decision: 'flag', moderationId: 'mod_1', userId: 'user-1' },
+        { generationJobId: 'job-1' },
+      ],
+    ])
   })
 })

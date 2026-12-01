@@ -63,22 +63,30 @@ export function recordModerationPass(
 /**
  * 시트를 돕는 장면 글자 줄(2026-12-01 결정 11)만 검사에 걸려 그 줄을 빼고 그렸을 때 — 거절처럼 관측 기록에 남긴다
  * (검토 rev-other-r2 5-2: 서버 로그는 하루만 남는다). 거절 이벤트와 이름을 나눈다 — 그림은 나갔으니 거절 수에 섞지 않는다.
- * 그 줄의 글은 싣지 않는다(샷 id · 사유 · 판정 · 검사 id만). 판정이 없는 까닭(검사 장애 등)이면 판정 · 검사 id 는 null.
+ * 그 줄의 글은 싣지 않는다(작업 id · 판 id · 샷 id · 사유 · 판정 · 검사 id만). 판정이 없는 까닭(검사 장애 등)이면 판정 · 검사 id 는 null.
+ * recordModerationPass 처럼 자리 예약 뒤에 부른다(5-4) — 시트가 다음 판으로 밀려도 판마다 쌓이지 않고, 작업 id 로 묶인다.
  * 기록은 fire-and-forget: 관측 실패가 생성을 막거나 늦추면 안 된다.
  */
 export function recordSceneWritingDropped(
   cause: unknown,
-  ctx: ModerationRejectionContext & { shotId: string; reason: string },
+  ctx: ModerationRejectionContext & { jobId: string | null; batchRunId?: string | null; shotId: string; reason: string },
 ): void {
   const blocked = cause instanceof ModerationBlockedError ? cause : null
-  void recordWriterObservabilityEvent(ctx.projectId, 'generation_submit_scene_writing_dropped', {
-    kind: ctx.kind,
-    shotId: ctx.shotId,
-    reason: ctx.reason,
-    decision: blocked?.decision ?? null,
-    moderationId: blocked?.moderationId ?? null,
-    userId: ctx.userId ?? null,
-  })
+  void recordWriterObservabilityEvent(
+    ctx.projectId,
+    'generation_submit_scene_writing_dropped',
+    {
+      kind: ctx.kind,
+      jobId: ctx.jobId,
+      batchRunId: ctx.batchRunId ?? null,
+      shotId: ctx.shotId,
+      reason: ctx.reason,
+      decision: blocked?.decision ?? null,
+      moderationId: blocked?.moderationId ?? null,
+      userId: ctx.userId ?? null,
+    },
+    { generationJobId: ctx.jobId },
+  )
 }
 
 /**
