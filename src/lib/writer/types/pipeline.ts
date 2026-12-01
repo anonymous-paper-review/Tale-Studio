@@ -187,7 +187,8 @@ export interface PipelineInput {
   /** 대사(발화) 언어 — 프로듀서 Dialogue Language 설정(#dialogue-language).
    *  출력 언어와 독립(예: en 트리트먼트 + ko 대사). 미지정(레거시)=출력 언어 추종. */
   dialogueLanguage?: 'ko' | 'en' | 'ja' | 'zh';
-  /** 실행 시 고정되는 Writer 엔진. 누락된 구형 run은 V1로 해석한다. */
+  /** 실행 시 고정되는 Writer 엔진. 누락된 구형 run은 V1로 해석한다.
+   *  새 실행은 늘 'v1' — 'v2' 는 2026-12-01 지운 V2 엔진의 예전 실행 기록에만 있다(lib/writer/engine.ts isRetiredV2Run). */
   writerEngine?: WriterEngine;
   presetId?: string;      // 선택적 장르 프리셋
   runtimeSeconds?: number; // 사용자 명시 러닝타임 (없으면 자동 결정)

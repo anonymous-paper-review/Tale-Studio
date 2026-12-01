@@ -31,7 +31,6 @@ vi.mock('@/lib/i18n', async () => {
   return { translate, useLocale: () => 'ko', useT: () => (text: string, params?: Record<string, string | number>) => translate('ko', text, params) }
 })
 vi.mock('@/features/writer/writer-tabs', () => ({ WriterTabs: () => null }))
-vi.mock('@/features/writer/writer-engine-picker', () => ({ WriterEnginePicker: () => null }))
 vi.mock('@/components/stage-help-badge', () => ({ StageHelpBadge: () => null }))
 vi.mock('@/lib/supabase/client', () => ({ createClient: () => ({ auth: { getUser: async () => ({ data: { user: null } }) } }) }))
 vi.mock('@/lib/writer/use-writer-status', () => ({ useWriterStatus: () => ({ status: data.status, restart: () => {} }) }))
@@ -44,7 +43,6 @@ vi.mock('@/features/writer/writer-generation-view', async () => {
   return { WriterGenerationView: () => h('div', null, 'FULL_PAGE_GENERATION_VIEW') }
 })
 vi.mock('@/features/writer/dialogue-view', () => ({ DialogueView: () => null }))
-vi.mock('@/features/writer/writer-v2-preview', () => ({ WriterV2Preview: () => null }))
 
 import { WriterHeader } from '@/features/writer/writer-header'
 import { WriterWorkspace } from '@/features/writer/writer-workspace'

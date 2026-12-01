@@ -25,7 +25,6 @@
  "src/lib/style-anchor.ts": 1,
  "src/lib/writer/adapters.ts": 1,
  "src/lib/writer/i18n/derive-en.ts": 1,
- "src/lib/writer/v2/semantic-unit.ts": 1,
  "src/stores/artist-store.ts": 10,
  "src/stores/director-store.ts": 14
 }

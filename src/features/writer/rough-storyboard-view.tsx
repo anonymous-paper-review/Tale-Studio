@@ -19,7 +19,7 @@
 
 import { Fragment, useCallback, useEffect, useRef, useState, useSyncExternalStore } from 'react'
 import { createPortal } from 'react-dom'
-import { AlertCircle, AlertTriangle, ArrowRight, ChevronDown, Clock, ImageIcon, Loader2, MoreHorizontal, Plus, RefreshCw } from 'lucide-react'
+import { AlertCircle, ArrowRight, ChevronDown, Clock, ImageIcon, Loader2, MoreHorizontal, Plus, RefreshCw } from 'lucide-react'
 import { toast } from 'sonner'
 import { Badge } from '@/components/ui/badge'
 import {
@@ -86,7 +86,7 @@ import {
   type BoardLockState,
 } from '@/lib/writer/board-busy'
 import { boardShots, boardTotalText, directorConfirmView, directorHandoffSummary, missingPanelsText, sceneStats, sceneStatsLabel, storyboardBriefing } from '@/lib/writer/board-summary'
-import { pipelineLocationName, sceneName, sceneShotName } from '@/lib/board-names'
+import { sceneName, sceneShotName } from '@/lib/board-names'
 import {
   announcedWaitShot,
   boardStoryFontSize,
@@ -265,7 +265,7 @@ export function RoughStoryboardView({ stage, artistFill = false }: { stage?: Boa
   // Director 넘김 확인 창 — 머리의 [다음: Director로 →](모든 탭)가 열고, 이 보드가 그린다.
   const directorConfirmOpen = useBoardUiStore((s) => s.directorConfirmOpen)
   const setDirectorConfirmOpen = useBoardUiStore((s) => s.setDirectorConfirmOpen)
-  // 보드가 떨어지면(관리자 V2 미리보기 탭 등) 창 · 샷 고치기 팝업도 닫는다 — 다시 붙을 때 저절로 열리지 않게.
+  // 보드가 떨어지면(다른 화면으로 옮길 때) 창 · 샷 고치기 팝업도 닫는다 — 다시 붙을 때 저절로 열리지 않게.
   useEffect(() => () => {
     useBoardUiStore.getState().setDirectorConfirmOpen(false)
     useBoardUiStore.getState().setShotEditId(null)
@@ -1244,34 +1244,6 @@ export function RoughStoryboardView({ stage, artistFill = false }: { stage?: Boa
         <span>{t('Waiting')} {roughProgress.waiting}</span>
         <span className={roughProgress.failed > 0 ? 'text-destructive' : undefined}>{t('Failed')} {roughProgress.failed}</span>
       </div>
-
-      {/* #coverage-first(2026-09-02 오너): 연출 점검 — 영상으로 넘어가기 전에 커버리지 결함
-          (반응 없는 다인 비트·리빌 없는 시선 비트·감정 연쇄 단절·급전환)을 보여준다.
-          위치 표기는 파이프라인 샷 순번(오너의 "Shot2~3" 셈법과 동일). 메시지는 점검기 산출 데이터.
-          관리자 계정에게만 보인다(서버가 관리자에게만 보낸다, 2026-11-03 오너). v3: 주의 색 판 + 아이콘.
-          2026-12-01 오너 "연출 점검도 ADMIN에서 안 뜨게 하기": 서버가 누구에게도 보내지 않아 지금은 그려지지 않는다(이 코드를 지울지는 결정 대기). */}
-      {status?.directing_issues && status.directing_issues.length > 0 && (
-        <details className="group mx-7 mt-3 rounded-xl bg-warning/10 px-4 py-3 text-label">
-          <summary className="flex cursor-pointer list-none items-center gap-2 font-semibold text-foreground [&::-webkit-details-marker]:hidden">
-            <AlertTriangle className="size-4 shrink-0 text-warning" aria-hidden />
-            {t('Directing check: {count} issues to review before video', { count: status.directing_issues.length })}
-            <ChevronDown className="ml-auto size-4 shrink-0 text-subtle-foreground transition-transform group-open:rotate-180" aria-hidden />
-          </summary>
-          <ul className="mt-2 space-y-1.5 pl-6 text-caption text-muted-foreground">
-            {status.directing_issues.map((issue, i) => (
-              <li key={`${issue.location}-${i}`} className="flex gap-2">
-                <span className="shrink-0 font-num font-semibold text-foreground">
-                  {pipelineLocationName(issue.location, locale)}
-                </span>
-                <span>
-                  {issue.message}
-                  {issue.suggestion ? ` · ${issue.suggestion}` : ''}
-                </span>
-              </li>
-            ))}
-          </ul>
-        </details>
-      )}
 
       <ScrollArea className="min-h-0 flex-1">
         <div

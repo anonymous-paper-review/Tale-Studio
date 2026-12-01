@@ -12,10 +12,9 @@ import { useT } from '@/lib/i18n'
 export function WriterTabs() {
   const activeTab = useWriterUiStore((state) => state.activeTab)
   const setActiveTab = useWriterUiStore((state) => state.setActiveTab)
-  const v2Available = useWriterUiStore((state) => state.v2Available)
   const t = useT()
-  // V2 run 프로젝트는 프리뷰 탭이 맨 앞(#v2-tab). 마스터 시트는 탭이 아니라 [내보내기] 메뉴에 있다(2026-10-20).
-  const order = writerTabOrder(v2Available)
+  // 마스터 시트는 탭이 아니라 [내보내기] 메뉴에 있다(2026-10-20). 예전 V2 프로젝트의 'V2 유닛' 탭은 2026-12-01 V2 엔진과 함께 없앴다.
+  const order = writerTabOrder()
   // Alt+←/→ 로 러프 스토리보드 ↔ 대사 순환(#keyboard-only)
   useAltArrowCycle(order, activeTab, setActiveTab)
 
@@ -30,7 +29,6 @@ export function WriterTabs() {
         className="w-fit shrink-0"
       >
         <TabsList variant="pill">
-          {v2Available ? <TabsTrigger value="v2">{t('V2 units')}</TabsTrigger> : null}
           <TabsTrigger value="storyboard">{t('Rough storyboard')}</TabsTrigger>
           <TabsTrigger value="dialogue">{t('Dialogue')}</TabsTrigger>
         </TabsList>

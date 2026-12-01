@@ -64,7 +64,7 @@ export function useProse() {
     .map((scene) => scene.narrativeSummary?.trim() ?? '')
     .filter(Boolean)
   // 실행 기록(미리 보기)을 읽기 전에는 불러오는 중 — 저장된 씬 한 줄 요약이 산문 본문보다 먼저 보였다(디자이너 QA 1차 #09).
-  //   v2 실행은 기록에 산문 본문이 없어 옛 프로젝트처럼 저장된 요약으로 본다.
+  //   예전 V2 실행(V2 엔진은 2026-12-01 지움)은 기록에 산문 본문이 없어 옛 프로젝트처럼 저장된 요약으로 본다.
   const run = proseRunState({ preview, previewFailed })
   const view = sceneStoryView({ preserveScript, storyText, locked: hasTreatment, streamed, saved, run })
   const paragraphs = view.kind === 'scenes' ? view.paragraphs : []

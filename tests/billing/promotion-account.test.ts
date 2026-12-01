@@ -88,10 +88,11 @@ describe('시연 계정(promotion@talestudio.art)', () => {
     expect(mocks.from).not.toHaveBeenCalled()
   })
 
-  it('관리자 결제 창구 · 디버그 · 내부 엔진 · 정합 검사는 지금처럼 관리자만 연다', () => {
+  it('관리자 결제 창구 · 디버그 · 정합 검사는 지금처럼 관리자만 연다', () => {
     // 왜: 할당량 면제를 넓히면서 관리자 기능까지 함께 열리지 않게 고정한다.
+    //   내부 엔진(V2 엔진 확인 · V2 적용 · V2 검토) 주소는 2026-12-01 오너 결정 1 로 V2 엔진과 함께 지웠다.
     expect(read('src/app/api/admin/billing/route.ts')).toMatch(/isAdminEmail\(user\.email\)/)
-    for (const file of ['src/app/api/debug-flags/route.ts', 'src/app/api/debug-prompt-trace/route.ts', 'src/app/api/writer/engine/route.ts', 'src/app/api/writer/v2/apply/route.ts', 'src/app/api/writer/v2/review/route.ts', 'src/app/api/writer/rough-adherence/route.ts', 'src/app/api/director/video-adherence/route.ts']) {
+    for (const file of ['src/app/api/debug-flags/route.ts', 'src/app/api/debug-prompt-trace/route.ts', 'src/app/api/writer/rough-adherence/route.ts', 'src/app/api/director/video-adherence/route.ts']) {
       expect(read(file), file).toMatch(/isAdminOwnedProject\(/)
       expect(read(file), file).not.toMatch(/QuotaExempt/)
     }

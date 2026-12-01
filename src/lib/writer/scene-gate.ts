@@ -15,15 +15,13 @@ export function sceneGatePhase(
     pipeline_failed?: boolean
     current_status?: string | null
     current_stage?: string | null
-    engine?: 'v1' | 'v2'
   } | null | undefined,
 ): SceneGatePhase {
   if (!status?.started) return 'before'
   if (status.pipeline_failed) return 'failed'
   if (status.pipeline_completed) return 'done'
   if (status.current_status === 'awaiting_confirmation') return 'gate'
-  // V2 는 확정 게이트가 없다 — 씬을 쓰는 중이어도 Producer 에서 기다릴 일이 없다.
-  if (status.engine === 'v2') return 'continuing'
+  // (확정 단계가 없던 V2 실행 갈래는 2026-12-01 V2 엔진과 함께 지웠다 — 예전 V2 실행은 끝났거나 실패로 끝난다.)
   if (!status.current_stage || PRE_GATE_STEPS.has(status.current_stage)) return 'writing'
   return 'continuing'
 }

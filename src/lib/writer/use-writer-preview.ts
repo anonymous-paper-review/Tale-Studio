@@ -7,7 +7,6 @@
 
 import { useEffect, useRef, useState } from 'react'
 import type { WriterEngine } from '@/lib/writer/engine'
-import type { WriterV2Package } from '@/lib/writer/v2/semantic-unit'
 import { useLocaleStore } from '@/stores/locale-store'
 import { useProjectStore } from '@/stores/project-store'
 import { pickContentLocale } from '@/lib/locale'
@@ -45,6 +44,7 @@ export interface PreviewWorld {
 }
 
 export interface WriterPreview {
+  /** 'v2' = 예전 V2 엔진으로 만든 실행(산문 본문 없음 — 화면은 저장된 씬 요약으로 본다). V2 엔진은 2026-12-01 지웠다. */
   engine?: WriterEngine
   started: boolean
   running: boolean
@@ -72,8 +72,6 @@ export interface WriterPreview {
   scenes: PreviewScene[]
   characters: PreviewCharacter[]
   worlds?: PreviewWorld[]
-  v2Package?: WriterV2Package | null
-  v2Apply?: { available: boolean } | null
 }
 
 interface Options {

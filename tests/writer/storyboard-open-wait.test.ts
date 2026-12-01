@@ -32,7 +32,6 @@ vi.mock('@/features/writer/rough-storyboard-view', async () => {
 })
 vi.mock('@/features/writer/writer-generation-view', () => ({ WriterGenerationView: () => null }))
 vi.mock('@/features/writer/dialogue-view', () => ({ DialogueView: () => null }))
-vi.mock('@/features/writer/writer-v2-preview', () => ({ WriterV2Preview: () => null }))
 
 import { WriterWorkspace } from '@/features/writer/writer-workspace'
 

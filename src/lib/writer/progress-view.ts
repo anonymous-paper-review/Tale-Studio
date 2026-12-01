@@ -14,15 +14,15 @@ export function writerProgressView(status: Partial<WriterStatus> | null | undefi
   const awaiting = status?.current_status === 'awaiting_confirmation'
   // 리뉴얼 1차: Artist [완료하기]를 기다리는 정지 — 씬 · 샷은 아직 나누지 않았다.
   const waitingArtist = status?.current_status === 'awaiting_artist'
-  const v2 = status?.engine === 'v2'
-  const draft = !v2 && !status?.pipeline_completed && (awaiting || !status?.current_stage || DRAFT_STAGES.includes(status.current_stage))
+  // (V2 실행 셈 갈래는 2026-12-01 V2 엔진과 함께 지웠다 — 새 실행은 늘 V1 이다.)
+  const draft = !status?.pipeline_completed && (awaiting || !status?.current_stage || DRAFT_STAGES.includes(status.current_stage))
   const scope = awaiting ? 'review' : draft ? 'draft' : 'production'
-  const offset = !draft && !v2 ? DRAFT_STAGES.length : 0
+  const offset = !draft ? DRAFT_STAGES.length : 0
   const total = draft ? DRAFT_STAGES.length : Math.max(0, (status?.total_units ?? 0) - offset)
   const stageIndex = DRAFT_STAGES.indexOf(status?.current_stage ?? '')
   const fulfilled = awaiting || status?.pipeline_completed ? total
-    : !v2 && draft && stageIndex >= 0 ? stageIndex
-    : !v2 && !draft && status?.current_stage && PRODUCTION_BEFORE[status.current_stage] != null
+    : draft && stageIndex >= 0 ? stageIndex
+    : !draft && status?.current_stage && PRODUCTION_BEFORE[status.current_stage] != null
       ? PRODUCTION_BEFORE[status.current_stage]
       : (status?.completed_units ?? 0) - offset
   const done = Math.max(0, Math.min(total, fulfilled))

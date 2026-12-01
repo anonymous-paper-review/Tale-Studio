@@ -16,7 +16,7 @@ import { supabaseAdmin } from '@/lib/supabase/admin';
 import { parseAppLocale, pickContentLocale, type AppLocale } from '@/lib/locale';
 import { resolveEntityNames } from '@/lib/writer/resolve-entity-names';
 import type { Scenes, DecoupagePlan } from '@/lib/writer/types/pipeline';
-import type { WriterV2Package } from '@/lib/writer/v2/semantic-unit';
+import { isRetiredV2Run } from '@/lib/writer/engine';
 import { sceneStoryProposalView, type SceneStoryProposal } from '@/lib/producer/scene-story-proposal';
 import { stableHash } from '@/lib/stable-hash';
 import { draftBasisOf } from '@/lib/writer/treatment-draft';
@@ -45,7 +45,6 @@ interface PreviewState {
   dramaturgy?: { world_inventory?: Array<{ id?: string; name?: string }> };
   world?: { locations?: Array<{ id?: string; name?: string; description?: string }> };
   worldVisual?: { locations?: Array<{ id?: string; name?: string }> };
-  v2Package?: WriterV2Package;
 }
 
 interface PreviewScene {
@@ -140,31 +139,12 @@ export async function GET(
     const running = run.status === 'running';
     const completed = run.status === 'completed';
     const failed = run.status === 'failed';
-    const engine = state.input?.writerEngine === 'v2' ? 'v2' : 'v1';
 
-    if (engine === 'v2') {
+    // 예전 V2 엔진으로 만든 실행(2026-12-01 V2 엔진 지움, 오너 결정 1) — 기록에 산문 본문이 없다. 화면은 저장된 씬 요약으로 본다(proseRunState).
+    //   V2 탭이 쓰던 V2 결과 묶음은 볼 곳이 없어져 내보내지 않는다. 약속: tests/writer/v2-retired.test.ts
+    if (isRetiredV2Run(state.input)) {
       return NextResponse.json(
-        {
-          engine,
-          started: true,
-          running,
-          completed,
-          failed,
-          updatedAt: run.updated_at,
-          roster: [],
-          scenes: [],
-          characters: [],
-          worlds: [],
-          v2Package: state.v2Package ?? null,
-          v2Apply: {
-            available:
-              run.status === 'completed' &&
-              state.v2Package?.status === 'ready' &&
-              (!state.v2Package.user_review.required ||
-                state.v2Package.user_review.status === 'accepted') &&
-              Boolean(state.v2Package.units?.length),
-          },
-        },
+        { engine: 'v2', started: true, running, completed, failed, updatedAt: run.updated_at, roster: [], scenes: [], characters: [], worlds: [] },
         { headers: { 'cache-control': 'no-store' } },
       );
     }
@@ -316,7 +296,7 @@ export async function GET(
 
     return NextResponse.json(
       {
-        engine,
+        engine: 'v1',
         started: true,
         running,
         completed,
@@ -335,8 +315,6 @@ export async function GET(
         scenes,
         characters,
         worlds,
-        v2Package: null,
-        v2Apply: null,
       },
       { headers: { 'cache-control': 'no-store' } },
     );

@@ -6,6 +6,7 @@ import type { WriterEngine } from '@/lib/writer/engine'
 
 export interface WriterStatus {
   projectId: string
+  /** 실행을 만든 엔진 — 'v2' 는 2026-12-01 지운 V2 엔진의 예전 실행 기록뿐이다(화면은 더 갈라 보이지 않는다). */
   engine?: WriterEngine
   started: boolean
   /** 새 프로젝트의 트리트먼트 초안 — 아직 Writer 로 넘기지 않은 실행(2026-10-02 시안 v04). */
@@ -28,9 +29,7 @@ export interface WriterStatus {
     total_ms: number | null
     stages?: Record<string, number>  // stage key → ms
   } | null
-  // #coverage-first: shotCheck 결정론 연출 점검. 2026-12-01부터 서버가 누구에게도 보내지 않는다(오너 "연출 점검도 ADMIN에서 안 뜨게 하기") —
-  //   러프 보드의 띠 코드를 지울지는 오너 결정 대기라 칸은 남겨 둔다.
-  directing_issues?: Array<{ severity: string; location: string; message: string; suggestion: string | null }>
+  // (연출 점검 칸은 없다 — 2026-12-01 서버가 보내지 않게 했고(오너 "연출 점검도 ADMIN에서 안 뜨게 하기"), 결정 2 로 띠 화면 코드도 지웠다.)
   // 구 응답과의 형식 호환용. 검토 대기·부분 실행이 구분된 표본이 없어 서버는 null/0을 반환한다.
   eta_total_ms?: number | null
   eta_based_on_runs?: number

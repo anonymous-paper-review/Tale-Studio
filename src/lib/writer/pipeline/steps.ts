@@ -38,10 +38,7 @@ import { pickKeyProps, type KeyPropsOutcome } from '@/lib/writer/pipeline/stages
 import { isCompactDepth } from '@/lib/writer/types/pipeline';
 import { analyzeSceneActionBudget } from '@/lib/writer/pipeline/validators/action_budget';
 import { resolveModels, resolveSkip, emptyC1Report } from '@/lib/writer/pipeline';
-import {
-  runWriterV2Preview,
-  type WriterV2Package,
-} from '@/lib/writer/v2/semantic-unit';
+import { isRetiredV2Run } from '@/lib/writer/engine';
 import {
   getActiveRun,
   saveRunState,
@@ -94,8 +91,7 @@ import type {
 export interface WriterRunState extends WriterRunStateBase {
   input: PipelineInput;
 
-  // V2 semantic-unit previz package. V1 state remains unchanged.
-  v2Package?: WriterV2Package;
+  // (V2 의미 단위 결과 v2Package 칸은 2026-12-01 V2 엔진과 함께 지웠다 — 예전 V2 실행 기록에만 남아 있고 읽지 않는다.)
 
   // #s3-gate: 씬 게이트 확정 플래그 + 수정 요청 누적(개정 시 scenes/storyCheck 를 지워 s3 재실행).
   _gateConfirmed?: boolean;
@@ -783,23 +779,10 @@ export const WRITER_STEPS: WriterStep[] = [
   },
 ];
 
-export const WRITER_V2_STEPS: WriterStep[] = [
-  {
-    key: 'v2SemanticUnits',
-    has: (s) => s.v2Package !== undefined,
-    run: async (s, { logger }) => {
-      const models = resolveModels(s.input);
-      const v2Package = await runWriterV2Preview(s.input, logger, models.S);
-      return { v2Package };
-    },
-  },
-];
-
 export const WRITER_TOTAL_UNITS = WRITER_STEPS.reduce((n, st) => n + (st.units ?? 1), 0);
-export const WRITER_V2_TOTAL_UNITS = WRITER_V2_STEPS.reduce(
-  (n, st) => n + (st.units ?? 1),
-  0,
-);
+
+/** 예전 V2 실행을 깨웠을 때 남기는 실패 글(실행 기록 error). */
+export const RETIRED_V2_RUN_ERROR = 'Writer V2 was retired, so this old V2 run will not run again.';
 
 /**
  * 다음 step 을 self-trigger 한다 (start / step paused / watchdog 공용).
@@ -860,7 +843,14 @@ export async function runWriterSteps(
   if (!run || run.status !== 'running') return { done: true };
 
   const state = run.state as WriterRunState;
-  const steps = state.input.writerEngine === 'v2' ? WRITER_V2_STEPS : WRITER_STEPS;
+  // 예전 V2 실행(2026-12-01 V2 엔진 지움, 오너 결정 1)은 다시 돌리지 않는다 — V1 단계를 V2 기록 위에 돌리면 씬 확정 없이
+  //   새 씬 · 샷을 만들어 이미 있는 씬 · 샷을 덮는다. 깨우기(화면 멈춤 깨우기 · 하루 한 번 점검 · 다음 단계 호출)로 여기 오면 실패로 끝낸다.
+  //   약속: tests/writer/v2-retired.test.ts
+  if (isRetiredV2Run(state.input)) {
+    await markFailed(run.id, RETIRED_V2_RUN_ERROR);
+    return { failed: true };
+  }
+  const steps = WRITER_STEPS;
   // best-effort logger (FS 쓰기는 no-op-safe). raw_collector 그룹화에만 쓰인다.
   const logger = new PipelineLogger(projectId);
   await logger.init();

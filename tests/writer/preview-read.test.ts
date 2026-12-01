@@ -72,7 +72,7 @@ describe('미리 보기가 읽는 실행 기록 칸', () => {
     expect((await preview()).status).toBe(200)
 
     expect(mocks.run).toHaveBeenCalledWith('p1', { stateFields: PREVIEW_STATE_FIELDS })
-    for (const used of ['input', 'genre', '_proseSeed', '_proseLocked', 'scenes', '_sceneStoryVersion', '_sceneStoryProposal', '_sceneStoryUndo', 'characters', 'dramaturgy', 'world', 'worldVisual', 'v2Package']) {
+    for (const used of ['input', 'genre', '_proseSeed', '_proseLocked', 'scenes', '_sceneStoryVersion', '_sceneStoryProposal', '_sceneStoryUndo', 'characters', 'dramaturgy', 'world', 'worldVisual']) {
       expect(PREVIEW_STATE_FIELDS).toContain(used)
     }
     for (const big of ['shotSequence', 'shotDesign', 'renderPrompts', 'decoupage', 'sceneStage', 'shotCheck']) {

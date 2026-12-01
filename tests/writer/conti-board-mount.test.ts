@@ -197,7 +197,7 @@ beforeEach(() => {
   autoGenerateBaseImages.mockClear()
   offerSuggestion.mockClear()
   useLocaleStore.setState({ locale: 'ko' })
-  useWriterUiStore.setState({ activeTab: 'storyboard', setActiveTab: vi.fn(), setV2Available: vi.fn() })
+  useWriterUiStore.setState({ activeTab: 'storyboard', setActiveTab: vi.fn() })
   // Artist 목록은 이미 읽혀 있다 — 채우기가 시작되면 기다리지 않고 바로 그림을 부른다.
   useArtistStore.setState({ characterAssets: [{ id: 'c1' }] as never, autoGenerateBaseImages, loadData: vi.fn() })
   vi.stubGlobal('document', { body: {}, cookie: '' })
