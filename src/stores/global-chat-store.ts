@@ -76,7 +76,7 @@ import { isStoryboardImageUpdate } from '@/lib/storyboard/chat-image-tool'
 import { useBoardUiStore } from '@/features/writer/board-ui-store'
 import { boardNodeNames } from '@/features/director/node-label'
 import { currentDirectorText, directorShotRefs, directorTextEditLines, remakeTakeCosts, shotLabelOf, shotListLabel, splitDirectorTextEdits, textBoundShotIds, type DirectorTextEdit } from '@/lib/director/lumi-chat-runs'
-import { answeredShotNumbers, askedBackShotNumbers, asksRemake, groundVideoRequest, namedShotNumbers, type VideoGrounding } from '@/lib/director/chat-video-targets'
+import { answeredShotNumbers, askedBackShotNumbers, asksRemake, groundVideoRequest, namedShotNumbers, saysMakeIt, type VideoGrounding } from '@/lib/director/chat-video-targets'
 import { placeDirectorChatShots } from '@/lib/director/chat-add-shot'
 import { directorPendingContext, directorProgressLine, directorQuickChipOf, directorShotStatesNow, quickChipTargets, type DirectorQuickChip } from '@/lib/director/lumi-quick-chips'
 import { activeJobsSnapshot } from '@/lib/generation-queue'
@@ -3209,7 +3209,7 @@ export const useGlobalChatStore = create<GlobalChatState>((set, get) => ({
       get().dismissSuggestion({ implicit: true })
     }
 
-    // Lumi 가 되물은 영상 목록(재검토 b 보통 A) — 같은 단계에서 "응 · 좋아 · yes"면 그 목록 그대로 만들고, 아니라고 하면 만들지 않았다고 답한다.
+    // Lumi 가 되물은 영상 목록(재검토 b 보통 A) — 같은 단계에서 "응 · 좋아 · yes"나 만들라는 말(오너 결정 8)이면 그 목록 그대로 만들고, 아니라고 하면 만들지 않았다고 답한다.
     //   다른 말이면 목록은 버리고 그 말을 평소대로 받는다(다른 단계에서 한 말도 목록을 버린다).
     const videoAsk = get().directorVideoAsk
     if (videoAsk && !opts?.silentUser) {
@@ -3270,12 +3270,20 @@ export const useGlobalChatStore = create<GlobalChatState>((set, get) => ({
           })
           return
         }
-        if ('shotIds' in videoAsk && asksBackYes(trimmed)) {
+        // 만들라는 말("그대로 해주고 영상 생성해줘")도 "응"으로 받는다 — 물음표 · "말고" · 부정어 · 되물은 샷이 아닌 번호 · 바꿀 점이 섞이면 아니다(오너 결정 8, 2026-12-01).
+        //   물음표가 붙은 만들라는 말("만들어줘?")은 "네?"처럼 다시 묻는다.
+        const askedNos = 'shotIds' in videoAsk
+          ? new Set(directorShotRefs(useDirectorCanvasStore.getState().nodes, directorBoardNames(contentLocale()))
+            .filter((ref) => videoAsk.shotIds.includes(ref.nodeId) && ref.shotNo !== null).map((ref) => ref.shotNo as number))
+          : null
+        const makeIt = !!askedNos && saysMakeIt(trimmed, askedNos)
+        const asksBackMakeIt = !!askedNos && /[?？]/.test(trimmed) && saysMakeIt(trimmed.replace(/[?？]+/g, ''), askedNos)
+        if ('shotIds' in videoAsk && (asksBackYes(trimmed) || asksBackMakeIt)) {
           set({ directorVideoAsk: videoAsk })
           get().appendLocalExchange('director', trimmed, translate(contentLocale(), 'Shall I start? Please answer yes or no.'))
           return
         }
-        if ('shotIds' in videoAsk && saysYes(trimmed)) {
+        if ('shotIds' in videoAsk && (saysYes(trimmed) || makeIt)) {
           await runDirectorTurn(projectId, trimmed, isCurrentSession, (say) => startVideosFor({ shotIds: videoAsk.shotIds, say, isCurrent: isCurrentSession, remake: videoAsk.remake, named: videoAsk.named, fixes: videoAsk.fixes }))
           return
         }

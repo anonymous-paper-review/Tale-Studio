@@ -262,3 +262,52 @@ export function groundVideoRequest(input: {
   if (list.length > 0) return { kind: 'confirm', shotIds: list }
   return stopped ? { kind: 'none' } : { kind: 'ask' }
 }
+
+// ── 되묻기에 만들라는 말로 답하기(오너 2026-12-01 결정 8) ──────────────────────────────────────────────
+//   "샷 3 영상(5 Take)을 만들까요?"에 "그대로 해주고 영상 생성해줘"처럼 만들라는 말로 답해도 "응"으로 받는다. 물음표나 "말고"가 있으면 받지 않는다.
+//   받는 말은 낱말 목록으로 좁힌다 — 만드는 낱말이 하나 있고 나머지는 뜻을 바꾸지 않는 말(응 · 그대로 · 영상 · 되물은 그 샷 번호 …)뿐일 때.
+//   바꿀 점 · 다른 샷 · 모르는 낱말이 하나라도 섞이면 "응"이 아니다(그 말은 지금처럼 Lumi 가 읽는다).
+//   약속: tests/director/video-ask-make-reply.test.ts
+/** 만드는 낱말(하나는 있어야 한다). */
+const MAKE_VERB = new Set([
+  '만들어', '만들어줘', '만들어줘요', '만들어주세요', '만들어주고', '만들어요', '만들자', '만들어봐', // i18n-ok: 사용자 말을 읽는 낱말 목록 자체
+  '생성', '생성해', '생성해줘', '생성해줘요', '생성해주세요', '생성해주고', '생성해요', '생성하자', // i18n-ok: 사용자 말을 읽는 낱말 목록 자체
+  '진행', '진행해', '진행해줘', '진행해줘요', '진행해주세요', '진행해주고', '진행해요', '진행하자', // i18n-ok: 사용자 말을 읽는 낱말 목록 자체
+  '시작', '시작해', '시작해줘', '시작해줘요', '시작해주세요', '시작해주고', '시작해요', '시작하자', // i18n-ok: 사용자 말을 읽는 낱말 목록 자체
+  '해', '해줘', '해줘요', '해주세요', '해주고', '해요', '하자', '하고', '돌려', '돌려줘', '뽑아', '뽑아줘', '가자', '고고', 'ㄱㄱ', // i18n-ok: 사용자 말을 읽는 낱말 목록 자체
+  '부탁해', '부탁해요', '부탁할게', '부탁할게요', '부탁드려요', '부탁드립니다', // i18n-ok: 사용자 말을 읽는 낱말 목록 자체
+  'make', 'generate', 'create', 'start', 'proceed', 'go', 'do', 'run', 'render', 'produce',
+  'remake', 'redo', 'regenerate', // 한국어 "다시 만들어줘"와 같게(검토 rev-director-r2 1-1) // i18n-ok: 사용자 말을 읽는 낱말 목록 자체
+]) // i18n-ok: 사용자 말을 읽는 낱말 목록 자체
+/** 뜻을 바꾸지 않는 말 — 대답 · 그대로 · 바로 · 영상 · 그거 · please 같은 말. */ // i18n-ok: 사용자 말을 읽는 낱말 목록 자체
+const MAKE_FILLER = new Set([
+  '응', '웅', '어', '네', '예', '넵', '그래', '그래요', '좋아', '좋아요', '좋습니다', '오케이', '콜', 'ㅇㅇ', 'ㅇㅋ', '알겠어', '알겠어요', // i18n-ok: 사용자 말을 읽는 낱말 목록 자체
+  '그대로', '그냥', '바로', '지금', '이대로', '그렇게', '어서', '빨리', '일단', '계속', '다시', '한번', '그럼', '그러면', '그리고', '고', // i18n-ok: 사용자 말을 읽는 낱말 목록 자체
+  '영상', '영상을', '영상도', '영상으로', '영상들', '영상들을', '비디오', '비디오를', '그거', '그걸', '그것', '그것을', '그걸로', '이거', '이걸', '이것', // i18n-ok: 사용자 말을 읽는 낱말 목록 자체
+  '새로', '새', '테이크', '테이크를', 'take', '줘', '주세요', // i18n-ok: 사용자 말을 읽는 낱말 목록 자체
+  'yes', 'yeah', 'yep', 'sure', 'ok', 'okay', 'alright', 'fine', 'please', 'ahead', 'it', 'them', 'the', 'a', 'video', 'videos', 'now', 'just', 'as', 'is',
+  'and', 'then', 'this', 'that', 'these', 'those', 'one', 'new', 'right', 'away', 'sounds', 'good', "let's", 'lets', 'for', 'me',
+  'again', // "다시"처럼 뜻을 바꾸지 않는다(검토 rev-director-r2 1-1) // i18n-ok: 사용자 말을 읽는 낱말 목록 자체
+]) // i18n-ok: 사용자 말을 읽는 낱말 목록 자체 — 범위를 바꾸는 말(다 · 모두 · 전부 · all)은 넣지 않는다("영상 다 다시 만들어줘"는 새 부탁).
+/** 만들지 말라는 말 — 하지 마 · 만들지 마 · 안 해 · 않아 · 취소 · 아니 · 그만 · 멈춰 · 보류 · 나중 · 기다려 · don't · no · cancel …(만드는 낱말이 들어 있어도 받지 않는다). */ // i18n-ok: 사용자 말을 읽는 낱말 목록 자체
+const MAKE_NEGATION = /지\s*마|말아|안\s*(?:해|만들|할|돼|되)|않|취소|아니|그만|멈춰|중지|보류|나중|기다려|\b(?:no|not|don'?t|never|cancel|stop|wait|later|hold)\b/i // i18n-ok: 사용자 말을 읽는 낱말 목록 자체
+/** "말고"와 같은 뜻 — 되물은 것과 다른 것을 고르는 말. */ // i18n-ok: 사용자 말을 읽는 낱말 목록 자체
+const MAKE_OTHER = /말고|빼고|제외|아니고|아니라|instead|except/i // i18n-ok: 사용자 말을 읽는 낱말 목록 자체
+
+/** "만들까요?"(되물은 샷 목록 askedShotNumbers)에 만들라는 말로 답했나 — 물음표 · "말고" · 부정어가 있거나, 되물은 샷과 다른 번호를 대거나,
+ *  만드는 낱말 밖에 뜻을 바꾸는 말(바꿀 점 · 모르는 낱말)이 있으면 아니다. 되물은 그 샷 번호만 대는 것은 된다("샷 3 다시 만들어줘"). */
+export function saysMakeIt(text: string, askedShotNumbers: ReadonlySet<number>): boolean {
+  if (!text.trim() || /[?？]/.test(text) || MAKE_OTHER.test(text) || MAKE_NEGATION.test(text)) return false
+  const named = mentionedShotNumbers(text)
+  if (named.size > 0 && (named.size !== askedShotNumbers.size || [...named].some((n) => !askedShotNumbers.has(n)))) return false
+  const words = text
+    .replace(SHOT_LIST, ' ')
+    .replace(NUMBERED_SHOT, ' ')
+    .toLowerCase()
+    .replace(/[.!,~…"“”‘’]+/g, ' ')
+    // 띄어 쓴 꼴을 붙인다 — "만들어 줘" · "진행해 주세요" · "해 주고".
+    .replace(/(만들어|생성해|진행해|시작해|해)\s+(줘요|줘|주세요|주고)/g, '$1$2') // i18n-ok: 사용자 말을 읽는 낱말 목록 자체
+    .split(/\s+/)
+    .filter(Boolean)
+  return words.length > 0 && words.some((word) => MAKE_VERB.has(word)) && words.every((word) => MAKE_VERB.has(word) || MAKE_FILLER.has(word))
+}

@@ -121,8 +121,8 @@ describe('말로 부탁하면 바로 실행(오너 9번)', () => {
     expect(lastModel()).toBe('Started making videos for Shots 1 · 3 · 4 · 15 Takes. Progress shows on the line above the cards.')
   })
 
-  // 왜: 되묻기는 "응"일 때만 만든다 — 아니라고 하거나 다른 말을 하거나 다른 단계에서 답하면 그 목록은 버린다.
-  it('되물은 영상 목록은 같은 단계에서 "응 · 좋아 · yes"라고 할 때만 만들고, 아니라고 하거나 다른 말 · 다른 단계면 만들지 않는다', async () => {
+  // 왜: 되묻기는 "응"(또는 만들라는 말 — 오너 결정 8, 2026-12-01)일 때만 만든다 — 아니라고 하거나 다른 말을 하거나 다른 단계에서 답하면 그 목록은 버린다.
+  it('되물은 영상 목록은 같은 단계에서 "응 · 좋아 · yes"나 만들라는 말로 답할 때만 만들고, 아니라고 하거나 다른 말 · 다른 단계면 만들지 않는다', async () => {
     reply([{ type: 'generateVideos', shotIds: ['s1'] }])
     await chat.getState().sendMessage('영상 하나만 만들어줘')
     await chat.getState().sendMessage('아니')
