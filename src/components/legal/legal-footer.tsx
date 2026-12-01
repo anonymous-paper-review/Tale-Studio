@@ -7,6 +7,18 @@ import { footerMarkdown } from '@/content/legal/footer'
 import { LegalMarkdown } from '@/components/legal/legal-markdown'
 import { useLocaleStore } from '@/stores/locale-store'
 
+// 대표자 이름·전화번호·사업자등록번호를 바닥글에 보일지 정하는 스위치.
+//   오너 2026-12-01 "잠시 지워줘" → false. 되돌릴 때는 true 로만 바꾼다(정기결제 카드사 심사 전에는 꼭 켠다 — 2026-11-19 "유선번호 없음" 반려).
+//   첫 화면(랜딩) 바닥글은 따로 적혀 있다: landing/index.html 의 foot__biz.
+export const SHOW_OWNER_CONTACT = false
+
+// 영문 원문(footer.md)은 그대로 두고, 스위치가 꺼져 있으면 보일 때만 세 조각을 뺀다.
+const OWNER_CONTACT_SEGMENTS_EN = [' · Daewon Yoon', ' · Business Reg. 333-27-02069', ' · Tel. +82-10-6766-3007'] as const
+export function visibleFooterMarkdown(showOwnerContact: boolean): string {
+  if (showOwnerContact) return footerMarkdown
+  return OWNER_CONTACT_SEGMENTS_EN.reduce((text, segment) => text.replace(segment, ''), footerMarkdown)
+}
+
 // 사업자등록증·통신판매업 신고증의 한국어 표기 그대로(번역 대상 아님).
 export const BUSINESS_INFO_KO = {
   name: '테일스튜디오', // i18n-ok
@@ -27,14 +39,16 @@ const LEGAL_LINKS_KO = [
 ] as const
 const LABEL_KO = { registration: '사업자등록번호', mailOrder: '통신판매업 신고', phone: '전화' } as const // i18n-ok
 
-export function BusinessInfoKo() {
+export function BusinessInfoKo({ showOwnerContact = SHOW_OWNER_CONTACT }: { showOwnerContact?: boolean }) {
   const b = BUSINESS_INFO_KO
   return (
     <div className="flex flex-col gap-3 text-xs leading-relaxed">
       <p>
-        <strong className="font-semibold text-foreground">{b.name}</strong> · {b.owner} · {LABEL_KO.registration} {b.registration} · {LABEL_KO.mailOrder} {b.mailOrder}
+        <strong className="font-semibold text-foreground">{b.name}</strong>
+        {showOwnerContact && <> · {b.owner} · {LABEL_KO.registration} {b.registration}</>} · {LABEL_KO.mailOrder} {b.mailOrder}
         <br />
-        {b.address} · {LABEL_KO.phone} {b.phone} · {b.email}
+        {b.address}
+        {showOwnerContact && <> · {LABEL_KO.phone} {b.phone}</>} · {b.email}
       </p>
       <p>
         {LEGAL_LINKS_KO.map(([href, label], i) => (
@@ -55,7 +69,7 @@ export function LegalFooter() {
   const locale = useLocaleStore((s) => s.locale)
   return (
     <nav aria-label="Legal and business information" lang={locale} className="text-muted-foreground">
-      {locale === 'ko' ? <BusinessInfoKo /> : <LegalMarkdown markdown={footerMarkdown} compact />}
+      {locale === 'ko' ? <BusinessInfoKo /> : <LegalMarkdown markdown={visibleFooterMarkdown(SHOW_OWNER_CONTACT)} compact />}
     </nav>
   )
 }
