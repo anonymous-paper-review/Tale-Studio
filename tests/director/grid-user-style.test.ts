@@ -79,7 +79,9 @@ describe('스토리보드 시트의 그림체', () => {
     expect((await POST(request())).status).toBe(200)
     const prompt = sheetPrompt()
     expect(prompt).toContain(`Style anchors: ${ANCHORS}`)
-    expect(prompt).toContain(AVOID)
+    // 읽히는 글자 항목은 실사 시트에서만 뺀다(오너 2026-12-01 결정 9 — 이 기대 문장 바꿈도 오너가 정함). 로고 · 워터마크 · 서명은 남긴다.
+    expect(prompt).toContain('Avoid generic modern anime rendering, thick black outlines.')
+    expect(prompt).not.toContain('readable text')
     expect(prompt).not.toContain(FIGURE)
     expect(prompt).not.toContain(PRIORITY)
   })

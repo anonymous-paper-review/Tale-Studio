@@ -283,9 +283,13 @@ export function buildRealGridPrompt(
      *  형식이라 긴 인물 조각과 우선순위 줄은 싣지 않는다. 프리셋은 손으로 쓴 그림체 문장(styleClause)만 그대로. */
     styleAnchors?: string | null
     styleAvoid?: string | null
+    /** 칸(샷) 순서대로 샷 글에서 뽑은 장면 글자 대목(오너 결정 11, sceneWritingOfShot) — 있는 칸만 싣는다. 하나도 없으면 지시문은 1차 그대로. */
+    sceneWriting?: (string | null | undefined)[]
   },
 ): string {
   const { characterRefCount, hasStyleRef, cineLines, characterRefs, columnCharacters } = opts
+  const sceneList = OTHER_STYLE_TEXT.gridList(opts.sceneWriting)
+  const styleAvoid = opts.styleAvoid?.trim() ? OTHER_STYLE_TEXT.avoid(opts.styleAvoid) : null
   const sceneLine = (opts.sceneLighting ?? '').trim()
   const styleClause = (opts.styleClause ?? '').trim()
   const twoStyleRefs = opts.styleRefCount === 2
@@ -355,9 +359,11 @@ export function buildRealGridPrompt(
       : []),
     ...renderGridCineBlock(cineLines),
     ...gridMovementLines(opts.directionLines),
-    ...(hasStyleRef && opts.styleAvoid?.trim() ? [`- ${opts.styleAvoid.trim()}`] : []),
-    // 그림 위 글자만 막고 장면 글자는 남긴다(오너 2026-12-01). 문장 고르기는 scene-writing.ts 한 곳(SCENE_WRITING_IN_OTHER_STYLES).
-    OTHER_STYLE_TEXT.gridLast,
+    // 올린 그림체 "피할 것"의 읽히는 글자 항목은 실사 시트에서만 뺀다(오너 결정 9) · 칸별 장면 글자 줄(결정 11) ·
+    //   그림 위 글자만 막고 장면 글자는 남긴다(오너 2026-12-01). 문장 고르기는 scene-writing.ts 한 곳(SCENE_WRITING_IN_OTHER_STYLES).
+    ...(hasStyleRef && opts.styleAvoid?.trim() && styleAvoid ? [`- ${styleAvoid}`] : []),
+    ...sceneList,
+    OTHER_STYLE_TEXT.gridLast(sceneList.length > 0),
   ].join('\n')
 }
 

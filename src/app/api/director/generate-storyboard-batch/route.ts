@@ -18,13 +18,14 @@ import {
   type GenerationJob,
 } from '@/lib/generation-jobs'
 import { falImageSubmit } from '@/lib/writer/llm/fal'
-import { assertUserTextAllowed, moderatedSubmitInput } from '@/lib/moderation/creem'
+import { ModerationBlockedError, assertUserTextAllowed, moderatedSubmitInput } from '@/lib/moderation/creem'
 import { moderationRejectionResponse, recordModerationPass } from '@/lib/api/moderation'
 import { isDefiniteSubmitRejection } from '@/lib/fal/submit-rejection'
 import { resolveWebhookUrl } from '@/lib/fal/webhook-url'
 import { resolveStyleAnchor } from '@/lib/style-anchor'
 import { resolvePhotoLook } from '@/lib/style-facets/photo-look'
 import { englishTimeOfDay, extraCharactersInShot, isReflectionShot, promptName, roughIsStaticHold, stillCharacterLabel, subjectAnchor } from '@/lib/director/still-prompt'
+import { SCENE_WRITING_IN_OTHER_STYLES, sceneWritingOfShot } from '@/lib/director/scene-writing'
 import { buildPhotoGridPrompt, type PhotoCharacterLabel } from '@/lib/director/photo-strip'
 import { realCineLine } from '@/lib/director/real-cine-line'
 import { freshDirectionLine } from '@/lib/writer/direction-read'
@@ -84,6 +85,8 @@ interface EligibleShot {
   staticSpec: unknown
   /** 콘티에서 고친 화살표를 읽고 그 줄로 끝 장을 다시 그린 샷의 줄(오너 2026-11-22 R1, freshDirectionLine) — 없으면 null(그 칸은 지금 그대로). 모든 그림체. */
   directionLine: string | null
+  /** 샷 글에서 뽑은 장면 글자 대목(오너 2026-12-01 결정 11, sceneWritingOfShot) — 없으면 null(그 칸은 러프 칸의 말). */
+  sceneWriting: string | null
 }
 
 class CharacterAppearanceContractError extends Error {}
@@ -153,7 +156,7 @@ export async function POST(req: NextRequest) {
 
     const { data: rows } = await supabaseAdmin
       .from('shots')
-      .select('shot_id, scene_id, source, characters, character_appearance_keys, rough_storyboard, storyboard_image, static_spec, director_refs, dynamic_spec, design_ref, prompt, action_description, action_description_native')
+      .select('shot_id, scene_id, source, characters, character_appearance_keys, rough_storyboard, storyboard_image, static_spec, director_refs, dynamic_spec, design_ref, prompt, director_prompt, action_description, action_description_native')
       .eq('project_id', projectId)
       .order('sort_order')
 
@@ -223,6 +226,9 @@ export async function POST(req: NextRequest) {
       reason: 'missing_rough_storyboard' | 'missing_character_sheets'
       missing?: Array<{ characterId: string; appearanceKey: string; name: string }>
     }> = []
+    // 장면 글자 줄(결정 11)만 내용 검사에 걸려 줄을 뺀 샷 — 그 샷은 이번에 그려진다(러프 칸의 말로). 그래서 위 건너뜀(아직 못 그려
+    //   선행 자료를 기다렸다 다시 도는 샷)과 따로 돌려준다 — 화면은 건너뜀을 받으면 기다렸다 그 샷을 다시 그린다(검토 rev-other-r2 중간 2).
+    const skippedSceneWriting: Array<{ shotId: string; reason: 'scene_writing_blocked' }> = []
     for (const s of rows ?? []) {
       if (wanted && !wanted.has(s.shot_id as string)) continue
       // 기본은 빈칸만(교체는 개별 재생성 소관). force 면 이미 있는 것도 다시 만든다 —
@@ -266,6 +272,9 @@ export async function POST(req: NextRequest) {
         blocking: readCharacterBlocking(s.static_spec),
         staticSpec: s.static_spec,
         directionLine: freshDirectionLine(s.rough_storyboard),
+        // 칸별 장면 글자 줄(오너 결정 11) — Director 에서 고친 글 → 샷 글 → 행동 글 중 지금 글에서 쪽지 · 간판 · 화면 글자 대목만. 없으면 null.
+        //   지시문에 싣는 경우만 뽑는다 — 다른 그림체 스위치가 꺼졌으면 싣지 않으니 내용 검사에도 넣지 않는다(검토 rev-other-r2 중간 2).
+        sceneWriting: photoLook || SCENE_WRITING_IN_OTHER_STYLES ? sceneWritingOfShot(s) : null,
         photo: photoLook
           ? {
               staticSpec: s.static_spec,
@@ -485,7 +494,8 @@ export async function POST(req: NextRequest) {
         propRefs,
         sheetProps.columnProps.map((column) => column.filter((ref) => keptProps.has(ref.propId))),
       )
-      const prompt = (photoLook
+      // 지시문은 내용 검사 뒤에 짓는다 — 칸별 장면 글자 줄(결정 11)만 검사에 걸리면 그 칸의 줄을 빼고 짓는다(검토 rev-other-r2 중간 2).
+      const sheetPrompt = (sceneWriting: Array<string | null>) => (photoLook
         ? buildPhotoGridPrompt(group.length, {
             photoLook,
             characterRefCount: groupRefs.length,
@@ -498,6 +508,7 @@ export async function POST(req: NextRequest) {
             reflection: group.some((s) => s.photo?.reflection),
             staticColumns: group.map((s) => !!s.photo?.staticHold),
             noPeople: group.every((s) => s.photo?.noPeople),
+            sceneWriting,
           })
         : buildRealGridPrompt(group.length, {
         characterRefCount: groupRefs.length,
@@ -512,6 +523,7 @@ export async function POST(req: NextRequest) {
         styleAnchors: userStyleFacets?.probeAnchors ?? null,
         styleAvoid: userStyleFacets?.negative ?? null,
         directionLines: group.map((s) => s.directionLine),
+        sceneWriting,
       })) + (seriesFrameUrl ? `\n- ${seriesContinuityPromptLine(seriesFrameColumn + 1)}` : '') + (propLines.length ? `\n${propLines.join('\n')}` : '')
       const referenceImageUrls = [
         refUrl,
@@ -527,9 +539,10 @@ export async function POST(req: NextRequest) {
       //   포즈(러프 배치)·샷 문장. 그리드 지시문·앵커 절은 우리 고정 문구라 보내지 않는다.
       //   막힌 시트는 이 호출에서 예약도 제출도 하지 않는다 — 이미 낸 시트가 없으면 그대로 거절해 답하고,
       //   이미 낸 것이 있으면 그것만 진행시키고 멈춘다(자리 부족 처리와 같은 모양).
-      let moderation
-      try {
-        moderation = await assertUserTextAllowed(
+      const moderationCtx = { projectId, kind: 'storyboard_real_grid' as const, userId: access.userId }
+      // 이 시트의 검사 — 2차 전과 같은 목록 뒤에 칸별 장면 글자 줄(결정 11, 샷 글에서 뽑은 작가 · 사용자 글)을 붙인다. 줄 없이 부르면 2차 전과 같다.
+      const checkSheetText = (lines: string[]) =>
+        assertUserTextAllowed(
           [
             // 콘티에서 고친 화살표를 읽은 줄(오너 R1) — 사람이 연출 장에 쓴 손글씨 · 고친 글이 옮겨진다. 줄 있는 칸만(없는 시트는 검사 목록도 지금과 같다).
             ...group.flatMap((s) => (s.directionLine ? [s.directionLine] : [])),
@@ -538,16 +551,61 @@ export async function POST(req: NextRequest) {
             sceneLighting,
             // 사용자가 쓴 소품 이름도 함께 검사한다(D7 2단계) — 소품이 없는 시트는 지금과 같다.
             ...propRefs.map((ref) => ref.name),
+            ...lines,
           ],
           { projectId, kind: 'storyboard_real_grid', userId: access.userId },
         )
+      // 지시문에 싣는 줄만 있다(스위치를 끈 다른 그림체는 처음부터 null).
+      const sceneWriting: Array<string | null> = group.map((s) => s.sceneWriting)
+      const keptLines = () => sceneWriting.filter((line): line is string => !!line)
+      let moderation
+      try {
+        moderation = await checkSheetText(keptLines())
       } catch (e) {
-        const rejected = moderationRejectionResponse(e, { projectId, kind: 'storyboard_real_grid', userId: access.userId })
-        if (!rejected) throw e
-        if (!submitted.length) return rejected
-        capacitySkippedShots = planned.slice(groupIndex).reduce((n, g) => n + g.length, 0)
-        break
+        // 장면 글자 줄은 시트를 돕는 덧말이다 — 그 줄 때문에만 걸렸으면 걸린 칸의 줄만 빼고 시트는 그린다(검토 rev-other-r2 중간 2).
+        //   줄 없이도 걸리면(샷 글 · 다른 지시문 글) 2차 전처럼 그 시트를 내지 않는다. 검사 장애도 2차 전 그대로다.
+        let failure: unknown = e
+        let base: Awaited<ReturnType<typeof assertUserTextAllowed>> | null = null
+        if (e instanceof ModerationBlockedError && sceneWriting.some(Boolean)) {
+          try {
+            base = await checkSheetText([])
+          } catch (baseError) {
+            failure = baseError
+          }
+        }
+        if (!base) {
+          const rejected = moderationRejectionResponse(failure, moderationCtx)
+          if (!rejected) throw failure
+          if (!submitted.length) return rejected
+          capacitySkippedShots = planned.slice(groupIndex).reduce((n, g) => n + g.length, 0)
+          break
+        }
+        // 줄을 하나씩 본다 — 걸린(또는 확인 못 한) 줄만 뺀다. 하나씩은 다 통과하면 함께 걸린 것이라 이 시트의 줄을 모두 뺀다.
+        const blocked = new Set<number>()
+        for (const [i, line] of sceneWriting.entries()) {
+          if (!line) continue
+          try {
+            await assertUserTextAllowed([line], moderationCtx)
+          } catch {
+            blocked.add(i)
+          }
+        }
+        if (!blocked.size) sceneWriting.forEach((line, i) => { if (line) blocked.add(i) })
+        for (const i of blocked) sceneWriting[i] = null
+        moderation = base
+        // 남은 줄은 함께 다시 본다 — 그림 요청에 실리는 글 그대로 통과한 기록을 남긴다. 걸리면 남은 줄도 뺀다.
+        if (sceneWriting.some(Boolean)) {
+          try {
+            moderation = await checkSheetText(keptLines())
+          } catch {
+            sceneWriting.forEach((line, i) => { if (line) blocked.add(i) })
+            sceneWriting.fill(null)
+          }
+        }
+        for (const i of [...blocked].sort((a, b) => a - b)) skippedSceneWriting.push({ shotId: group[i].shot_id, reason: 'scene_writing_blocked' })
+        console.warn('[director/generate-storyboard-batch] scene writing lines left out after moderation:', [...blocked].map((i) => group[i].shot_id).join(','))
       }
+      const prompt = sheetPrompt(sceneWriting)
 
       // 이 배치 경로는 모델 선택 UI 가 없다 — 기본 모델의 edit 갈래로 고정(#owner-default 2026-08-31).
       // #sheet-model-guard: 그리드는 시트 계약 경로 — 기본 모델이 무엇이든 시트 가능 모델로 강제.
@@ -676,7 +734,7 @@ export async function POST(req: NextRequest) {
 
     return NextResponse.json({
       ok: true,
-      data: { submitted, remaining: ready.length - plannedShots + capacitySkippedShots, skipped, inProgress: inProgressList() },
+      data: { submitted, remaining: ready.length - plannedShots + capacitySkippedShots, skipped, skippedSceneWriting, inProgress: inProgressList() },
     })
   } catch (e) {
     const msg = e instanceof Error ? e.message : String(e)
