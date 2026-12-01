@@ -122,8 +122,9 @@ export function HistoryPreviewCover({ nameless = false, className }: { nameless?
       ) : (
         <span className="flex size-full items-center justify-center text-subtle-foreground"><ImageOff className="size-5" aria-hidden /></span>
       )}
-      {/* 어느 판을 미리 보는지 — 기록 상자의 "지금" 표시와 같은 꼴(그림 위 어두운 꼬리표). 이 글이 없으면 그 판을 채택한 것으로 읽힌다. */}
-      <span data-testid="history-preview-tag" className="absolute bottom-1.5 right-1.5 max-w-[calc(100%-0.75rem)] truncate rounded-[6px] bg-black/55 px-1.5 py-px text-micro font-semibold leading-tight text-foreground">
+      {/* 어느 판을 미리 보는지 — 기록 상자의 "지금" 표시와 같은 꼴(그림 위 어두운 꼬리표). 이 글이 없으면 그 판을 채택한 것으로 읽힌다.
+          좁은 그림 자리(세로 영상 프로젝트의 노드 보기 영상 칸은 폭 84)에서는 줄여 쓰지 않고 낱말 사이에서 두 줄로 꺾는다 — "미리보기"가 잘리면 꼬리표가 뜻을 잃는다. */}
+      <span data-testid="history-preview-tag" className="absolute bottom-1.5 right-1.5 max-w-[calc(100%-0.75rem)] break-keep rounded-[6px] bg-black/55 px-1.5 py-px text-right text-micro font-semibold leading-tight text-foreground">
         {tag}
       </span>
     </span>
