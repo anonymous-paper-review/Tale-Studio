@@ -226,3 +226,39 @@ describe('혼자 정한 것(2차) — 칸별 장면 글자 줄을 샷 글에서 
     expect(sceneWritingOfShot({ prompt: `The old wooden sign hanging on the far wall beside the narrow staircase reads ${words}.` })).toBe(`The old wooden sign reads ${words}`)
   })
 })
+
+// ── 검토 뒤 고침(rev-other-r2 3절: 중간 1 · 낮음 3 · 낮음 4, 리드 12/1 오후) ─────────────────────
+// 저장소의 경량 그림체 분석 결과 그대로(.claude/docs/2026-10-08/facet-presets/presets/watercolor/lite/fragments.json negative).
+const LITE_AVOID = 'Avoid gouache, ink-and-wash line art, photorealistic still life, black outlines, flat cel fills, hard drop shadows, extra hatching, fine leaf veins, extra props, photographic noise, readable text or logos, no speed lines.'
+const SAME_OBJECT_EXCEPTION = 'In a column it does not list, an object that the list names for another column keeps the listed words.'
+
+describe('검토 뒤 고침 — 결정 9 · 11 의 빈틈', () => {
+  it('올린 그림체의 "피할 것"이 "readable text or logos"처럼 묶여 있어도 읽히는 글자 부분만 빼고 로고는 남긴다', () => {
+    // 왜(검토 중간 1): 경량 분석기의 실제 결과가 이 꼴이라, 쉼표 항목만 보면 [시작] 실사 시트에 글자 금지가 그대로 실려 결정 9 가 그 그림체에 걸리지 않았다.
+    const prompt = otherGrid({ styleAnchors: 'soft wash', styleAvoid: LITE_AVOID })
+    expect(prompt).toContain('- Avoid gouache, ink-and-wash line art, photorealistic still life, black outlines, flat cel fills, hard drop shadows, extra hatching, fine leaf veins, extra props, photographic noise, logos, no speed lines.')
+    expect(prompt).not.toMatch(/readable text/)
+    // "and"로 묶여도 · 앞말(any)이 붙어도 글자 쪽만 뺀다 — 워터마크 · 서명은 남는다.
+    expect(otherGrid({ styleAnchors: 'soft wash', styleAvoid: 'Avoid gloss, readable text and logos, watermarks.' })).toContain('- Avoid gloss, logos, watermarks.')
+    expect(otherGrid({ styleAnchors: 'soft wash', styleAvoid: 'Avoid any readable text, signatures.' })).toContain('- Avoid signatures.')
+  })
+
+  it('이름이나 사람이 주어인 말은 물건 뒤에 와도 장면 글자 줄로 뽑지 않는다', () => {
+    // 왜(검토 낮음 3): "The phone rings, Liam says …"가 화면 글자로 뽑혀 리암의 대사가 휴대폰 화면에 그려질 수 있었다 — 물건이 지닌 글자만 뽑는다.
+    expect(sceneWritingOfShot({ director_prompt: 'The phone rings, Liam says "Hello?"' })).toBeNull()
+    expect(sceneWritingOfShot({ director_prompt: 'A sign by the road, the old man reading DANGER aloud.' })).toBeNull()
+    expect(sceneWritingOfShot({ director_prompt: 'A sign by the road with the old man reading DANGER aloud.' })).toBeNull()
+    // 물건이 지닌 글자는 그대로 뽑는다.
+    expect(sceneWritingOfShot({ director_prompt: 'The note on the fridge reads OPEN ME.' })).toBe('The note on the fridge reads OPEN ME')
+  })
+
+  it('네 샷 시트 지시문은 목록에 없는 칸에 목록이 적은 물건이 나오면 그 물건은 목록의 말을 따르라고 적어, 같은 칸에 다른 말을 시키지 않는다 — 실사 그림체 · 다른 그림체 모두', () => {
+    // 왜(검토 낮음 4): 머리말은 "같은 물건은 모든 칸에서 같은 말", 마지막 줄은 "목록에 없는 칸은 러프 말"이라 sh_01_02 의 같은 쪽지(러프 "last note")에 두 말을 시켰다.
+    for (const prompt of [photoGrid({ sceneWriting: [NOTE, null] }), otherGrid({ sceneWriting: [NOTE, null] })]) {
+      expect(prompt).toContain(`${KEEP_FROM_LIST} ${SAME_OBJECT_EXCEPTION}`)
+      expect(prompt).toContain('the same object keeps the same words in every column where it appears')
+    }
+    // 목록이 없는 시트는 1차 문장 그대로다.
+    for (const prompt of [photoGrid(), otherGrid()]) expect(prompt).not.toContain(SAME_OBJECT_EXCEPTION)
+  })
+})

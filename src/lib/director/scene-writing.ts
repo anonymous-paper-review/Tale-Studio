@@ -11,10 +11,12 @@ const WHAT = 'what a phone screen, a sign, a note or a label'
 /** 러프에서 한 샷을 그릴 때 — 말은 샷 글(이야기)이 먼저, 러프 칸의 말과 달라도 샷 글. 샷 글에 없을 때만 러프 칸의 말(오너 결정 10). */
 export const SCENE_WRITING_FROM_ROUGH = `${SCENE_WRITING} stays: ${WHAT} in the shot says, in the words the shot description gives, even where the pencil panels show other words; where it gives none, in the words the pencil panels show.`
 
-/** 네 샷 시트 — 칸별 장면 글자 줄(결정 11)이 있으면 그 줄의 말이 먼저, 줄이 없는 칸은 러프 칸의 말. 줄이 하나도 없으면 1차 문장 그대로. */
+/** 네 샷 시트 — 칸별 장면 글자 줄(결정 11)이 있으면 그 줄의 말이 먼저, 줄이 없는 칸은 러프 칸의 말. 줄이 하나도 없으면 1차 문장 그대로.
+ *  줄이 없는 칸이라도 목록이 다른 칸에 적은 물건이 나오면 그 물건은 목록의 말 — 목록 머리말("같은 물건은 모든 칸에서 같은 말")과
+ *  한 칸에 다른 말을 시키지 않게(검토 rev-other-r2 낮음 4: sh_01_02 의 같은 쪽지에 러프 "last note"가 그려져 있다). */
 export const sceneWritingFromSheet = (hasList: boolean): string =>
   hasList
-    ? `${SCENE_WRITING} stays: ${WHAT} in a column's shot says, in the words the scene writing list above gives for that column, even where its pencil panels show other words; for a column it does not list, in the words its pencil panels show.`
+    ? `${SCENE_WRITING} stays: ${WHAT} in a column's shot says, in the words the scene writing list above gives for that column, even where its pencil panels show other words; for a column it does not list, in the words its pencil panels show. In a column it does not list, an object that the list names for another column keeps the listed words.`
     : `${SCENE_WRITING} stays: ${WHAT} in a column's shot says, in the words its pencil panels show.`
 
 /** 칸별 장면 글자 줄이 없는 네 샷 시트의 문장(1차 그대로). */
@@ -49,6 +51,24 @@ export const NO_STORYBOARD_TEXT =
 //   (로고 · 워터마크 · 서명 · 자막은 그림 위에 얹는 것이라 남긴다 — 혼자 정한 것 r2-h). Artist 그림에는 그대로 싣는다.
 const TEXT_WORD = String.raw`(?:(?:readable|legible|visible|written|on-screen)\s+)?(?:text|texts|lettering|letters|typography|words|writing)`
 const TEXT_ITEM = new RegExp(`^${TEXT_WORD}$`, 'i')
+// 앞말(any · all · no · some)은 떼고 본다 — "any readable text"도 글자 항목이다.
+const QUANTIFIER = /^(?:any|all|no|some)\s+/i
+const isTextPart = (part: string) => TEXT_ITEM.test(part.trim().replace(QUANTIFIER, ''))
+
+/**
+ * 쉼표 항목 하나에서 글자 쪽만 뺀다 — "readable text or logos" → "logos"(검토 rev-other-r2 중간 1: 경량 분석기의 실제 결과가 이 꼴이다).
+ *   " or " · " and "로 묶인 말을 한 번 더 나눠 본다("ink-and-wash"처럼 띄어 쓰지 않은 말은 나누지 않는다).
+ *   뺄 것이 없으면 받은 항목 그대로, 모두 글자면 null.
+ */
+function withoutTextPart(item: string): string | null {
+  const lead = /^\s*((?:and|or)\s+)?/i.exec(item)?.[1] ?? ''
+  const body = item.trim().slice(lead.length).trim()
+  const parts = body.split(/\s+(?:or|and)\s+/i)
+  const kept = parts.filter((part) => !isTextPart(part))
+  if (kept.length === parts.length) return item
+  if (!kept.length) return null
+  return `${lead}${kept.map((part) => part.trim()).join(/\s+or\s+/i.test(body) ? ' or ' : ' and ')}`
+}
 
 /** "Avoid …" 문장에서 글자 항목만 뺀다 — 뺄 것이 없으면 받은 문장 그대로(한 글자도 바꾸지 않는다), 글자 항목뿐이면 null(그 줄을 싣지 않는다). */
 export function withoutTextAvoid(avoid: string): string | null {
@@ -57,8 +77,9 @@ export function withoutTextAvoid(avoid: string): string | null {
   if (!m) return text
   const [, list, dot, rest] = m
   const items = list.split(/,\s*/)
-  const kept = items.filter((item) => !TEXT_ITEM.test(item.trim().replace(/^(?:and|or)\s+/i, '')))
-  if (kept.length === items.length) return text
+  const rewritten = items.map(withoutTextPart)
+  if (rewritten.every((item, i) => item === items[i])) return text
+  const kept = rewritten.filter((item): item is string => item !== null && item.trim().length > 0)
   const head = kept.length ? `Avoid ${kept.map((item) => item.trim()).join(', ')}${dot || '.'}` : ''
   return `${head}${rest}`.trim() || null
 }
@@ -79,6 +100,11 @@ const WRITING_RE = new RegExp(String.raw`\b(${OBJECT})\b([^.;\n]{0,60}?)\s(?:(${
 const OBJECT_RE = new RegExp(String.raw`\b${OBJECT}\b`, 'g')
 // 물건과 글자 말 사이에 다른 주어 · 절이 끼면(she says · as he reads) 그 글자는 사람이 하는 말이다.
 const OTHER_SUBJECT = /\b(?:she|he|they|we|you|i|who|as|while|whilst|when|then|and|but|because|so)\b/i
+// 관계절("that says" · "which reads")이 아닌 글자 말은 물건이 주어일 때만 — 쉼표 뒤 새 절("The phone rings, Liam says …")이나
+//   이름 · 사람 명사가 바로 앞에 있으면("… the old man reading DANGER") 사람이 하는 말이다(검토 rev-other-r2 낮음 3).
+const RELATIVE_VERB = /^(?:that|which)\s/i
+const PERSON_BEFORE_VERB =
+  /(?:\b(?:man|men|woman|women|girl|boy|person|people|child|children|kid|mother|father|mom|dad|lady|guy|elder|officer|doctor|driver|student|teacher|nurse|stranger|crowd|clerk|waiter|waitress|cashier|customer|friend|soldier|police|policeman|detective|boss|neighbor|neighbour)s?|\b[A-Z][a-z]+)\s*$/
 const DETERMINER_BEFORE = /(?:^|[\s(])((?:a|an|the|her|his|their|its|my|your|our|this|that|these|those|one|another)\s+(?:[A-Za-z'-]+\s+){0,3})$/i
 const CLAUSE_MAX = 140
 const CLAUSES_MAX = 2
@@ -109,7 +135,9 @@ export function sceneWritingOfShot(row: { director_prompt?: unknown; prompt?: un
     if (!last) continue
     const objStart = firstObjAt[0] + (last.index ?? 0)
     const objEnd = objStart + last[0].length
-    if (OTHER_SUBJECT.test(text.slice(objEnd, verbAt[0]))) continue
+    const gap = text.slice(objEnd, verbAt[0])
+    if (OTHER_SUBJECT.test(gap)) continue
+    if (!RELATIVE_VERB.test(verb) && (gap.includes(',') || PERSON_BEFORE_VERB.test(gap))) continue
     const lead = DETERMINER_BEFORE.exec(text.slice(0, objStart))
     const leadStart = lead ? objStart - lead[1].length : objStart
     let clause = text.slice(leadStart, wordsAt[1]).replace(/\s+/g, ' ').trim()
