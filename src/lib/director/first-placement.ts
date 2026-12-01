@@ -8,10 +8,13 @@
 //     검토 rev-director-r2 3-2). 그 샷은 이번 묶음 전처럼 놓이고 아무것도 저장하지 않는다.
 //   - 시작 높이는 DB 자리가 있는 샷과 이미 정한 카드로만 센다. DB 자리가 없는 샷(뺀 샷 · 자리 없는 샷)과는 겹치지만 않게 한다 —
 //     다른 브라우저로 처음 열면 그런 샷은 넓은 기본 간격 자리(먼 곳)에 있어, 세면 새 카드가 그 밑 먼 자리로 저장됐다(검토 rev-director-r2 3-3).
+//   - 카드 높이는 그 씬 저장된 줄 간격으로 센다(줄이 하나뿐이면 그 화면 비율의 보통 카드 크기, canvas-layout shotRowPitch) — Director 를 새로 열면
+//     카드가 그려지기 전에 정해, 넉넉한 크기(9:16 샷 680)로 세면 새 카드가 샷 6 밑 351 · 새 카드끼리 618 떨어져 저장됐다(통합 확인 d-qa2 4번).
+//     저장된 줄 카드는 이미 그려져 더 크면 그 크기로, 새 카드는 늘 한 줄 높이로 센다 — 새 카드는 러프 · 실사 그림이 오면 그 높이로 커진다.
 //   - 사람이 막 옮겨 저장을 기다리는 카드 · 다시 읽는 사이 옮긴 카드는 건너뛴다(부르는 쪽이 skip 으로 준다).
 //   순수 함수 — 저장은 부르는 쪽(director-store hydrateFromDb)이 한다. 약속: tests/director/added-shot-first-place.test.ts
 import type { XYPosition } from '@xyflow/react'
-import { newShotPosition, type CardSizing } from '@/features/director/canvas-layout'
+import { generousCardSize, newShotPosition, NODE_ROW_GAP, shotRowPitch, type CardSizing } from '@/features/director/canvas-layout'
 import { videoCardStacks } from '@/lib/director/video-card-stack'
 import { isShotData, type DirectorNode } from '@/types/director'
 
@@ -53,11 +56,21 @@ export function firstPlacements(input: FirstPlacementInput): Map<string, XYPosit
   //   서로를 밀어 새 카드 수만큼 빈 줄이 생긴 채 저장됐다(검토 rev-director-r2 2-1). 하나를 정할 때마다 그 카드만 정한 자리로 되넣는다.
   const candidateIds = new Set(candidates.map((card) => card.id))
   let working = input.nodes.filter((node) => !candidateIds.has(node.id))
-  const countsForRow = (shot: DirectorNode) =>
-    placed.has(shot.id) || (isShotData(shot.data) && !!shot.data.writerShotId && input.savedShotIds.has(shot.data.writerShotId))
+  const isSaved = (shot: DirectorNode) => isShotData(shot.data) && !!shot.data.writerShotId && input.savedShotIds.has(shot.data.writerShotId)
+  const countsForRow = (shot: DirectorNode) => placed.has(shot.id) || isSaved(shot)
+  const sizing = input.sizing ?? {}
+  // 이미 그려진(또는 잰) 카드의 높이 — 모르면 0.
+  const drawnHeight = (node: DirectorNode) => sizing.fresh?.get(node.id)?.height ?? node.measured?.height ?? 0
   for (const card of candidates) {
     if (!isShotData(card.data) || !card.data.parentSceneNodeId) continue
-    const position = newShotPosition(working, card.data.parentSceneNodeId, input.sizing ?? {}, countsForRow)
+    const sceneId = card.data.parentSceneNodeId
+    const savedRows = working.filter((node) => isShotData(node.data) && node.data.parentSceneNodeId === sceneId && isSaved(node))
+    const rowHeight = shotRowPitch(savedRows, sizing.tall) - NODE_ROW_GAP
+    const position = newShotPosition(working, sceneId, sizing, {
+      countsForRow,
+      rowHeight: (shot) => Math.max(rowHeight, placed.has(shot.id) ? 0 : drawnHeight(shot)),
+      newCardSize: { width: generousCardSize('shot', sizing.tall).width, height: rowHeight },
+    })
     if (!position) continue
     placed.set(card.id, position)
     working = [...working, { ...card, position }]

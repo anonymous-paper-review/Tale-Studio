@@ -165,10 +165,17 @@ export function arrangeDirectorCanvas(nodes: readonly DirectorNode[], sizing: Ca
 
 /**
  * start 에서 시작해, 같은 세로줄(가로로 겹치는)의 다른 카드와 줄 간격(56)보다 가까우면 그 카드 밑으로 내린다.
- * 새 카드 크기는 모르니 넉넉한 크기로 센다. 다른 카드는 캔버스에 그려지는 것만(숨은 Take 빼고, 영상 카드는 카드 자리) 센다.
+ * 새 카드 크기는 부르는 쪽이 준다(보통 넉넉한 크기). 다른 카드는 캔버스에 그려지는 것만(숨은 Take 빼고, 영상 카드는 카드 자리) 센다.
+ * sizeOf: 다른 카드의 셈 크기를 바꿀 때(안 주면 cardSize).
  */
-function freeSpotBelow(nodes: readonly DirectorNode[], start: XYPosition, size: Size, sizing: CardSizing): XYPosition {
-  const cards = collapseVideoCards(nodes).filter((node) => CARD_KINDS.has(node.data.kind)).map((node) => boxAt(node.position, cardSize(node, sizing)))
+function freeSpotBelow(
+  nodes: readonly DirectorNode[],
+  start: XYPosition,
+  size: Size,
+  sizing: CardSizing,
+  sizeOf: (node: DirectorNode) => Size = (node) => cardSize(node, sizing),
+): XYPosition {
+  const cards = collapseVideoCards(nodes).filter((node) => CARD_KINDS.has(node.data.kind)).map((node) => boxAt(node.position, sizeOf(node)))
   let y = start.y
   for (let round = 0; round <= cards.length; round++) {
     const blocker = cards.find(
@@ -203,21 +210,36 @@ export function newTakePosition(nodes: readonly DirectorNode[], shotId: string, 
   return freeSpotBelow(nodes, { x: columnX, y: shot.position.y }, generousCardSize('video', sizing.tall), sizing)
 }
 
+/** 새 샷 자리를 셀 때 바꿀 것 — 안 주면 지금처럼(그 씬 샷 모두 · 카드 크기 셈 · 새 카드는 넉넉한 크기). */
+export interface ShotPlaceOptions {
+  /** 시작 높이를 셀 샷 줄만 고른다. 고르지 않은 샷과도 겹치지는 않게 내린다(결정 14 첫 자리 — 검토 rev-director-r2 3-3). */
+  countsForRow?: (shot: DirectorNode) => boolean
+  /** 고른 샷 줄 카드의 셈 높이(그려지기 전 카드를 저장된 줄 간격으로 셀 때, 통합 확인 d-qa2 4번). null 이면 카드 크기 셈. */
+  rowHeight?: (shot: DirectorNode) => number | null
+  /** 새 카드의 셈 크기 — 안 주면 넉넉한 크기. */
+  newCardSize?: Size
+}
+
 /**
  * 새 샷 자리(검토 C 1번): 그 씬에 샷이 있으면 그 샷 열에서 맨 아래 줄(샷과 그 테이크) 밑, 없으면 씬 오른쪽 샷 열 맨 위.
  * 다른 카드와 겹치면 아래로 내린다.
- * countsForRow: 시작 높이를 셀 샷 줄만 고른다(안 주면 그 씬 샷 모두). 고르지 않은 샷과도 겹치지는 않게 내린다 —
- *   결정 14 첫 자리는 DB 자리가 있는 샷과 이미 정한 카드로만 센다(검토 rev-director-r2 3-3).
  */
 export function newShotPosition(
   nodes: readonly DirectorNode[],
   sceneId: string,
   sizing: CardSizing = {},
-  countsForRow?: (shot: DirectorNode) => boolean,
+  options: ShotPlaceOptions = {},
 ): XYPosition | null {
   const scene = nodes.find((node) => node.id === sceneId)
   if (!scene) return null
+  const { countsForRow, rowHeight } = options
   const siblings = nodes.filter((node) => isShotData(node.data) && node.data.parentSceneNodeId === sceneId && (!countsForRow || countsForRow(node)))
+  const rowIds = new Set(siblings.map((shot) => shot.id))
+  const sizeOf = (node: DirectorNode): Size => {
+    const size = cardSize(node, sizing)
+    const height = rowIds.has(node.id) ? rowHeight?.(node) : null
+    return height == null ? size : { width: size.width, height }
+  }
   let start: XYPosition
   if (siblings.length > 0) {
     // 줄 아래 끝 = 샷과 그 영상 카드(그려지는 카드 하나 — 숨은 Take 는 세지 않는다) 중 아래.
@@ -227,7 +249,7 @@ export function newShotPosition(
       const stack = stacks.get(shot.id)
       const card = stack ? byId.get(stack.cardId) : undefined
       return Math.max(
-        shot.position.y + cardSize(shot, sizing).height,
+        shot.position.y + sizeOf(shot).height,
         ...(stack && card ? [stack.slot.y + cardSize(card, sizing).height] : []),
       )
     }
@@ -235,7 +257,27 @@ export function newShotPosition(
   } else {
     start = { x: scene.position.x + SHOT_OFFSET_X, y: scene.position.y }
   }
-  return freeSpotBelow(nodes, start, generousCardSize('shot', sizing.tall), sizing)
+  return freeSpotBelow(nodes, start, options.newCardSize ?? generousCardSize('shot', sizing.tall), sizing, sizeOf)
+}
+
+/**
+ * 화면 비율별 보통 샷 줄 간격(그림이 있는 샷 카드 높이 + 줄 간격 56) — 개발 DB 의 정렬된 프로젝트에서 잰 값(2026-12-01):
+ *   세로 9:16 은 440(102 줄 중 93), 가로 16:9 는 343(60 줄 중 59). 정사각은 그림 틀이 세로와 같은 높이(최대 240)라 세로와 같다.
+ */
+export const USUAL_SHOT_ROW_PITCH = { tall: 440, wide: 343 } as const
+
+/**
+ * 한 씬의 샷 줄 간격 — 저장된 줄들의 위아래 이웃 간격(가운데 값). 그림이 아직 없는 작은 카드 사이(151 등)가 끼어도 줄이 겹치지 않게
+ *   보통 간격보다 작게는 보지 않고, 사람이 끌어 크게 벌린 사이 때문에 멀리 가지 않게 넉넉한 카드 높이 + 줄 간격보다 크게도 보지 않는다.
+ *   줄이 하나뿐이면 보통 간격(통합 확인 d-qa2 4번 — 리드 고칠 방향 (나)).
+ */
+export function shotRowPitch(rows: readonly DirectorNode[], tall = false): number {
+  const usual = tall ? USUAL_SHOT_ROW_PITCH.tall : USUAL_SHOT_ROW_PITCH.wide
+  const ys = rows.map((row) => row.position.y).sort((a, b) => a - b)
+  const gaps = ys.slice(1).map((y, index) => y - ys[index]).filter((gap) => gap > 0).sort((a, b) => a - b)
+  if (gaps.length === 0) return usual
+  const middle = gaps[Math.floor((gaps.length - 1) / 2)]
+  return Math.min(Math.max(middle, usual), generousCardSize('shot', tall).height + NODE_ROW_GAP)
 }
 
 /**

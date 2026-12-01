@@ -74,6 +74,7 @@ vi.mock('@/lib/shots-cache', async (importOriginal) => ({
 import { useProjectStore as project } from '@/stores/project-store'
 import { hasPendingDirectorPositionSaves, nextScenePosition, useDirectorCanvasStore as director } from '@/stores/director-store'
 import { useWriterStore as writer } from '@/stores/writer-store'
+import { useProjectFormatStore } from '@/stores/project-format-store'
 import { addWriterShotNode } from '@/lib/director/writer-shot-node'
 import { NODE_ROW_GAP, UNMEASURED_NODE_SIZE } from '@/features/director/canvas-layout'
 import { firstPlacements } from '@/lib/director/first-placement'
@@ -200,7 +201,8 @@ describe('보드 · 콘티에서 더한 샷 카드의 첫 자리(결정 14)', ()
     manual.add(second)
     await enterDirector({ reset: false })
     const placed = positions()
-    const step = UNMEASURED_NODE_SIZE.shot.height + NODE_ROW_GAP
+    // 한 줄 = 그 씬 저장된 줄 간격(샷 1 → 샷 2, 14h — 통합 확인 d-qa2 4번 전에는 넉넉한 카드 높이 + 줄 간격이었다).
+    const step = SAVED.sh_01_02.y - SAVED.sh_01_01.y
     // 씬 1 줄(샷 2 와 같은 x): 샷 2 바로 밑에 첫째, 그 바로 밑에 둘째.
     expect(placed[first]).toEqual({ x: SAVED.sh_01_02.x, y: SAVED.sh_01_02.y + step })
     expect(placed[second]).toEqual({ x: SAVED.sh_01_02.x, y: SAVED.sh_01_02.y + step * 2 })
@@ -305,6 +307,64 @@ describe('보드 · 콘티에서 더한 샷 카드의 첫 자리(결정 14)', ()
     expect(db.positionWrites).toEqual([])
     await enterDirector({ reset: true })
     expect(positions().sh_01_02).toEqual(before)
+  })
+})
+
+describe('카드가 그려지기 전에 정하는 첫 자리(통합 확인 d-qa2 4번)', () => {
+  /** 저장된 자리로 씬 · 샷을 깔고, 콘티에서 더한 샷을 넣은 뒤 Director 를 새로 연다(카드가 아직 그려지지 않았다 — 크기를 모른다). */
+  async function openFresh(format: 'vertical_9:16' | 'horizontal_16:9', rows: Record<string, { scene: string; at: XYPosition }>, scenes: Record<string, XYPosition>, adds: Array<{ scene: string; after: string }>) {
+    useProjectFormatStore.setState({ format })
+    writer.setState({ shots: Object.entries(rows).map(([shotId, row], index) => shot(shotId, row.scene, index)) })
+    db.shotPositions = new Map(Object.entries(rows).map(([shotId, row]) => [shotId, row.at]))
+    db.scenePositions = new Map(Object.entries(scenes))
+    const added: string[] = []
+    for (const add of adds) {
+      const id = (await writer.getState().addShot(add.scene, { afterShotId: add.after === '$prev' ? added.at(-1)! : add.after, origin: 'board' }))!
+      manual.add(id)
+      added.push(id)
+    }
+    db.positionWrites.length = 0
+    await enterDirector({ reset: true })
+    return added
+  }
+  afterEach(() => {
+    useProjectFormatStore.setState({ format: null })
+  })
+
+  // 왜: 통합 확인 4번(9:16 사본 f11cc19a) — 씬 2 샷 4 · 5 · 6 이 80 · 520 · 960 인데 콘티에서 더한 샷 7 · 8 이 1696 · 2432 에 저장됐다.
+  //   Director 를 새로 열면 카드가 그려지기 전에 첫 자리를 정해 모든 카드를 넉넉한 크기(9:16 샷 680)로 셌다(혼자 정한 것 14h).
+  it('Director 를 새로 열어 카드가 그려지기 전에도, 콘티에서 더한 샷은 그 씬 저장된 줄 간격대로 빈 칸 없이 마지막 줄 다음 줄들에 놓이고 저장된다 — 세로 9:16', async () => {
+    const [seven, eight] = await openFresh(
+      'vertical_9:16',
+      {
+        sh_01_01: { scene: 'sc_01', at: { x: 436, y: 80 } }, sh_01_02: { scene: 'sc_01', at: { x: 436, y: 520 } }, sh_01_03: { scene: 'sc_01', at: { x: 436, y: 960 } },
+        sh_02_04: { scene: 'sc_02', at: { x: 1212, y: 80 } }, sh_02_05: { scene: 'sc_02', at: { x: 1212, y: 520 } }, sh_02_06: { scene: 'sc_02', at: { x: 1212, y: 960 } },
+      },
+      { sc_01: { x: 76, y: 80 }, sc_02: { x: 852, y: 80 } },
+      [{ scene: 'sc_02', after: 'sh_02_06' }, { scene: 'sc_02', after: '$prev' }],
+    )
+    expect(positions()[seven]).toEqual({ x: 1212, y: 1400 })
+    expect(positions()[eight]).toEqual({ x: 1212, y: 1840 })
+    await waitForSaves()
+    expect([...db.positionWrites].sort()).toEqual([seven, eight].sort())
+    await enterDirector({ reset: true })
+    expect(positions()[seven]).toEqual({ x: 1212, y: 1400 })
+    expect(positions()[eight]).toEqual({ x: 1212, y: 1840 })
+  })
+
+  // 왜: 가로 16:9 도 넉넉한 높이(480)로 세면 빈 칸이 생긴다. 저장된 줄이 하나뿐인 씬은 간격을 잴 수 없어 그 화면 비율의 보통 카드 크기로 센다(혼자 정한 것 14h).
+  it('가로 16:9 도 그 씬 저장된 줄 간격대로 놓고, 저장된 줄이 하나뿐인 씬은 그 화면 비율의 보통 카드 크기로 센다', async () => {
+    const [inFirst, inSecond] = await openFresh(
+      'horizontal_16:9',
+      {
+        sh_01_01: { scene: 'sc_01', at: { x: 640, y: 80 } }, sh_01_02: { scene: 'sc_01', at: { x: 640, y: 423 } }, sh_01_03: { scene: 'sc_01', at: { x: 640, y: 766 } },
+        sh_02_04: { scene: 'sc_02', at: { x: 1280, y: 80 } },
+      },
+      { sc_01: { x: 280, y: 80 }, sc_02: { x: 920, y: 80 } },
+      [{ scene: 'sc_01', after: 'sh_01_03' }, { scene: 'sc_02', after: 'sh_02_04' }],
+    )
+    expect(positions()[inFirst]).toEqual({ x: 640, y: 766 + 343 })
+    expect(positions()[inSecond]).toEqual({ x: 1280, y: 80 + 343 })
   })
 })
 
