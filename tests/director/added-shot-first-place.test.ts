@@ -1,0 +1,184 @@
+// Storyboard · 콘티의 [+ 샷 추가]로 더한 샷 카드는 Director 노드 보기에 처음 놓일 때 그 자리 하나만 한 번 저장되어, 다시 열어도 같은 자리에 있는지 검사한다
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import type { XYPosition } from '@xyflow/react'
+import type { Scene, Shot } from '@/types'
+
+// 자리 · 출처만 들고 있는 가짜 DB — 샷 · 씬의 canvas_position 쓰기를 적고, 다시 열 때 그 값을 읽힌다.
+const db = vi.hoisted(() => ({
+  shotPositions: new Map<string, { x: number; y: number }>(),
+  scenePositions: new Map<string, { x: number; y: number }>(),
+  positionWrites: [] as string[],
+  shotRows: (() => []) as () => unknown[],
+}))
+vi.mock('@/lib/supabase/client', () => ({
+  createClient: () => ({
+    from: (table: string) => {
+      let op: 'select' | 'update' | 'delete' = 'select'
+      let patch: Record<string, unknown> | null = null
+      const filters: Record<string, unknown> = {}
+      const query = {
+        eq: (key: string, value: unknown) => { filters[key] = value; return query },
+        in: (key: string, value: unknown) => { filters[key] = value; return query },
+        select: () => query,
+        maybeSingle: async () => ({ data: null, error: null }),
+        then: (resolve: (value: { data: unknown; error: null }) => unknown, reject?: (reason: unknown) => unknown) => {
+          const position = patch?.canvas_position as { x: number; y: number } | undefined
+          if (op === 'update' && position && table === 'shots') {
+            db.shotPositions.set(String(filters.shot_id), position)
+            db.positionWrites.push(String(filters.shot_id))
+          }
+          if (op === 'update' && position && table === 'scenes') {
+            db.scenePositions.set(String(filters.scene_id), position)
+            db.positionWrites.push(String(filters.scene_id))
+          }
+          if (op === 'select' && table === 'scenes') {
+            const rows = [...db.scenePositions].map(([scene_id, canvas_position]) => ({ scene_id, canvas_position, stage: null }))
+            return Promise.resolve({ data: rows, error: null }).then(resolve, reject)
+          }
+          return Promise.resolve({ data: [], error: null }).then(resolve, reject)
+        },
+      }
+      return {
+        insert: async () => ({ error: null }),
+        update: (next: Record<string, unknown>) => { op = 'update'; patch = next; return query },
+        delete: () => { op = 'delete'; return query },
+        select: () => { op = 'select'; return query },
+      }
+    },
+  }),
+}))
+vi.mock('@/lib/shots-cache', async (importOriginal) => ({
+  ...await importOriginal<typeof import('@/lib/shots-cache')>(),
+  invalidateShots: vi.fn(async () => undefined),
+  loadShotsResult: vi.fn(async () => ({ data: db.shotRows(), error: null })),
+}))
+
+import { useProjectStore as project } from '@/stores/project-store'
+import { nextScenePosition, useDirectorCanvasStore as director } from '@/stores/director-store'
+import { useWriterStore as writer } from '@/stores/writer-store'
+import { addWriterShotNode } from '@/lib/director/writer-shot-node'
+import { isSceneData, isShotData } from '@/types/director'
+
+const scene = (sceneId: string, sortOrder: number): Scene => ({
+  sceneId, sortOrder, location: 'kitchen', timeOfDay: 'day', mood: 'tense', narrativeSummary: sceneId, originalTextQuote: '',
+  charactersPresent: ['park_su_min'], estimatedDurationSeconds: 10,
+})
+const shot = (shotId: string, sceneId: string, sortOrder: number): Shot => ({
+  shotId, sceneId, sortOrder, shotType: 'MS', actionDescription: shotId, characters: ['park_su_min'], durationSeconds: 5, generationMethod: 'T2V', dialogueLines: [],
+  camera: { horizontal: 0, vertical: 0, pan: 0, tilt: 0, roll: 0, zoom: 0 }, lighting: { position: 'front', brightness: 50, colorTemp: 5000 },
+})
+const manifest = { scenes: [scene('sc_01', 0), scene('sc_02', 1)], characters: [], locations: [] }
+const SHOTS = () => [shot('sh_01_01', 'sc_01', 0), shot('sh_01_02', 'sc_01', 1), shot('sh_02_03', 'sc_02', 2)]
+// [자동 정렬] 뒤처럼 촘촘하게 저장된 자리.
+const SAVED: Record<string, XYPosition> = {
+  sc_01: { x: 360, y: 80 }, sh_01_01: { x: 640, y: 80 }, sh_01_02: { x: 640, y: 560 },
+  sc_02: { x: 1000, y: 80 }, sh_02_03: { x: 1280, y: 80 },
+}
+/** 사람이 더한 샷(출처 manual) — 보드 · 콘티 · 채팅 · Director [+ 샷]. */
+const manual = new Set<string>()
+
+db.shotRows = () => writer.getState().shots.map((s) => ({
+  shot_id: s.shotId, scene_id: s.sceneId, sort_order: s.sortOrder, source: manual.has(s.shotId) ? 'manual' : 'pipeline',
+  canvas_position: db.shotPositions.get(s.shotId) ?? null, storyboard_image: null, rough_storyboard: null,
+}))
+
+function positions(): Record<string, XYPosition> {
+  const out: Record<string, XYPosition> = {}
+  for (const node of director.getState().nodes) {
+    const key = isShotData(node.data) ? node.data.writerShotId : isSceneData(node.data) ? node.data.writerSceneId : null
+    if (key) out[key] = { ...node.position }
+  }
+  return out
+}
+/** Director 화면에 들어올 때와 같은 차례 — 동기화가 카드 없는 샷의 카드를 만들고(Pass 1 · 2), 저장된 자리를 읽는다(Pass 2.5). reset 이면 다시 열기. */
+async function enterDirector(opts: { reset: boolean }) {
+  if (opts.reset) director.getState().reset()
+  const d = director.getState()
+  for (const s of manifest.scenes) {
+    if (director.getState().nodes.some((n) => isSceneData(n.data) && n.data.writerSceneId === s.sceneId)) continue
+    const id = d.addSceneNode(nextScenePosition(director.getState()), s.sceneId)
+    d.updateNodeData<'scene'>(id, { writerSceneId: s.sceneId })
+  }
+  for (const s of writer.getState().shots) addWriterShotNode(s, manifest)
+  await director.getState().hydrateFromDb('p-first')
+}
+/** 콘티 [+ 샷 추가] — 씬 1 끝(샷 2 뒤)에 이야기 없이. */
+async function addOnBoard(): Promise<string> {
+  const id = await writer.getState().addShot('sc_01', { afterShotId: 'sh_01_02', origin: 'board' })
+  manual.add(id!)
+  return id!
+}
+const waitForSaves = () => new Promise((resolve) => setTimeout(resolve, 700))
+
+function seed(saved: boolean) {
+  db.positionWrites.length = 0
+  manual.clear()
+  db.shotPositions = new Map(saved ? SHOTS().map((s) => [s.shotId, SAVED[s.shotId]]) : [])
+  db.scenePositions = new Map(saved ? manifest.scenes.map((s) => [s.sceneId, SAVED[s.sceneId]]) : [])
+}
+
+beforeEach(async () => {
+  vi.stubGlobal('fetch', vi.fn(async (input: unknown) => (String(input).startsWith('/api/director/video-takes') ? Response.json({ takes: [] }) : Response.json({ ok: true }))))
+  project.getState().resetProject()
+  project.setState({ currentStage: 'director', reachedStage: 'director', projectId: 'p-first' })
+  writer.setState({ sceneManifest: manifest as never, shots: SHOTS(), error: null })
+  director.setState({ projectId: 'p-first', nodes: [], edges: [] })
+  seed(true)
+  await enterDirector({ reset: true })
+  await waitForSaves()
+  db.positionWrites.length = 0
+})
+afterEach(() => {
+  vi.unstubAllGlobals()
+})
+
+describe('보드 · 콘티에서 더한 샷 카드의 첫 자리(결정 14)', () => {
+  // 왜: 통합 확인 place-5 · place-6 — 콘티에서 더한 샷 카드가 Director 에서 씬 1 줄 맨 아래에 놓였다가, 자리를 저장하지 않아 다시 열자 (740,1552)로 옮겨졌다.
+  it('Storyboard · 콘티의 [+ 샷 추가]로 더한 샷 카드는 Director 에 처음 놓인 자리가 저장되어, 다시 열어도 같은 자리에 있다', async () => {
+    const added = await addOnBoard()
+    await enterDirector({ reset: false })
+    const placed = positions()
+    for (const [id, position] of Object.entries(SAVED)) expect(placed[id]).toEqual(position)
+    await waitForSaves()
+    // 그 카드 하나의 자리만 저장한다.
+    expect(db.positionWrites).toEqual([added])
+    await enterDirector({ reset: true })
+    expect(positions()[added]).toEqual(placed[added])
+    for (const [id, position] of Object.entries(SAVED)) expect(positions()[id]).toEqual(position)
+  })
+
+  // 왜: Director 를 안 거치고 프로젝트를 다시 열면 카드가 넓은 기본 간격 자리에 먼저 놓인다 — 그대로 저장하면 떨어진 자리가 굳는다(혼자 정한 것 14b).
+  it('더한 샷을 Director 에서 보기 전에 다시 열어도, 그 카드는 저장된 배치의 그 씬 줄 맨 아래에 놓이고 그 자리가 저장된다', async () => {
+    const added = await addOnBoard()
+    await enterDirector({ reset: true })
+    const placed = positions()
+    // 씬 1 줄(샷 1 · 2 와 같은 x) 맨 아래 — 샷 2 보다 아래.
+    expect(placed[added].x).toBe(SAVED.sh_01_02.x)
+    expect(placed[added].y).toBeGreaterThan(SAVED.sh_01_02.y)
+    for (const [id, position] of Object.entries(SAVED)) expect(placed[id]).toEqual(position)
+    await waitForSaves()
+    expect(db.positionWrites).toEqual([added])
+    await enterDirector({ reset: true })
+    expect(positions()[added]).toEqual(placed[added])
+  })
+
+  // 왜: 저장된 자리가 하나도 없으면 처음 정렬이 다 놓고 저장한다 — 카드 하나만 저장하면 처음 정렬이 "저장된 자리가 있다"고 보고 건너뛴다(혼자 정한 것 14a).
+  it('저장된 씬 · 샷 자리가 하나도 없는 프로젝트에서는 더한 샷 카드의 자리도 저장하지 않는다', async () => {
+    seed(false)
+    await addOnBoard()
+    await enterDirector({ reset: true })
+    await waitForSaves()
+    expect(db.positionWrites).toEqual([])
+  })
+
+  // 왜: 자리가 저장되지 않은 옛 프로젝트의 파이프라인 카드가 한꺼번에 옮겨지거나 저장되지 않게 — 사람이 더한 샷만 맡는다(혼자 정한 것 14c).
+  it('자리가 저장되지 않은 파이프라인 샷 카드는 옮기지도 저장하지도 않는다', async () => {
+    db.shotPositions.delete('sh_01_02')
+    await enterDirector({ reset: true })
+    const before = positions().sh_01_02
+    await waitForSaves()
+    expect(db.positionWrites).toEqual([])
+    await enterDirector({ reset: true })
+    expect(positions().sh_01_02).toEqual(before)
+  })
+})

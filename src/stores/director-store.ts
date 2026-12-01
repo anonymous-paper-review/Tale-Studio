@@ -91,6 +91,7 @@ import { boardNodeNames, directorBoardLabel, directorNodeLabel, prettyNodeLabel,
 import { contentLocale } from '@/lib/i18n/content'
 import { useWriterStore } from '@/stores/writer-store'
 import type { AppLocale } from '@/lib/locale'
+import { firstPlacements } from '@/lib/director/first-placement'
 import {
   arrangeDirectorCanvas,
   ASSET_TO_SHOT_GAP,
@@ -2122,6 +2123,17 @@ export const useDirectorCanvasStore = create<DirectorCanvasState>()(
           const liveClipIds = new Set(
             (clipsRes.data ?? []).map((row) => row.id as string).filter(Boolean),
           )
+          // 사람이 더한 샷 카드의 첫 자리(결정 14, lib/director/first-placement) — DB 자리가 없는 manual 샷만, 저장된 배치가 있을 때만.
+          const anySavedLayout =
+            (scenesRes.data ?? []).some((row) => !!row.canvas_position) ||
+            (shotsRes.data ?? []).some((row) => !!row.canvas_position)
+          const unsavedAddedShotIds = new Set(
+            (shotsRes.data ?? [])
+              .filter((row) => row.shot_id && !row.canvas_position && (row as { source?: unknown }).source === 'manual')
+              .map((row) => row.shot_id as string),
+          )
+          const shotOrder = (shotsRes.data ?? []).map((row) => row.shot_id as string).filter(Boolean)
+          let firstPlaced = new Map<string, XYPosition>()
 
           set((s) => {
             if (s.projectId !== projectId || hydrationEpoch !== hydrationToken) return {}
@@ -2368,8 +2380,33 @@ export const useDirectorCanvasStore = create<DirectorCanvasState>()(
               }
             }
 
+            // 결정 14: 처음 놓이는 사람이 더한 샷 카드 — 저장된 배치의 그 씬 줄 맨 아래에 놓는다(아래에서 그 카드 자리만 저장).
+            //   막 옮겨 저장을 기다리는 카드 · 다시 읽는 사이 옮긴 카드는 건드리지 않는다.
+            firstPlaced = firstPlacements({
+              nodes,
+              anySaved: anySavedLayout,
+              unsavedAddedShotIds,
+              order: shotOrder,
+              skip: new Set(
+                nodes
+                  .filter((node) => pendingPositionSaves.has(node.id) || !positionMatchesHydrationSnapshot(node, localSnapshot.get(node.id)))
+                  .map((node) => node.id),
+              ),
+              sizing: canvasCardSizing(),
+            })
+            if (firstPlaced.size > 0) {
+              nodes = nodes.map((node) => {
+                const position = firstPlaced.get(node.id)
+                return position ? { ...node, position } : node
+              })
+            }
+
             return { nodes, edges, lastSavedAt: Date.now() }
           })
+          // 결정 14: 첫 자리를 정한 카드 하나하나의 자리만 저장한다(끌기와 같은 길). 다른 카드는 쓰지 않는다.
+          if (get().projectId === projectId && hydrationEpoch === hydrationToken) {
+            for (const nodeId of firstPlaced.keys()) get().persistNodePosition(nodeId)
+          }
           // Director 고친 글 — 못 올린 글 · 처음 맞춤 글을 바로 올리고, 칸이 있는 행을 읽었으면 이 프로젝트를 "처음 맞춤 끝"으로 적는다.
           if (get().projectId === projectId && hydrationEpoch === hydrationToken) {
             for (const writerShotId of directorPromptUploads) {
