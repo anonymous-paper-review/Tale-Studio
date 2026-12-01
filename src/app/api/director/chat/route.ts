@@ -189,7 +189,7 @@ JSON block must be the LAST element.
 
 \`\`\`json
 {"updates":[
-  {"type":"addShot","sceneId":"dn_xxx","story":"주인공이 강을 바라본다.","tempId":"H1"},
+  {"type":"addShot","sceneId":"dn_xxx","story":"주인공이 강을 바라본다.","characters":["hero"],"tempId":"H1"},
   {"type":"setCamera","id":"H1","camera":{"horizontal":0,"vertical":0,"pan":-2,"tilt":0,"roll":0,"zoom":3}},
   {"type":"setCameraPreset","id":"H1","preset":{"brand":"cooke","focalLength":85,"aperture":2,"whiteBalance":3200}}
 ]}
@@ -336,33 +336,62 @@ function validatePreset(p: unknown): Record<string, unknown> | undefined {
   return Object.keys(out).length > 0 ? out : undefined
 }
 
-/**
- * 새 샷 인물(오너 2026-12-01 결정 12) — 그 씬 인물 목록(화면이 보낸 sceneCast) 안의 id 만 남긴다.
- * 빈 목록은 "사람 없는 샷"으로 그대로(#w-b), 준 이름이 모두 목록 밖이면 칸을 빼 보드 [+ 샷 추가]처럼 씬 인물을 물려받게 한다(혼자 정한 것 12c).
- * 목록을 모르는 요청(옛 화면)은 받은 id 그대로.
- */
-function pickShotCharacters(raw: unknown, cast: ReadonlySet<string> | undefined): string[] | undefined {
-  if (!Array.isArray(raw)) return undefined
-  if (raw.length === 0) return []
-  const ids = [...new Set(raw.flatMap((id) => {
-    const value = asNonEmptyString(id)
-    return value ? [value] : []
-  }))]
-  const kept = cast ? ids.filter((id) => cast.has(id)) : ids
-  return kept.length > 0 ? kept : undefined
+/** 한 씬의 인물 목록(화면이 보낸 것) — id 와, 보이는 이름 → 그 이름의 id 들. */
+interface SceneCastList {
+  ids: ReadonlySet<string>
+  idsByName: ReadonlyMap<string, readonly string[]>
 }
 
-/** 씬 노드 id → 그 씬 인물 id 목록(화면이 보낸 것). 화면이 목록을 보냈는데 그 씬이 없으면 빈 목록 — 모르는 씬의 이름은 거른다. */
-function sceneCastOf(sceneCast: unknown): ((sceneId: unknown) => ReadonlySet<string> | undefined) {
+/** 이름 맞추기 열쇠 — 앞뒤 빈칸 · 겹친 빈칸 · 대소문자 차이는 같은 이름으로 본다. */
+const castNameKey = (value: string) => value.normalize('NFC').trim().replace(/\s+/g, ' ').toLowerCase()
+
+/**
+ * 새 샷 인물(오너 2026-12-01 결정 12) — 그 씬 인물 목록(화면이 보낸 sceneCast) 안의 사람만 남긴다.
+ * id 가 아니면 보이는 이름으로 그 씬 목록에서 맞춘다 — 그 씬에 그 이름이 한 사람일 때만(혼자 정한 것 12d, 검토 rev-director-r2 2-2).
+ * 빈 목록은 "사람 없는 샷"으로 그대로(#w-b), 남은 사람이 없으면 칸을 뺀다 — 화면이 그 씬 인물 목록을 물려준다(12c).
+ * 목록을 모르는 요청(옛 화면)은 받은 id 그대로.
+ */
+function pickShotCharacters(raw: unknown, cast: SceneCastList | undefined): string[] | undefined {
+  if (!Array.isArray(raw)) return undefined
+  if (raw.length === 0) return []
+  const given = raw.flatMap((id) => {
+    const value = asNonEmptyString(id)
+    return value ? [value] : []
+  })
+  const kept = cast
+    ? given.flatMap((value) => {
+      if (cast.ids.has(value)) return [value]
+      const named = cast.idsByName.get(castNameKey(value))
+      return named?.length === 1 ? [named[0]] : []
+    })
+    : given
+  const ids = [...new Set(kept)]
+  return ids.length > 0 ? ids : undefined
+}
+
+/**
+ * 씬 노드 id → 그 씬 인물 목록(화면이 보낸 것). 화면이 목록을 보냈는데 그 씬이 없으면 빈 목록 — 모르는 씬의 이름은 거른다.
+ * castNames(인물 id → 보이는 이름)를 같이 보냈으면 이름으로도 찾는다(12d). 옛 화면은 이름을 안 보낸다 — id 로만 맞춘다.
+ */
+function sceneCastOf(sceneCast: unknown, castNames?: unknown): ((sceneId: unknown) => SceneCastList | undefined) {
   if (!sceneCast || typeof sceneCast !== 'object' || Array.isArray(sceneCast)) return () => undefined
   const table = sceneCast as Record<string, unknown>
+  const names = castNames && typeof castNames === 'object' && !Array.isArray(castNames) ? castNames as Record<string, unknown> : {}
   return (sceneId) => {
-    const ids = typeof sceneId === 'string' ? table[sceneId] : undefined
-    return new Set(Array.isArray(ids) ? ids.filter((id): id is string => typeof id === 'string') : [])
+    const listed = typeof sceneId === 'string' ? table[sceneId] : undefined
+    const ids = new Set(Array.isArray(listed) ? listed.filter((id): id is string => typeof id === 'string') : [])
+    const idsByName = new Map<string, string[]>()
+    for (const id of ids) {
+      const name = asNonEmptyString(names[id])
+      if (!name) continue
+      const key = castNameKey(name)
+      idsByName.set(key, [...(idsByName.get(key) ?? []), id])
+    }
+    return { ids, idsByName }
   }
 }
 
-function validateCanvasUpdates(raw: unknown[], castOf: (sceneId: unknown) => ReadonlySet<string> | undefined = () => undefined): unknown[] {
+function validateCanvasUpdates(raw: unknown[], castOf: (sceneId: unknown) => SceneCastList | undefined = () => undefined): unknown[] {
   const out: unknown[] = []
   for (const u of raw) {
     const rec = asObj(u)
@@ -586,7 +615,7 @@ function validateCanvasUpdates(raw: unknown[], castOf: (sceneId: unknown) => Rea
   return out
 }
 
-function parseAgenticResponse(text: string, locale: AppLocale, sceneCast?: unknown): {
+function parseAgenticResponse(text: string, locale: AppLocale, sceneCast?: unknown, castNames?: unknown): {
   reply: string
   updates: unknown[]
   parseStatus: string
@@ -594,8 +623,8 @@ function parseAgenticResponse(text: string, locale: AppLocale, sceneCast?: unkno
   validUpdateCount: number
 } {
   // 펜스 추출·복구·유출 방어·신호·부분 적용 안내는 공용 가드가 담당(#p4-json-guard).
-  //   새 샷 인물은 화면이 보낸 씬 인물 목록으로 거른다(결정 12).
-  const castOf = sceneCastOf(sceneCast)
+  //   새 샷 인물은 화면이 보낸 씬 인물 목록으로 거른다(결정 12) — 보이는 이름도 그 목록에서 맞춘다(12d).
+  const castOf = sceneCastOf(sceneCast, castNames)
   const { reply, updates, raw, status } = parseFencedUpdates(
     text,
     'director/chat',
@@ -653,6 +682,7 @@ export async function POST(req: Request) {
       chatTools: toolsEnabled,
       toolMessages,
       sceneCast,
+      castNames,
     } = await req.json()
 
     if (!message || typeof message !== 'string') {
@@ -737,7 +767,7 @@ export async function POST(req: Request) {
         parseStatus,
         rawUpdateCount,
         validUpdateCount,
-      } = parseAgenticResponse(text, projectLocale ?? parseAppLocale(uiLocale) ?? 'en', sceneCast)
+      } = parseAgenticResponse(text, projectLocale ?? parseAppLocale(uiLocale) ?? 'en', sceneCast, castNames)
       const trace = buildChatTrace({
         traceId,
         stage: 'director',

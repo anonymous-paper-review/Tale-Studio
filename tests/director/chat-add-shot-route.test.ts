@@ -66,12 +66,12 @@ describe('Director 채팅 서버의 샷 만들기', () => {
 })
 
 describe('Director 채팅 서버의 새 샷 인물(결정 12)', () => {
-  async function addShotWith(characters: unknown, sceneCast: Record<string, string[]> | undefined): Promise<Record<string, unknown>> {
+  async function addShotWith(characters: unknown, sceneCast: Record<string, string[]> | undefined, castNames?: Record<string, string>): Promise<Record<string, unknown>> {
     mocks.llmChat.mockResolvedValue(`Okay.\n\n\`\`\`json\n${JSON.stringify({ updates: [{ type: 'addShot', sceneId: 'dn_sc2', story: '수민이 휴대폰을 집어 든다.', beforeShotId: 'dn_sh3', characters }] })}\n\`\`\``)
     const response = await POST(new Request('http://test/api/director/chat', {
       method: 'POST',
       headers: { 'content-type': 'application/json' },
-      body: JSON.stringify({ message: '샷3 앞에 수민이 핸드폰을 집어드는 샷 만들어줘', canvasContext: '## Director Canvas', ...(sceneCast ? { sceneCast } : {}) }),
+      body: JSON.stringify({ message: '샷3 앞에 수민이 핸드폰을 집어드는 샷 만들어줘', canvasContext: '## Director Canvas', ...(sceneCast ? { sceneCast } : {}), ...(castNames ? { castNames } : {}) }),
     }))
     return ((await response.json()) as { updates: Array<Record<string, unknown>> }).updates[0]
   }
@@ -95,5 +95,24 @@ describe('Director 채팅 서버의 새 샷 인물(결정 12)', () => {
     expect(system).toContain('"characters"')
     expect(system).toContain('seen on screen')
     expect(system).toContain('voices heard off-screen')
+  })
+
+  // 왜: 검토 rev-director-r2 2-2 — 맥락 줄은 "id (이름)"이라 모델이 이름("박수민")을 쓰면 모두 목록 밖이 되어 Lumi 가 고른 사람이 버려졌다.
+  //   같은 이름이 둘이면 누구인지 알 수 없어 맞추지 않는다(혼자 정한 것 12d).
+  it('Lumi 가 새 샷 인물을 id 대신 보이는 이름("박수민")으로 주면 그 씬 목록에서 이름이 같은 사람으로 맞추고, 그 씬에 같은 이름이 둘이면 맞추지 않는다', async () => {
+    const NAMES = { park_su_min: '박수민', dispatcher: '911 상담원' }
+    expect((await addShotWith(['박수민'], CAST, NAMES)).characters).toEqual(['park_su_min'])
+    expect((await addShotWith([' 박수민 ', 'dispatcher', '911 상담원'], CAST, NAMES)).characters).toEqual(['park_su_min', 'dispatcher'])
+    const twins = { dn_sc2: ['park_su_min', 'park_su_min_2'] }
+    expect(await addShotWith(['박수민'], twins, { park_su_min: '박수민', park_su_min_2: '박수민' })).not.toHaveProperty('characters')
+  })
+
+  // 왜: 검토 rev-director-r2 2-2 — 안내 예시의 샷 만들기에 인물 칸이 없어 모델이 칸을 빠뜨리기 쉬웠다(혼자 정한 것 12e).
+  it('채팅 안내의 샷 만들기 예시에도 인물 칸(characters)이 있다', async () => {
+    await addShotWith(['park_su_min'], CAST)
+    const system = String(mocks.llmChat.mock.calls[0][0])
+    const example = system.split('\n').find((line) => line.includes('"type":"addShot","sceneId":"dn_xxx"'))
+    expect(example).toBeDefined()
+    expect(example).toContain('"characters":[')
   })
 })

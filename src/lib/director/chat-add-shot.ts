@@ -31,25 +31,41 @@ export interface SceneCastMember {
   name: string
 }
 
+type CastManifest = {
+  scenes: ReadonlyArray<{ sceneId: string; charactersPresent?: readonly string[] }>
+  characters?: ReadonlyArray<{ characterId: string; name: string }>
+} | null | undefined
+
+/** 그 씬 등장 목록 중 인물 표(characters)에 있는 사람(id · 이름) — 등장 목록에 섞인 소품(휴대폰 · 쪽지 · 시계)은 뺀다(혼자 정한 것 12a). 없는 씬이면 null. */
+function scenePeople(manifest: CastManifest, sceneId: string): SceneCastMember[] | null {
+  const scene = manifest?.scenes.find((candidate) => candidate.sceneId === sceneId)
+  if (!scene) return null
+  const people = new Map((manifest?.characters ?? []).map((character) => [character.characterId, character.name]))
+  return [...new Set(scene.charactersPresent ?? [])].flatMap((id) => (people.has(id) ? [{ id, name: people.get(id)! }] : []))
+}
+
 /**
  * 씬 노드 id → 그 씬 인물 목록(결정 12) — Director 채팅 맥락의 "cast:" 줄과 서버 거르기에 같이 싣는다.
- * 그 씬 등장 목록 중 인물 표(characters)에 있는 것만 — 등장 목록에 섞인 소품(휴대폰 · 쪽지 · 시계)은 뺀다(혼자 정한 것 12a).
+ * 그 씬 등장 목록 중 인물 표(characters)에 있는 것만 — 등장 목록에 섞인 소품은 뺀다(혼자 정한 것 12a).
  * 목소리만 나오는 인물은 가를 자료가 없어 싣고, 화면에 보이는 사람만 고르라는 것은 모델 안내가 맡는다(12b).
  */
-export function directorSceneCast(
-  nodes: readonly DirectorNode[],
-  manifest: { scenes: ReadonlyArray<{ sceneId: string; charactersPresent?: readonly string[] }>; characters?: ReadonlyArray<{ characterId: string; name: string }> } | null | undefined,
-): Map<string, SceneCastMember[]> {
-  const people = new Map((manifest?.characters ?? []).map((character) => [character.characterId, character.name]))
+export function directorSceneCast(nodes: readonly DirectorNode[], manifest: CastManifest): Map<string, SceneCastMember[]> {
   const cast = new Map<string, SceneCastMember[]>()
   for (const node of nodes) {
     if (!isSceneData(node.data) || !node.data.writerSceneId) continue
-    const sceneId = node.data.writerSceneId
-    const scene = manifest?.scenes.find((candidate) => candidate.sceneId === sceneId)
-    if (!scene) continue
-    cast.set(node.id, [...new Set(scene.charactersPresent ?? [])].flatMap((id) => (people.has(id) ? [{ id, name: people.get(id)! }] : [])))
+    const people = scenePeople(manifest, node.data.writerSceneId)
+    if (people) cast.set(node.id, people)
   }
   return cast
+}
+
+/**
+ * Lumi 가 인물을 주지 않았거나(서버가 목록 밖 이름을 모두 걸러 칸이 빠진 것 포함) 새 샷이 물려받는 인물 — 채팅에 실은 그 씬 인물 목록(사람만, 소품 빼고).
+ * 인물 표가 비어 사람을 가를 수 없으면 undefined: 칸을 비워 보드 [+ 샷 추가]처럼 씬 등장 목록을 물려받는다(혼자 정한 것 12c · 12f, 검토 rev-director-r2 2-2).
+ */
+export function inheritedShotPeople(manifest: CastManifest, sceneId: string): string[] | undefined {
+  if ((manifest?.characters ?? []).length === 0) return undefined
+  return scenePeople(manifest, sceneId)?.map((member) => member.id)
 }
 
 export type DirectorShotPlace =
@@ -244,10 +260,12 @@ export async function placeDirectorChatShots(
       events.push({ line: translate(ctx.locale, "I couldn't find where to put the new shot, so I didn't add it. Tell me the shot number, like 'before shot 3'.") })
       continue
     }
+    // 인물은 Lumi 가 고른 것(서버가 그 씬 인물 목록으로 거름 — 결정 12). 안 골랐거나 모두 목록 밖이었으면 그 씬 인물 목록(사람만, 소품 빼고)을 물려받는다(12c).
+    //   인물 표가 비어 사람을 가를 수 없으면 칸을 비워 보드처럼 씬 등장 목록을 물려받는다(12f).
+    const characters = update.characters ?? inheritedShotPeople(writer.sceneManifest, place.writerSceneId)
     const shotId = await writer.addShot(place.writerSceneId, {
       afterShotId: place.afterShotId,
-      // 인물은 Lumi 가 고른 것(서버가 그 씬 인물 목록으로 거름 — 결정 12). 안 골랐으면 칸을 비워 보드처럼 씬 인물을 물려받는다.
-      fields: { actionDescription: storyOf(update), ...(update.characters ? { characters: update.characters } : {}) },
+      fields: { actionDescription: storyOf(update), ...(characters ? { characters } : {}) },
       origin: 'chat',
     })
     if (!shotId) {

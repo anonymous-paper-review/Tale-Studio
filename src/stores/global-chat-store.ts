@@ -3916,6 +3916,8 @@ export const useGlobalChatStore = create<GlobalChatState>((set, get) => ({
           uiLocale: useLocaleStore.getState().locale,
           canvasContext,
           sceneCast: Object.fromEntries([...sceneCast].map(([sceneNodeId, members]) => [sceneNodeId, members.map((member) => member.id)])),
+          // 그 인물들의 보이는 이름 — Lumi 가 id 대신 이름("박수민")을 쓰면 서버가 그 씬 목록에서 맞춘다(혼자 정한 것 12d).
+          castNames: Object.fromEntries([...sceneCast.values()].flat().map((member) => [member.id, member.name])),
           // 서버가 projects.locale 을 조회해 응답 언어를 강제할 수 있게 전달(#i18n-s5-batch6-chat).
           projectId,
         }
