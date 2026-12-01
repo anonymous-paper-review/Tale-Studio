@@ -61,6 +61,27 @@ export function recordModerationPass(
 }
 
 /**
+ * 시트를 돕는 장면 글자 줄(2026-12-01 결정 11)만 검사에 걸려 그 줄을 빼고 그렸을 때 — 거절처럼 관측 기록에 남긴다
+ * (검토 rev-other-r2 5-2: 서버 로그는 하루만 남는다). 거절 이벤트와 이름을 나눈다 — 그림은 나갔으니 거절 수에 섞지 않는다.
+ * 그 줄의 글은 싣지 않는다(샷 id · 사유 · 판정 · 검사 id만). 판정이 없는 까닭(검사 장애 등)이면 판정 · 검사 id 는 null.
+ * 기록은 fire-and-forget: 관측 실패가 생성을 막거나 늦추면 안 된다.
+ */
+export function recordSceneWritingDropped(
+  cause: unknown,
+  ctx: ModerationRejectionContext & { shotId: string; reason: string },
+): void {
+  const blocked = cause instanceof ModerationBlockedError ? cause : null
+  void recordWriterObservabilityEvent(ctx.projectId, 'generation_submit_scene_writing_dropped', {
+    kind: ctx.kind,
+    shotId: ctx.shotId,
+    reason: ctx.reason,
+    decision: blocked?.decision ?? null,
+    moderationId: blocked?.moderationId ?? null,
+    userId: ctx.userId ?? null,
+  })
+}
+
+/**
  * 검사 거절·장애만 표준 응답으로 옮긴다. 그 밖의 오류는 null — 호출부가 기존 오류 경로로 계속 처리한다.
  * 기록은 fire-and-forget: 관측 실패가 응답을 늦추거나 바꾸면 안 된다.
  */

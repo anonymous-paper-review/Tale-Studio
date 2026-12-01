@@ -19,7 +19,7 @@ import {
 } from '@/lib/generation-jobs'
 import { falImageSubmit } from '@/lib/writer/llm/fal'
 import { ModerationBlockedError, assertUserTextAllowed, moderatedSubmitInput } from '@/lib/moderation/creem'
-import { moderationRejectionResponse, recordModerationPass } from '@/lib/api/moderation'
+import { moderationRejectionResponse, recordModerationPass, recordSceneWritingDropped } from '@/lib/api/moderation'
 import { isDefiniteSubmitRejection } from '@/lib/fal/submit-rejection'
 import { resolveWebhookUrl } from '@/lib/fal/webhook-url'
 import { resolveStyleAnchor } from '@/lib/style-anchor'
@@ -581,29 +581,34 @@ export async function POST(req: NextRequest) {
           break
         }
         // 줄을 하나씩 본다 — 걸린(또는 확인 못 한) 줄만 뺀다. 하나씩은 다 통과하면 함께 걸린 것이라 이 시트의 줄을 모두 뺀다.
-        const blocked = new Set<number>()
+        //   칸마다 뺀 까닭(그 검사의 오류)을 같이 들고 있다가 관측 기록에 판정만 싣는다(검토 rev-other-r2 5-2).
+        const blocked = new Map<number, unknown>()
         for (const [i, line] of sceneWriting.entries()) {
           if (!line) continue
           try {
             await assertUserTextAllowed([line], moderationCtx)
-          } catch {
-            blocked.add(i)
+          } catch (lineError) {
+            blocked.set(i, lineError)
           }
         }
-        if (!blocked.size) sceneWriting.forEach((line, i) => { if (line) blocked.add(i) })
-        for (const i of blocked) sceneWriting[i] = null
+        if (!blocked.size) sceneWriting.forEach((line, i) => { if (line) blocked.set(i, e) })
+        for (const i of blocked.keys()) sceneWriting[i] = null
         moderation = base
         // 남은 줄은 함께 다시 본다 — 그림 요청에 실리는 글 그대로 통과한 기록을 남긴다. 걸리면 남은 줄도 뺀다.
         if (sceneWriting.some(Boolean)) {
           try {
             moderation = await checkSheetText(keptLines())
-          } catch {
-            sceneWriting.forEach((line, i) => { if (line) blocked.add(i) })
+          } catch (togetherError) {
+            sceneWriting.forEach((line, i) => { if (line) blocked.set(i, togetherError) })
             sceneWriting.fill(null)
           }
         }
-        for (const i of [...blocked].sort((a, b) => a - b)) skippedSceneWriting.push({ shotId: group[i].shot_id, reason: 'scene_writing_blocked' })
-        console.warn('[director/generate-storyboard-batch] scene writing lines left out after moderation:', [...blocked].map((i) => group[i].shot_id).join(','))
+        for (const [i, cause] of [...blocked].sort(([a], [b]) => a - b)) {
+          skippedSceneWriting.push({ shotId: group[i].shot_id, reason: 'scene_writing_blocked' })
+          // 거절처럼 관측 기록에도 남긴다 — 서버 로그는 하루만 남는다. 그 줄의 글은 싣지 않는다.
+          recordSceneWritingDropped(cause, { ...moderationCtx, shotId: group[i].shot_id, reason: 'scene_writing_blocked' })
+        }
+        console.warn('[director/generate-storyboard-batch] scene writing lines left out after moderation:', [...blocked.keys()].map((i) => group[i].shot_id).join(','))
       }
       const prompt = sheetPrompt(sceneWriting)
 

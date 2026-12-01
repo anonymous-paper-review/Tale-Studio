@@ -6,6 +6,7 @@ const mocks = vi.hoisted(() => ({
   reserveGenerationJob: vi.fn(),
   resolveStyleAnchor: vi.fn(),
   assertUserTextAllowed: vi.fn(),
+  recordEvent: vi.fn(async () => undefined),
 }))
 
 vi.mock('@/lib/supabase/admin', () => ({ supabaseAdmin: { from: mocks.from } }))
@@ -37,6 +38,11 @@ vi.mock('@/lib/director/storyboard-strip', async (importOriginal) => ({
   composeRoughReferenceGrid: async () => Buffer.from('grid'),
 }))
 vi.mock('@/lib/storage/media', () => ({ mediaUpload: async () => ({ error: null }), mediaPublicUrl: (path: string) => `https://media.test/${path}` }))
+// 관측 기록(거절 · 통과 기록이 가는 곳)에 무엇이 남는지 본다.
+vi.mock('@/lib/writer/debug-events', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/lib/writer/debug-events')>()),
+  recordWriterObservabilityEvent: mocks.recordEvent,
+}))
 
 import { POST } from '@/app/api/director/generate-storyboard-batch/route'
 import { ModerationBlockedError } from '@/lib/moderation/creem'
@@ -142,5 +148,24 @@ describe('검토 뒤 고침 — 장면 글자 줄이 내용 검사에 걸리면 
     const response = await POST(request())
     expect(response.status).toBe(400)
     expect(mocks.reserveGenerationJob).not.toHaveBeenCalled()
+  })
+})
+
+describe('검토 뒤 고침 2 — 뺀 장면 글자 줄의 관측 기록 (rev-other-r2 5-2)', () => {
+  it('장면 글자 줄을 내용 검사 때문에 빼면 거절처럼 관측 기록을 남긴다 — 샷 이름과 사유만 남기고 그 줄의 글은 남기지 않는다', async () => {
+    // 왜(검토 5-2): 줄을 뺀 사실이 하루만 남는 서버 로그에만 있어, 오너가 "이 칸 쪽지에 글자가 안 나왔다"고 물으면 나중에 찾거나 셀 수 없었다.
+    mocks.assertUserTextAllowed.mockImplementation(async (texts: Array<string | null | undefined>) => {
+      if (texts.includes(SIGN)) throw new ModerationBlockedError('flag', 'mod_1')
+      return { decision: 'allow', id: 'mod_ok', checked_at: '2026-12-01T00:00:00.000Z', chars: 10 }
+    })
+    expect((await POST(request())).status).toBe(200)
+    const events = mocks.recordEvent.mock.calls as unknown as Array<[string, string, Record<string, unknown>]>
+    const dropped = events.filter(([, event]) => event === 'generation_submit_scene_writing_dropped')
+    expect(dropped).toEqual([
+      [PROJECT_ID, 'generation_submit_scene_writing_dropped', { kind: 'storyboard_real_grid', shotId: 'sh_01_03', reason: 'scene_writing_blocked', decision: 'flag', moderationId: 'mod_1', userId: 'user-1' }],
+    ])
+    expect(JSON.stringify(dropped)).not.toContain('GO AWAY')
+    // 시트는 그려졌으므로 "아무것도 안 그린" 거절 기록은 남기지 않는다 — 거절 수가 부풀지 않게.
+    expect(events.map(([, event]) => event)).not.toContain('generation_submit_rejected_content_policy')
   })
 })
