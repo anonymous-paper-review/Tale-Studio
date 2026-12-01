@@ -277,6 +277,7 @@ const MAKE_VERB = new Set([
   '해', '해줘', '해줘요', '해주세요', '해주고', '해요', '하자', '하고', '돌려', '돌려줘', '뽑아', '뽑아줘', '가자', '고고', 'ㄱㄱ', // i18n-ok: 사용자 말을 읽는 낱말 목록 자체
   '부탁해', '부탁해요', '부탁할게', '부탁할게요', '부탁드려요', '부탁드립니다', // i18n-ok: 사용자 말을 읽는 낱말 목록 자체
   'make', 'generate', 'create', 'start', 'proceed', 'go', 'do', 'run', 'render', 'produce',
+  'remake', 'redo', 'regenerate', // 한국어 "다시 만들어줘"와 같게(검토 rev-director-r2 1-1) // i18n-ok: 사용자 말을 읽는 낱말 목록 자체
 ]) // i18n-ok: 사용자 말을 읽는 낱말 목록 자체
 /** 뜻을 바꾸지 않는 말 — 대답 · 그대로 · 바로 · 영상 · 그거 · please 같은 말. */ // i18n-ok: 사용자 말을 읽는 낱말 목록 자체
 const MAKE_FILLER = new Set([
@@ -286,6 +287,7 @@ const MAKE_FILLER = new Set([
   '새로', '새', '테이크', '테이크를', 'take', '줘', '주세요', // i18n-ok: 사용자 말을 읽는 낱말 목록 자체
   'yes', 'yeah', 'yep', 'sure', 'ok', 'okay', 'alright', 'fine', 'please', 'ahead', 'it', 'them', 'the', 'a', 'video', 'videos', 'now', 'just', 'as', 'is',
   'and', 'then', 'this', 'that', 'these', 'those', 'one', 'new', 'right', 'away', 'sounds', 'good', "let's", 'lets', 'for', 'me',
+  'again', // "다시"처럼 뜻을 바꾸지 않는다(검토 rev-director-r2 1-1) // i18n-ok: 사용자 말을 읽는 낱말 목록 자체
 ]) // i18n-ok: 사용자 말을 읽는 낱말 목록 자체 — 범위를 바꾸는 말(다 · 모두 · 전부 · all)은 넣지 않는다("영상 다 다시 만들어줘"는 새 부탁).
 /** 만들지 말라는 말 — 하지 마 · 만들지 마 · 안 해 · 않아 · 취소 · 아니 · 그만 · 멈춰 · 보류 · 나중 · 기다려 · don't · no · cancel …(만드는 낱말이 들어 있어도 받지 않는다). */ // i18n-ok: 사용자 말을 읽는 낱말 목록 자체
 const MAKE_NEGATION = /지\s*마|말아|안\s*(?:해|만들|할|돼|되)|않|취소|아니|그만|멈춰|중지|보류|나중|기다려|\b(?:no|not|don'?t|never|cancel|stop|wait|later|hold)\b/i // i18n-ok: 사용자 말을 읽는 낱말 목록 자체

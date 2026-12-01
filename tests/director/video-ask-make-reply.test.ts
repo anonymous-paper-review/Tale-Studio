@@ -122,6 +122,21 @@ describe('혼자 정한 것', () => {
     expect(runShots()).toEqual(['s3'])
   })
 
+  it('영어로 다시 만들라는 말("make it again" · "remake it" · "redo it" · "regenerate the video")도 한국어 "다시 만들어줘"처럼 "yes"로 받는다', async () => {
+    // 왜: 검토(rev-director-r2 1-1) — 한국어 "다시 만들어줘"는 받는데 영어 "make it again" · "remake it"은 받지 않아 같은 대답이 화면 언어에 따라 갈렸다.
+    await askShot3()
+    await chat.getState().sendMessage('make it again')
+    expect(runShots()).toEqual(['s3'])
+    const asked = new Set([3])
+    for (const said of ['다시 만들어줘', 'make it again', 'remake it', 'redo it', 'regenerate the video', 'Remake shot 3', 'please redo it now', 'make the video again']) {
+      expect(saysMakeIt(said, asked), said).toBe(true)
+    }
+    // 물음표 · 부정어 · 범위를 바꾸는 말 · 다른 샷 · 바꿀 점 · 만드는 낱말이 없는 말은 여전히 받지 않는다.
+    for (const said of ['make it again?', "don't remake it", 'remake them all', 'regenerate shot 2', 'remake it darker', 'again']) {
+      expect(saysMakeIt(said, asked), said).toBe(false)
+    }
+  })
+
   it('만들라는 말을 받는 것은 Director 영상 되묻기에서만이다 — 다른 확인(Take 카드 등)은 지금처럼 승인 말만 받는다', async () => {
     // 왜: 오너 결정 8 은 영상 되묻기 한 곳이다. 확인 카드의 승인 낱말까지 넓히면 사람이 고르지 않은 카드가 승인될 수 있다.
     expect(isApprovalUtterance('그대로 해주고 영상 생성해줘')).toBe(false)
