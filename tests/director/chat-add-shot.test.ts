@@ -367,3 +367,42 @@ describe('Director 채팅으로 샷 만들기 — 검토 rev-director 4 · 5 · 
     expect(polled.jobIds).toEqual([])
   })
 })
+
+describe('Director 채팅으로 만든 새 샷의 인물(결정 12)', () => {
+  // 씬 2 등장 목록에 사람 · 목소리만 나오는 사람 · 소품이 섞여 있다(운영 903c010a sc_02 와 같은 꼴).
+  const castManifest = () => ({
+    scenes: [scene('sc_01', 0), { ...scene('sc_02', 1), charactersPresent: ['park_su_min', 'dispatcher', 'sumin_smartphone'] }],
+    characters: [
+      { characterId: 'park_su_min', name: '박수민', role: 'protagonist', description: '', fixedPrompt: '', referenceImages: [] },
+      { characterId: 'dispatcher', name: '911 상담원', role: 'supporting', description: '', fixedPrompt: '', referenceImages: [] },
+    ],
+    locations: [],
+  })
+  beforeEach(() => {
+    writer.setState({ sceneManifest: castManifest() as never })
+  })
+  const chatBody = () => calls.find((c) => c.url.startsWith('/api/director/chat'))?.body ?? {}
+
+  // 왜: 오너 결정 12 — 운영 사례에서 새 샷이 씬 인물 전부(상담원 · 휴대폰까지)를 물려받아 러프에 인물이 여럿 그려졌다. Lumi 가 이야기에 나오는 사람만 고른다.
+  it('Director 채팅으로 만든 새 샷은 Lumi 가 고른 인물만 갖는다', async () => {
+    await ask('샷3 앞에 수민이 핸드폰을 집어드는 샷 만들어줘', [
+      { type: 'addShot', sceneId: nodeIds.sc_02, story: '수민이 바닥의 휴대폰을 집어 든다.', beforeShotId: nodeIds.sh_02_03, characters: ['park_su_min'] },
+    ])
+    expect(db.inserts[0]).toEqual(expect.objectContaining({ shot_id: 'sh_02_04', characters: ['park_su_min'] }))
+  })
+
+  // 왜: Lumi 가 인물을 고르지 않았으면 지금과 같게 — 보드 [+ 샷 추가]처럼 씬 인물을 물려받는다(혼자 정한 것 12c).
+  it('Lumi 가 인물을 고르지 않으면 보드 [+ 샷 추가]처럼 씬 인물을 물려받는다', async () => {
+    await ask('샷3 앞에 샷 만들어줘', [{ type: 'addShot', sceneId: nodeIds.sc_02, story: '수민이 숨을 고른다.', beforeShotId: nodeIds.sh_02_03 }])
+    expect(db.inserts[0]).toEqual(expect.objectContaining({ characters: ['park_su_min', 'dispatcher', 'sumin_smartphone'] }))
+  })
+
+  // 왜: 씬 등장 목록에 소품이 섞여 있다 — 소품은 사람이 아니라 고를 목록에서 뺀다. 목록은 맥락 글과 서버 거르기에 같이 싣는다(혼자 정한 것 12a).
+  it('채팅에 싣는 씬 인물 목록은 그 씬 등장 목록 중 인물 표에 있는 인물뿐이다 — 소품은 빠진다', async () => {
+    await ask('샷3 앞에 샷 만들어줘', [])
+    const body = chatBody() as { sceneCast?: Record<string, string[]>; canvasContext?: string }
+    expect(body.sceneCast?.[nodeIds.sc_02]).toEqual(['park_su_min', 'dispatcher'])
+    expect(body.canvasContext).toContain('cast: park_su_min (박수민), dispatcher (911 상담원)')
+    expect(body.canvasContext).not.toContain('sumin_smartphone (')
+  })
+})

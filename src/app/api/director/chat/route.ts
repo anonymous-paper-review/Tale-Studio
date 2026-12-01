@@ -104,7 +104,7 @@ Each update follows one of these shapes. Use exact id from canvas context. For n
 
 Non-destructive (direct execution — the app runs these at once):
 1. {"type":"addScene","label":"...","location":"...","timeOfDay":"...","mood":"...","description":"...","tempId":"S1"}
-2. {"type":"addShot","sceneId":"<sceneId|tempId>","story":"...","beforeShotId":"<shotId>","tempId":"H1"}  (see <add_shot_rule>; "label" and "prompt" are only for a scene made in Director)
+2. {"type":"addShot","sceneId":"<sceneId|tempId>","story":"...","characters":["<castId>"],"beforeShotId":"<shotId>","tempId":"H1"}  (see <add_shot_rule>; "label" and "prompt" are only for a scene made in Director)
 3. {"type":"updateScene","id":"<id>","patch":{"label":"...","location":"...","timeOfDay":"...","mood":"...","description":"..."}}
 4. {"type":"updateShot","id":"<id>","patch":{"label":"...","prompt":"...","provider":"happy-horse"|"seedance"|"seedance-2.5"|"kling-o3"|"veo"|"h3-max"|"h3-max-turbo"}}
 5. {"type":"addVideoTake","shotId":"<id>","override":{"prompt":"...","camera":{...},"lighting":{...},"cameraPreset":{...}},"tempId":"V1"}
@@ -138,6 +138,7 @@ Destructive — opens confirmation modal (NOT immediate):
 - When the user names a place, give it with the exact [id] of the shot they named: "before Shot 3" or "샷 3 앞에" → "beforeShotId": that shot's id. "after Shot 3" or "샷 3 뒤에" → "afterShotId": that shot's id. Give only one of the two. With no place, the shot goes to the end of that scene.
 - Put in "sceneId" the scene of the shot you place it next to.
 - "story": what happens in the new shot, one or two sentences in the conversation language. The storyboard card shows it.
+- "characters": the ids of the people seen on screen in the new shot, taken from the cast line of that scene in the node tree. Leave out voices heard off-screen and objects. Give [] when no person is seen.
 - Never state the new shot's number and never say where it lands on the board: the app counts it and tells the user.
 </add_shot_rule>
 
@@ -335,7 +336,33 @@ function validatePreset(p: unknown): Record<string, unknown> | undefined {
   return Object.keys(out).length > 0 ? out : undefined
 }
 
-function validateCanvasUpdates(raw: unknown[]): unknown[] {
+/**
+ * 새 샷 인물(오너 2026-12-01 결정 12) — 그 씬 인물 목록(화면이 보낸 sceneCast) 안의 id 만 남긴다.
+ * 빈 목록은 "사람 없는 샷"으로 그대로(#w-b), 준 이름이 모두 목록 밖이면 칸을 빼 보드 [+ 샷 추가]처럼 씬 인물을 물려받게 한다(혼자 정한 것 12c).
+ * 목록을 모르는 요청(옛 화면)은 받은 id 그대로.
+ */
+function pickShotCharacters(raw: unknown, cast: ReadonlySet<string> | undefined): string[] | undefined {
+  if (!Array.isArray(raw)) return undefined
+  if (raw.length === 0) return []
+  const ids = [...new Set(raw.flatMap((id) => {
+    const value = asNonEmptyString(id)
+    return value ? [value] : []
+  }))]
+  const kept = cast ? ids.filter((id) => cast.has(id)) : ids
+  return kept.length > 0 ? kept : undefined
+}
+
+/** 씬 노드 id → 그 씬 인물 id 목록(화면이 보낸 것). 화면이 목록을 보냈는데 그 씬이 없으면 빈 목록 — 모르는 씬의 이름은 거른다. */
+function sceneCastOf(sceneCast: unknown): ((sceneId: unknown) => ReadonlySet<string> | undefined) {
+  if (!sceneCast || typeof sceneCast !== 'object' || Array.isArray(sceneCast)) return () => undefined
+  const table = sceneCast as Record<string, unknown>
+  return (sceneId) => {
+    const ids = typeof sceneId === 'string' ? table[sceneId] : undefined
+    return new Set(Array.isArray(ids) ? ids.filter((id): id is string => typeof id === 'string') : [])
+  }
+}
+
+function validateCanvasUpdates(raw: unknown[], castOf: (sceneId: unknown) => ReadonlySet<string> | undefined = () => undefined): unknown[] {
   const out: unknown[] = []
   for (const u of raw) {
     const rec = asObj(u)
@@ -360,12 +387,14 @@ function validateCanvasUpdates(raw: unknown[]): unknown[] {
           // 넣을 자리(앞 · 뒤)와 카드 이야기(오너 2026-12-01 "기존 shot 앞에 만들어 달라고 하면 … 잘못된 위치").
           //   앞 · 뒤를 둘 다 줘도 버리지 않는다 — 화면이 "넣을 자리를 못 찾았어요"라고 말한다(말없이 사라지거나 맨 뒤로 가지 않게).
           const story = asChangeNote(rec.story)
+          const characters = pickShotCharacters(rec.characters, castOf(rec.sceneId))
           out.push({
             type: 'addShot',
             sceneId: rec.sceneId,
             ...(asString(rec.label) ? { label: rec.label } : {}),
             ...(asString(rec.prompt) ? { prompt: rec.prompt } : {}),
             ...(story ? { story } : {}),
+            ...(characters ? { characters } : {}),
             ...(asNonEmptyString(rec.beforeShotId) ? { beforeShotId: asNonEmptyString(rec.beforeShotId) } : {}),
             ...(asNonEmptyString(rec.afterShotId) ? { afterShotId: asNonEmptyString(rec.afterShotId) } : {}),
             ...(asString(rec.tempId) ? { tempId: rec.tempId } : {}),
@@ -557,7 +586,7 @@ function validateCanvasUpdates(raw: unknown[]): unknown[] {
   return out
 }
 
-function parseAgenticResponse(text: string, locale: AppLocale): {
+function parseAgenticResponse(text: string, locale: AppLocale, sceneCast?: unknown): {
   reply: string
   updates: unknown[]
   parseStatus: string
@@ -565,10 +594,12 @@ function parseAgenticResponse(text: string, locale: AppLocale): {
   validUpdateCount: number
 } {
   // 펜스 추출·복구·유출 방어·신호·부분 적용 안내는 공용 가드가 담당(#p4-json-guard).
+  //   새 샷 인물은 화면이 보낸 씬 인물 목록으로 거른다(결정 12).
+  const castOf = sceneCastOf(sceneCast)
   const { reply, updates, raw, status } = parseFencedUpdates(
     text,
     'director/chat',
-    validateCanvasUpdates,
+    (rawUpdates) => validateCanvasUpdates(rawUpdates, castOf),
     locale,
   )
   return {
@@ -621,6 +652,7 @@ export async function POST(req: Request) {
       traceId: requestedTraceId,
       chatTools: toolsEnabled,
       toolMessages,
+      sceneCast,
     } = await req.json()
 
     if (!message || typeof message !== 'string') {
@@ -705,7 +737,7 @@ export async function POST(req: Request) {
         parseStatus,
         rawUpdateCount,
         validUpdateCount,
-      } = parseAgenticResponse(text, projectLocale ?? parseAppLocale(uiLocale) ?? 'en')
+      } = parseAgenticResponse(text, projectLocale ?? parseAppLocale(uiLocale) ?? 'en', sceneCast)
       const trace = buildChatTrace({
         traceId,
         stage: 'director',

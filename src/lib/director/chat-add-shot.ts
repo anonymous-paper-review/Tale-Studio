@@ -26,6 +26,32 @@ type BoardShot = { shotId: string; sceneId: string }
 type BoardManifest = { scenes: ReadonlyArray<{ sceneId: string }> } | null | undefined
 type AddShotUpdate = Extract<DirectorCanvasUpdate, { type: 'addShot' }>
 
+export interface SceneCastMember {
+  id: string
+  name: string
+}
+
+/**
+ * 씬 노드 id → 그 씬 인물 목록(결정 12) — Director 채팅 맥락의 "cast:" 줄과 서버 거르기에 같이 싣는다.
+ * 그 씬 등장 목록 중 인물 표(characters)에 있는 것만 — 등장 목록에 섞인 소품(휴대폰 · 쪽지 · 시계)은 뺀다(혼자 정한 것 12a).
+ * 목소리만 나오는 인물은 가를 자료가 없어 싣고, 화면에 보이는 사람만 고르라는 것은 모델 안내가 맡는다(12b).
+ */
+export function directorSceneCast(
+  nodes: readonly DirectorNode[],
+  manifest: { scenes: ReadonlyArray<{ sceneId: string; charactersPresent?: readonly string[] }>; characters?: ReadonlyArray<{ characterId: string; name: string }> } | null | undefined,
+): Map<string, SceneCastMember[]> {
+  const people = new Map((manifest?.characters ?? []).map((character) => [character.characterId, character.name]))
+  const cast = new Map<string, SceneCastMember[]>()
+  for (const node of nodes) {
+    if (!isSceneData(node.data) || !node.data.writerSceneId) continue
+    const sceneId = node.data.writerSceneId
+    const scene = manifest?.scenes.find((candidate) => candidate.sceneId === sceneId)
+    if (!scene) continue
+    cast.set(node.id, [...new Set(scene.charactersPresent ?? [])].flatMap((id) => (people.has(id) ? [{ id, name: people.get(id)! }] : [])))
+  }
+  return cast
+}
+
 export type DirectorShotPlace =
   /** Storyboard 샷으로 넣는다 — afterShotId 는 writer-store addShot 의 자리 인자(null = 씬 맨 앞). */
   | { kind: 'board'; writerSceneId: string; afterShotId: string | null }
@@ -220,7 +246,8 @@ export async function placeDirectorChatShots(
     }
     const shotId = await writer.addShot(place.writerSceneId, {
       afterShotId: place.afterShotId,
-      fields: { actionDescription: storyOf(update) },
+      // 인물은 Lumi 가 고른 것(서버가 그 씬 인물 목록으로 거름 — 결정 12). 안 골랐으면 칸을 비워 보드처럼 씬 인물을 물려받는다.
+      fields: { actionDescription: storyOf(update), ...(update.characters ? { characters: update.characters } : {}) },
       origin: 'chat',
     })
     if (!shotId) {

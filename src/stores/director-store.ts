@@ -1478,6 +1478,8 @@ export type DirectorCanvasUpdate =
       prompt?: string
       /** 카드 이야기(채팅 언어) — Storyboard 씬에 넣는 샷의 글(오너 2026-12-01). */
       story?: string
+      /** 화면에 보이는 인물(그 씬 인물 목록 안, 서버가 거름 — 결정 12). 빈 목록 = 사람 없는 샷, 없으면 씬 인물을 물려받는다. */
+      characters?: string[]
       /** 넣을 자리 — 이 샷 바로 앞 · 뒤(노드 id 또는 보드 샷 id). 둘 다 오면 자리를 못 찾은 것으로 본다(lib/director/chat-add-shot). */
       beforeShotId?: string
       afterShotId?: string
@@ -6280,6 +6282,8 @@ export function serializeDirectorCanvasContext(
   boardNames?: BoardNodeNames | null,
   /** 샷마다 이미지(있음 · 그리는 중 · 없음) — 샷 줄에 붙인다(Lumi 가 이미지 없는 샷의 영상을 약속하지 않게, 리드 11/14 B3). 판정은 부르는 쪽(보드와 같은 근거). */
   shotImages?: ReadonlyMap<string, 'ready' | 'drawing' | 'missing'> | null,
+  /** 씬 노드 id → 그 씬 인물(id · 이름) — 씬 줄 아래 "cast:" 로 싣는다. 새 샷 인물은 Lumi 가 여기서 고른다(오너 2026-12-01 결정 12). */
+  sceneCast?: ReadonlyMap<string, ReadonlyArray<{ id: string; name: string }>> | null,
 ): string {
   const { nodes, edges, selectedNodeId } = state
   const imageWord = (id: string) => ({ ready: 'image ready', drawing: 'image being made', missing: 'no image' } as const)[shotImages?.get(id) ?? 'missing']
@@ -6325,6 +6329,8 @@ export function serializeDirectorCanvasContext(
       if (scene.data.timeOfDay)
         lines.push(`    timeOfDay: ${scene.data.timeOfDay}`)
       if (scene.data.mood) lines.push(`    mood: ${scene.data.mood}`)
+      const cast = sceneCast?.get(scene.id)
+      if (cast && cast.length > 0) lines.push(`    cast: ${cast.map((member) => `${member.id} (${member.name})`).join(', ')}`)
 
       const childShots = nodes.filter(
         (n) => isShotData(n.data) && n.data.parentSceneNodeId === scene.id,
