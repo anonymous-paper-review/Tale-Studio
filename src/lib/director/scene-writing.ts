@@ -103,8 +103,27 @@ const OTHER_SUBJECT = /\b(?:she|he|they|we|you|i|who|as|while|whilst|when|then|a
 // 관계절("that says" · "which reads")이 아닌 글자 말은 물건이 주어일 때만 — 쉼표 뒤 새 절("The phone rings, Liam says …")이나
 //   이름 · 사람 명사가 바로 앞에 있으면("… the old man reading DANGER") 사람이 하는 말이다(검토 rev-other-r2 낮음 3).
 const RELATIVE_VERB = /^(?:that|which)\s/i
-const PERSON_BEFORE_VERB =
-  /(?:\b(?:man|men|woman|women|girl|boy|person|people|child|children|kid|mother|father|mom|dad|lady|guy|elder|officer|doctor|driver|student|teacher|nurse|stranger|crowd|clerk|waiter|waitress|cashier|customer|friend|soldier|police|policeman|detective|boss|neighbor|neighbour)s?|\b[A-Z][a-z]+)\s*$/
+const PERSON_NOUN = String.raw`(?:man|men|woman|women|girl|boy|person|people|child|children|kid|mother|father|mom|dad|lady|guy|elder|officer|doctor|driver|student|teacher|nurse|stranger|crowd|clerk|waiter|waitress|cashier|customer|friend|soldier|police|policeman|detective|boss|neighbor|neighbour)s?`
+const PERSON_BEFORE_VERB = new RegExp(String.raw`(?:\b${PERSON_NOUN}|\b[A-Z][a-z]+)\s*$`)
+// 위 막이가 진짜 장면 글자까지 빼지 않게(검토 rev-other-r2 5-1) — 두 경우는 물건을 꾸미는 말로 본다.
+//   · 쉼표 둘 사이의 짧은 꾸밈말 한두 낱말(", crumpled," · ", half burnt,")은 새 절이 아니다.
+//   · 전치사 뒤의 이름 · 사람("A note from Mom says …" · "A sign above Joe's Diner reads …" · "from her mom")은 말하는 사람이 아니다.
+//     다만 글자 말이 "reading · saying" 같은 -ing 꼴이면 바로 앞 사람이 하는 일이라("with Liam reading DANGER aloud") 사람의 말로 둔다.
+const SHORT_WORD = String.raw`[a-z]+(?:-[a-z]+)*`
+const SHORT_ASIDES = new RegExp(String.raw`,(?:\s*${SHORT_WORD}(?:\s+${SHORT_WORD})?\s*,)+`, 'g')
+const NAME = String.raw`[A-Z][A-Za-z'’-]*(?:\s+[A-Z][A-Za-z'’-]*)*`
+const PERSON_AFTER_PREPOSITION = new RegExp(
+  String.raw`\b(?:from|above|by|of|on|at|near|behind|under|over|in|for|to|with|beside|outside|inside)\s+(?:(?:the|a|an|his|her|their|my|your|our)\s+)?(?:${NAME}|(?:[a-z]+\s+)?${PERSON_NOUN})\s*$`,
+)
+const PARTICIPLE_VERB = /^[a-z]+ing\b/
+
+/** 물건과 글자 말 사이의 글(gap)로 보아 그 글자를 사람이 하는 말로 볼지 — 관계절이 아닌 글자 말에만 쓴다. */
+function spokenByPerson(gap: string, verb: string): boolean {
+  const core = gap.replace(SHORT_ASIDES, ' ')
+  if (core.includes(',')) return true
+  if (!PERSON_BEFORE_VERB.test(core)) return false
+  return PARTICIPLE_VERB.test(verb) || !PERSON_AFTER_PREPOSITION.test(core)
+}
 const DETERMINER_BEFORE = /(?:^|[\s(])((?:a|an|the|her|his|their|its|my|your|our|this|that|these|those|one|another)\s+(?:[A-Za-z'-]+\s+){0,3})$/i
 const CLAUSE_MAX = 140
 const CLAUSES_MAX = 2
@@ -137,7 +156,7 @@ export function sceneWritingOfShot(row: { director_prompt?: unknown; prompt?: un
     const objEnd = objStart + last[0].length
     const gap = text.slice(objEnd, verbAt[0])
     if (OTHER_SUBJECT.test(gap)) continue
-    if (!RELATIVE_VERB.test(verb) && (gap.includes(',') || PERSON_BEFORE_VERB.test(gap))) continue
+    if (!RELATIVE_VERB.test(verb) && spokenByPerson(gap, verb)) continue
     const lead = DETERMINER_BEFORE.exec(text.slice(0, objStart))
     const leadStart = lead ? objStart - lead[1].length : objStart
     let clause = text.slice(leadStart, wordsAt[1]).replace(/\s+/g, ' ').trim()
