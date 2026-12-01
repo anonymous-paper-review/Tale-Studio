@@ -95,6 +95,7 @@ import { firstPlacements } from '@/lib/director/first-placement'
 import {
   arrangeDirectorCanvas,
   ASSET_TO_SHOT_GAP,
+  nearestSceneRow,
   newShotPosition,
   newTakePosition,
   renderedCardSizes,
@@ -6234,6 +6235,14 @@ export function nextShotPosition(
   parentSceneNodeId: string,
 ): XYPosition {
   return newShotPosition(state.nodes, parentSceneNodeId, canvasCardSizing()) ?? { x: 80, y: 80 }
+}
+
+/** 빈 캔버스 우클릭 [샷 추가](오너 2026-12-01 결정 13 (B))가 넣을 씬 — 누른 자리에서 가장 가까운 씬 샷 줄의 씬 노드 id(canvas-layout.nearestSceneRow). 씬이 없으면 null. */
+export function nearestSceneRowAt(
+  state: Pick<DirectorCanvasState, 'nodes'>,
+  point: XYPosition,
+): string | null {
+  return nearestSceneRow(state.nodes, point, canvasCardSizing())
 }
 
 /**

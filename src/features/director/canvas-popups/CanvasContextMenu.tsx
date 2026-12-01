@@ -3,9 +3,11 @@
 // 캔버스 우클릭 메뉴(#context-menu 2026-08-31) — 인터랙션 구분의 한 축.
 //   좌클릭 = 선택(RF 기본) · 더블클릭 = 편집 모달 · 우클릭 = 이 메뉴.
 // 노드 위: 편집 / 이미지 복사 / 이미지 다운로드 / 삭제.
-// 빈 캔버스(#menu-simplify 2026-08-31 오너): 이미지 / 영상 / 프롬프트 노드만 —
-//   Scene/Shot 생성 항목은 제거 (씬은 Writer 동기화 소관, 캔버스의 주인공은 생성 노드).
+// 빈 캔버스(#menu-simplify 2026-08-31 오너): 이미지 / 영상 / 프롬프트 노드 —
+//   Scene 생성 항목은 제거 (씬은 Writer 동기화 소관, 캔버스의 주인공은 생성 노드).
 //   영상 노드는 자체 설정과 영속 clip을 소유하며 부모 이미지 없이 한 장만 만든다.
+//   [샷 추가](오너 2026-12-01 결정 13 (B))는 맨 위 — 누른 자리에서 가장 가까운 씬 샷 줄 맨 끝에 Storyboard 샷을 넣는다(lib/director/add-scene-shot).
+//   이미지 노드 추가(씬 없는 자유 이미지 노드) · 빈 곳 더블클릭은 그대로다.
 
 import { useEffect, useRef } from 'react'
 import type { XYPosition } from '@xyflow/react'
@@ -15,12 +17,15 @@ import {
   Edit,
   Film,
   ImageIcon,
+  Plus,
   Trash2,
   Type,
 } from 'lucide-react'
 import { toast } from 'sonner'
 import { cn } from '@/lib/utils'
 import { useDirectorCanvasStore } from '@/stores/director-store'
+import { useLocaleStore } from '@/stores/locale-store'
+import { addShotNearPoint } from '@/lib/director/add-scene-shot'
 import { nodeContextMenuItems } from '@/features/director/canvas-interaction'
 import {
   copyImageUrlToClipboard,
@@ -141,6 +146,15 @@ export function CanvasContextMenu({ state, onClose }: Props) {
     if (state.type === 'pane') {
       return (
         <>
+          <MenuButton
+            icon={<Plus className="size-3.5 text-muted-foreground" />}
+            label={t('Add shot')}
+            onClick={() => {
+              // 결정 13 (B): 누른 자리에서 가장 가까운 씬 샷 줄의 맨 끝에 Storyboard 샷(번호 · 보드 순서 · 다시 열어도 남음). 넣은 카드는 고르지 않는다.
+              onClose()
+              void addShotNearPoint(state.flowPosition, useLocaleStore.getState().locale)
+            }}
+          />
           <MenuButton
             icon={<ImageIcon className="size-3.5 text-chart-4" />}
             label={t('Add image node')}
