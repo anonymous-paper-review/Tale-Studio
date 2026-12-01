@@ -14,7 +14,7 @@ import { isSceneData, isShotData, type DirectorNode } from '@/types/director'
 import { boardShots } from '@/lib/writer/board-summary'
 import { resolveChatShotRef } from '@/lib/writer/chat-id-resolve'
 import { boardNodeNames } from '@/features/director/node-label'
-import { addWriterShotNode, suppressDirectorHistory } from '@/lib/director/writer-shot-node'
+import { adoptAddedShotNode } from '@/lib/director/writer-shot-node'
 import { refreshGenerationQueue } from '@/lib/generation-queue'
 import { notifyIfQuotaExceeded } from '@/lib/generation-quota-toast'
 import { pollGenerationJob } from '@/lib/generation-jobs-client'
@@ -230,20 +230,9 @@ export async function placeDirectorChatShots(
     }
     const after = useWriterStore.getState()
     const shot = after.shots.find((candidate) => candidate.shotId === shotId)
-    // 동기화가 만든 카드처럼 되돌리기 기록을 남기지 않는다 — 샷은 Storyboard 에 저장됐는데 되돌리기가 카드만 지우면 어긋난다(검토 7).
-    const releaseHistory = suppressDirectorHistory()
-    let nodeId: string | null = null
-    try {
-      nodeId = shot && after.sceneManifest ? addWriterShotNode(shot, after.sceneManifest) : null
-    } finally {
-      releaseHistory()
-    }
-    if (nodeId) {
-      // 카드 자리를 저장한다(끌기와 같은 길) — 안 하면 다시 열 때 동기화가 처음 자리 규칙으로 새로 놓아, 다른 카드가 저장된 자리로
-      //   돌아가는 사이 이 카드만 오른쪽 위 새 줄로 옮겨졌다(통합 QA 2026-12-01). 다른 카드의 자리는 건드리지 않는다.
-      useDirectorCanvasStore.getState().persistNodePosition(nodeId)
-      if (update.tempId) placed.set(update.tempId, nodeId)
-    }
+    // 카드를 바로 만든다 — 되돌리기 기록 없이(검토 7), 그 카드 자리만 저장(통합 QA 2026-12-01: 안 하면 다시 열 때 오른쪽 위 새 줄로 옮겨졌다).
+    const nodeId = shot && after.sceneManifest ? adoptAddedShotNode(shot, after.sceneManifest) : null
+    if (nodeId && update.tempId) placed.set(update.tempId, nodeId)
     events.push({ added: shotId })
   }
   // 저장 실패가 있었으면 넣기가 다 끝난 뒤 한 번 기다려 저장된 보드(DB)로 다시 읽는다 — 저장을 기다리는 사이 동기화(Pass 2)가 화면에 먼저 넣은 샷으로

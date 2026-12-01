@@ -15,11 +15,12 @@ import { Separator } from '@/components/ui/separator'
 import { cn } from '@/lib/utils'
 import {
   getChildShots,
-  nextShotPosition,
   useDirectorCanvasStore,
 } from '@/stores/director-store'
+import { useLocaleStore } from '@/stores/locale-store'
 import type { SceneNodeData } from '@/types/director'
 import { useT } from '@/lib/i18n'
+import { addSceneShotFromDirector } from '@/lib/director/add-scene-shot'
 
 type Props = {
   nodeId: string
@@ -30,7 +31,7 @@ export function SceneNodePopup({ nodeId, data }: Props) {
   const t = useT()
   const closePopup = useDirectorCanvasStore((s) => s.closePopup)
   const updateNodeData = useDirectorCanvasStore((s) => s.updateNodeData)
-  const addShotNode = useDirectorCanvasStore((s) => s.addShotNode)
+  const locale = useLocaleStore((s) => s.locale)
   const openDeleteConfirm = useDirectorCanvasStore(
     (s) => s.openDeleteConfirm,
   )
@@ -67,9 +68,8 @@ export function SceneNodePopup({ nodeId, data }: Props) {
 
   const handleAddShot = () => {
     commit()
-    const state = useDirectorCanvasStore.getState()
-    const pos = nextShotPosition(state, nodeId)
-    addShotNode(nodeId, pos)
+    // 결정 13(오너 2026-12-01): 보드 씬이면 채팅과 같은 길로 그 씬 맨 끝에 Storyboard 샷을, Director 에서 만든 씬이면 지금처럼 캔버스 샷(lib/director/add-scene-shot).
+    void addSceneShotFromDirector(nodeId, locale)
   }
 
   const handleDelete = () => {

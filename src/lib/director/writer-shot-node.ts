@@ -99,3 +99,20 @@ export function addWriterShotNode(
   dir.updateNodeData<'shot'>(id, patch)
   return id
 }
+
+/**
+ * 사람이 Director 에서 더한 Storyboard 샷(채팅 · 씬 팝업 [+ 샷])의 카드를 바로 만든다 — 같은 답 · 같은 단추의 다음 일이 그 카드를 가리킬 수 있게.
+ * 되돌리기 기록은 남기지 않고(샷은 이미 저장 — 검토 rev-director 7), 놓인 자리는 그 카드 하나만 끌기와 같은 길로 저장한다
+ * (안 하면 다시 열 때 처음 자리 규칙으로 옮겨졌다 — 통합 QA 2026-12-01 · 결정 14). 카드를 못 만들면 null.
+ */
+export function adoptAddedShotNode(shot: Shot, manifest: Pick<SceneManifest, 'scenes'>): string | null {
+  const releaseHistory = suppressDirectorHistory()
+  let nodeId: string | null = null
+  try {
+    nodeId = addWriterShotNode(shot, manifest)
+  } finally {
+    releaseHistory()
+  }
+  if (nodeId) useDirectorCanvasStore.getState().persistNodePosition(nodeId)
+  return nodeId
+}
