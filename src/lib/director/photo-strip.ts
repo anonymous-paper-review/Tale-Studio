@@ -7,7 +7,7 @@ import { gridMovementLines, stripMovementLines } from '@/lib/director/direction-
 import { STILL_NO_MARKS_LINE, STILL_PANEL_RULE, clipWords, leftToRight, type StillLabel } from '@/lib/director/still-prompt'
 import { assetAuthorityClause, type CharacterRefLabel } from '@/lib/director/storyboard-strip'
 import { hasPhotoTexture, PHOTO_TEXTURE_PEOPLE, PHOTO_TEXTURE_PLACE } from '@/lib/style-facets/photo-sheet-line'
-import { NO_STORYBOARD_TEXT, SCENE_WRITING_FROM_ROUGH, SCENE_WRITING_FROM_SHEET } from '@/lib/director/scene-writing'
+import { NO_STORYBOARD_TEXT, SCENE_WRITING_FROM_ROUGH, sceneWritingFromSheet, sceneWritingList } from '@/lib/director/scene-writing'
 
 /** 인물 줄 라벨 — 이름 · 러프 자리 · 자세에 더해 짧은 겉모습, 시작 · 끝 칸에서 있고 없음, 좌우 차례(still-prompt stillCharacterLabel). */
 export interface PhotoCharacterLabel extends CharacterRefLabel {
@@ -26,8 +26,8 @@ export interface PhotoLookText {
 
 /** 마지막 줄: 그림 위에 쓴 콘티 글자 없음 + 장면 속 글자는 남김 + 연필 그림의 흔적 없음. 연필 러프는 구도 · 자세 · 화살표만 나르고 결과에는 남지 않는다.
  *  예전 "어느 칸에도 글자 · 숫자 없음"과 흔적 목록의 손글씨는 휴대폰 화면 · 쪽지 글자까지 지웠다(오너 2026-12-01) — scene-writing.ts. */
-const noTextLine = (kind: keyof typeof STILL_NO_MARKS_LINE) =>
-  `- ${NO_STORYBOARD_TEXT} ${kind === 'grid' ? SCENE_WRITING_FROM_SHEET : SCENE_WRITING_FROM_ROUGH} Nothing of the pencil drawing may remain: no pencil lines, hatching, sketch outlines or paper texture in any panel. ${STILL_NO_MARKS_LINE[kind]}`
+const noTextLine = (kind: keyof typeof STILL_NO_MARKS_LINE, hasSceneList = false) =>
+  `- ${NO_STORYBOARD_TEXT} ${kind === 'grid' ? sceneWritingFromSheet(hasSceneList) : SCENE_WRITING_FROM_ROUGH} Nothing of the pencil drawing may remain: no pencil lines, hatching, sketch outlines or paper texture in any panel. ${STILL_NO_MARKS_LINE[kind]}`
 
 /** 러프는 도면, 생김새는 사진 — 사람이 없는 샷에는 사람 이야기(사람 수 · 자세 · 피부)를 넣지 않는다. */
 const photoStillLine = (noPeople: boolean) =>
@@ -230,9 +230,12 @@ export function buildPhotoGridPrompt(
     staticColumns?: boolean[]
     /** 시트의 모든 샷이 사람 없는 샷인가(인물 목록이 빈 샷 — 인물이 화면 밖으로 계산된 샷은 아니다). */
     noPeople?: boolean
+    /** 칸(샷) 순서대로 샷 글에서 뽑은 장면 글자 대목(오너 결정 11, sceneWritingOfShot) — 있는 칸만 싣는다. 하나도 없으면 지시문은 1차 그대로. */
+    sceneWriting?: (string | null | undefined)[]
   },
 ): string {
   const { characterRefCount, characterRefs, columnCharacters } = opts
+  const sceneList = sceneWritingList(opts.sceneWriting)
   const clause = (opts.photoLook.clause ?? '').trim()
   const sceneLine = (opts.sceneLighting ?? '').trim()
   const holds = opts.staticColumns ?? []
@@ -286,6 +289,7 @@ export function buildPhotoGridPrompt(
       : []),
     ...gridCineBlock(opts.cineLines),
     ...gridMovementLines(opts.directionLines),
-    noTextLine('grid'),
+    ...sceneList,
+    noTextLine('grid', sceneList.length > 0),
   ].join('\n')
 }

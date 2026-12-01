@@ -3,6 +3,8 @@ import { describe, expect, it } from 'vitest'
 import { buildPhotoGridPrompt, buildPhotoStripPrompt } from '@/lib/director/photo-strip'
 import { buildRealGridPrompt, buildRealStripPrompt } from '@/lib/director/storyboard-strip'
 import { buildStripFixPrompt } from '@/lib/director/strip-fix-prompt'
+import { sceneWritingOfShot } from '@/lib/director/scene-writing'
+import { applyStyleAnchor } from '@/lib/style-anchor'
 import { REAL_STRIP_ARROWS_PROMPT, realEndFramePlan } from '@/lib/storyboard/real-arrow-prompts'
 
 // 이 시험을 위해 지은 샷 — 휴대폰으로 911 을 누르는 사람.
@@ -23,7 +25,8 @@ const PHOTO_GRIDS = () => [photoGrid(), photoGrid({ noPeople: true, characterRef
 const OTHER_STRIPS = () => [otherStrip(), otherStrip({ hasStyleRef: false }), otherStrip({ frameAxis: 'cols' })]
 const OTHER_GRIDS = () => [otherGrid(), otherGrid({ hasStyleRef: false })]
 
-const KEEP_FROM_ROUGH = 'Writing that is part of the scene itself stays: what a phone screen, a sign, a note or a label in the shot says, in the words the pencil panels show; where they show none, in the words the shot description gives.'
+// 결정 10(2차): 러프 글자와 샷 글 글자가 다르면 샷 글(이야기)이 먼저다 — 1차의 "러프 칸의 말부터"를 뒤집었다.
+const KEEP_FROM_ROUGH = 'Writing that is part of the scene itself stays: what a phone screen, a sign, a note or a label in the shot says, in the words the shot description gives, even where the pencil panels show other words; where it gives none, in the words the pencil panels show.'
 const KEEP_FROM_SHEET = "Writing that is part of the scene itself stays: what a phone screen, a sign, a note or a label in a column's shot says, in the words its pencil panels show."
 const NO_STORYBOARD_TEXT = '- No text drawn over the picture in any panel: no arrow labels, no direction notes (such as "zoom out"), no technical caption block (such as KEY, FOCUS or WARM 2700K), no panel names or shot numbers, no speech bubbles or subtitles.'
 
@@ -113,12 +116,11 @@ describe('혼자 정한 것 — 콘티 표시 글자는 지금처럼 막는다',
     for (const photoLook of [PHOTO, null]) expect(end(photoLook)).toContain('No arrows, marks or text drawn over the picture.')
   })
 
-  it('실사 그림체의 한 샷 실사 지시문은 장면 글자를 러프 칸이 보여 주는 말부터 따르고 러프에 없을 때만 샷 글의 말을 쓰라고 하며, 샷 글이 없는 네 샷 시트는 러프 칸의 말만 따르라고 한다', () => {
-    // 왜(혼자 정한 것 b): 사람이 보고 확정한 것은 러프다 — 개발 사본 sh_01_01 은 러프 쪽지가 "last note", 샷 글이 "OPEN ME"로 서로 다르다.
-    for (const prompt of PHOTO_STRIPS()) expect(prompt).toContain('in the words the pencil panels show; where they show none, in the words the shot description gives.')
-    for (const prompt of PHOTO_GRIDS()) {
-      expect(prompt).toContain('in the words its pencil panels show.')
-      expect(prompt).not.toMatch(/shot description gives/)
+  it('실사 그림체의 한 샷 실사 지시문은 러프 글자와 샷 글 글자가 다르면 샷 글의 말을 먼저 따르고, 샷 글에 없을 때만 러프 칸의 말을 쓰라고 적는다', () => {
+    // 왜(오너 결정 10, 12/1 2차): 개발 사본 sh_01_01 은 러프 쪽지가 "last note", 샷 글이 "OPEN ME"로 다르다 — 이야기에 적힌 말이 먼저다.
+    for (const prompt of PHOTO_STRIPS()) {
+      expect(prompt).toContain('in the words the shot description gives, even where the pencil panels show other words; where it gives none, in the words the pencil panels show.')
+      expect(prompt).not.toMatch(/in the words the pencil panels show; where they show none/)
     }
   })
 
@@ -137,5 +139,90 @@ describe('혼자 정한 것 — 콘티 표시 글자는 지금처럼 막는다',
     // 왜(혼자 정한 것 f): 밑층은 저장되는 가운데 장과 영상(시작+미들)의 바탕이다 — "글씨 지우기"가 화면 글자까지 지우면 영상에도 없다.
     expect(REAL_STRIP_ARROWS_PROMPT).toMatch(/Remove every arrow, motion line, dashed path, direction indicator and text label drawn on top of this picture\./)
     expect(REAL_STRIP_ARROWS_PROMPT).toContain('Writing that is part of the scene itself, such as what a phone screen, a sign, a note or a label says, is not drawn on top: keep it.')
+  })
+})
+
+// ── 2차(오너 12/1 "너의 추천대로 해줘") ────────────────────────────────────────────
+const NOTE = 'a small cream note on the white refrigerator door that says OPEN ME'
+const LIST_HEAD = '- Scene writing from the story, per column (what a phone screen, a sign, a note or a label in that shot says; the same object keeps the same words in every column where it appears):'
+const KEEP_FROM_LIST = "Writing that is part of the scene itself stays: what a phone screen, a sign, a note or a label in a column's shot says, in the words the scene writing list above gives for that column, even where its pencil panels show other words; for a column it does not list, in the words its pencil panels show."
+
+describe('같이 정한 것(2차) — 결정 9 올린 그림체의 피할 것', () => {
+  it('올린 그림체의 "피할 것"에 읽히는 글자 항목이 있으면 실사 네 샷 시트에는 그 항목만 빼고 싣고, 로고 · 워터마크 · 서명은 남긴다', () => {
+    // 왜(오너 결정 9): 그림체 분석기가 쓴 "Avoid …, readable text, logos, watermarks"가 [시작] 실사 시트에 실려 장면 글자를 지운다 — 실사 단계에서만 뺀다.
+    const prompt = otherGrid({ styleAnchors: 'thin ink lines', styleAvoid: 'Avoid wet floor reflections, readable text, logos, watermarks, signatures.' })
+    expect(prompt).toContain('- Avoid wet floor reflections, logos, watermarks, signatures.')
+    expect(prompt).not.toMatch(/readable text/)
+    // 글자 항목이 없으면 그 문장은 한 글자도 바뀌지 않고, 글자 항목뿐이면 그 줄을 싣지 않는다.
+    expect(otherGrid({ styleAnchors: 'thin ink lines', styleAvoid: 'Avoid gloss.' })).toContain('- Avoid gloss.')
+    expect(otherGrid({ styleAnchors: 'thin ink lines', styleAvoid: 'Avoid readable text.' })).not.toMatch(/- Avoid/)
+  })
+
+  it('올린 그림체의 "피할 것"은 Artist 그림(인물 시트 · 배경)에는 글자 항목까지 지금처럼 싣는다', () => {
+    // 왜(오너 결정 9 "실사 단계에서만"): 인물 시트 · 배경에는 글자가 없어야 하는 자리라 지금 문장 그대로다 — 정상 경로 고정.
+    const anchor = { key: 'custom_1', imageUrl: 'https://media.test/style.png', facets: { version: null, probeAnchors: 'thin ink lines', figure: null, priority: null, negative: 'Avoid gloss, readable text, logos.' } }
+    expect(applyStyleAnchor(anchor, { prompt: 'a character sheet', aspect_ratio: '16:9' }, 'single').prompt).toContain('Avoid gloss, readable text, logos.')
+  })
+})
+
+describe('같이 정한 것(2차) — 결정 11 네 샷 시트의 칸별 장면 글자 줄', () => {
+  it('네 샷 시트 지시문은 칸별 장면 글자 줄이 있으면 칸 번호와 함께 싣고, 그 줄의 말을 러프 칸의 말보다 먼저 따르라고 적는다 — 실사 그림체 · 다른 그림체 모두', () => {
+    // 왜(오너 결정 11): 시트에는 샷 글이 없어 쪽지 "OPEN ME"가 글자 없는 쪽지가 됐다(1차 비교 보드) — 이야기에 적힌 글자를 칸마다 한 줄로 준다.
+    for (const prompt of [photoGrid({ sceneWriting: [NOTE, null, '  '] }), otherGrid({ sceneWriting: [NOTE, null, '  '] })]) {
+      expect(prompt).toContain(`${LIST_HEAD}\n    · Column 1: ${NOTE}`)
+      expect(prompt).not.toMatch(/· Column [23]:/)
+      expect(prompt).toContain(KEEP_FROM_LIST)
+      expect(prompt.indexOf(LIST_HEAD)).toBeLessThan(prompt.indexOf('- No text drawn over the picture'))
+    }
+  })
+
+  it('칸별 장면 글자 줄이 하나도 없는 네 샷 시트 지시문은 1차와 글자까지 같다 — 실사 그림체 · 다른 그림체 모두', () => {
+    // 왜: 글자가 적힌 샷은 드물다 — 글자 없는 시트까지 지시문이 바뀌면 안 된다(정상 경로 고정).
+    expect(photoGrid({ sceneWriting: [null, '', '  '] })).toBe(photoGrid())
+    expect(otherGrid({ sceneWriting: [null, '', '  '] })).toBe(otherGrid())
+    for (const prompt of [photoGrid(), otherGrid()]) {
+      expect(prompt).toContain(KEEP_FROM_SHEET)
+      expect(prompt).not.toContain('Scene writing from the story')
+    }
+  })
+})
+
+describe('혼자 정한 것(2차) — 칸별 장면 글자 줄을 샷 글에서 뽑는 법', () => {
+  it('장면 글자 줄은 샷 글에서 쪽지 · 간판 · 화면 같은 물건 뒤에 "says · reads · labeled"와 따옴표 글이나 대문자 · 숫자 글이 오는 대목만 뽑는다', () => {
+    // 왜(혼자 정한 것 r2-b): 이야기에 적힌 글자만 정확히 옮긴다 — 개발 사본 sh_01_01 샷 글 그대로의 예.
+    expect(sceneWritingOfShot({ prompt: `Medium shot of Park Su-min in a brightly lit kitchen. She is smiling softly at ${NOTE}, her hand just touching the metallic door handle.` })).toBe(NOTE)
+    expect(sceneWritingOfShot({ prompt: "A neon sign reading 'DON'T ENTER' flickers above the door." })).toBe("A neon sign reading 'DON'T ENTER'")
+    expect(sceneWritingOfShot({ prompt: 'Her phone screen shows "911" in large digits.' })).toBe('Her phone screen shows "911"')
+    expect(sceneWritingOfShot({ prompt: 'The letter, which reads "Come home", lies on the table.' })).toBe('The letter, which reads "Come home"')
+    // "showing · displaying"은 따옴표 글이나 숫자일 때만 — 화면이 보여 주는 장면은 글자가 아니다.
+    expect(sceneWritingOfShot({ prompt: 'She holds a black smartphone showing a red alert popup.' })).toBeNull()
+    expect(sceneWritingOfShot({ prompt: 'A woman sits on the floor and dials 911.' })).toBeNull()
+  })
+
+  it('사람이 하는 말(따옴표 대사)은 장면 글자 줄로 뽑지 않는다', () => {
+    // 왜(혼자 정한 것 r2-c): 대사가 화면 · 쪽지 글자로 그려지면 안 된다 — 글자를 지니는 물건이 앞에 있어야 뽑는다.
+    expect(sceneWritingOfShot({ prompt: `She says "I'm sorry" and turns away.` })).toBeNull()
+    expect(sceneWritingOfShot({ prompt: 'Mina reads "Chapter One" aloud, smiling.' })).toBeNull()
+  })
+
+  it('장면 글자 줄은 Director 에서 고친 글이 있으면 그 글에서만, 없으면 샷 글, 그것도 없으면 행동 글에서 뽑는다', () => {
+    // 왜(혼자 정한 것 r2-a): 한 샷 길이 그리는 글과 같은 글이어야 한다 — 고친 글이 글자를 뺐으면 옛 샷 글에서 되살리지 않는다.
+    const sign = "A sign on the door that says 'GO AWAY'"
+    expect(sceneWritingOfShot({ director_prompt: `${sign}.`, prompt: `${NOTE}.` })).toBe(sign)
+    expect(sceneWritingOfShot({ director_prompt: 'She opens the door.', prompt: `${NOTE}.` })).toBeNull()
+    expect(sceneWritingOfShot({ director_prompt: null, prompt: null, action_description: `She looks at ${NOTE}.` })).toBe(NOTE)
+  })
+
+  it('한국어 글에서는 장면 글자 줄을 뽑지 않는다', () => {
+    // 왜(혼자 정한 것 r2-d): 시트 지시문은 영어이고 시트 길에는 번역 단계가 없다 — 그 칸은 러프 칸의 말을 따른다.
+    expect(sceneWritingOfShot({ director_prompt: "냉장고 문에 'OPEN ME'라고 적힌 쪽지가 붙어 있다.", prompt: `${NOTE}.` })).toBeNull()
+  })
+
+  it('한 샷에서 뽑는 대목은 둘까지이고, 대목이 140자를 넘으면 물건과 글자 사이의 말을 빼서 줄이되 글자는 자르지 않는다', () => {
+    // 왜(혼자 정한 것 r2-e): 한 줄이 시트의 다른 지시를 밀어내지 않게 — 반쯤 잘린 글자는 그림에 틀린 글자로 그려진다.
+    const three = "A sign reading 'EXIT' hangs over the door; a poster that says SALE covers the wall; a label that says HOT sits on the cup."
+    expect(sceneWritingOfShot({ prompt: three })).toBe("A sign reading 'EXIT'; a poster that says SALE")
+    const words = '"WELCOME HOME, DEAR TRAVELLER, REST HERE AWHILE AND BE AT PEACE"'
+    expect(sceneWritingOfShot({ prompt: `The old wooden sign hanging on the far wall beside the narrow staircase reads ${words}.` })).toBe(`The old wooden sign reads ${words}`)
   })
 })

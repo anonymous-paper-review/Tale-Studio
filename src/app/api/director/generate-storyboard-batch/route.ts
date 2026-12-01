@@ -25,6 +25,7 @@ import { resolveWebhookUrl } from '@/lib/fal/webhook-url'
 import { resolveStyleAnchor } from '@/lib/style-anchor'
 import { resolvePhotoLook } from '@/lib/style-facets/photo-look'
 import { englishTimeOfDay, extraCharactersInShot, isReflectionShot, promptName, roughIsStaticHold, stillCharacterLabel, subjectAnchor } from '@/lib/director/still-prompt'
+import { sceneWritingOfShot } from '@/lib/director/scene-writing'
 import { buildPhotoGridPrompt, type PhotoCharacterLabel } from '@/lib/director/photo-strip'
 import { realCineLine } from '@/lib/director/real-cine-line'
 import { freshDirectionLine } from '@/lib/writer/direction-read'
@@ -84,6 +85,8 @@ interface EligibleShot {
   staticSpec: unknown
   /** 콘티에서 고친 화살표를 읽고 그 줄로 끝 장을 다시 그린 샷의 줄(오너 2026-11-22 R1, freshDirectionLine) — 없으면 null(그 칸은 지금 그대로). 모든 그림체. */
   directionLine: string | null
+  /** 샷 글에서 뽑은 장면 글자 대목(오너 2026-12-01 결정 11, sceneWritingOfShot) — 없으면 null(그 칸은 러프 칸의 말). */
+  sceneWriting: string | null
 }
 
 class CharacterAppearanceContractError extends Error {}
@@ -153,7 +156,7 @@ export async function POST(req: NextRequest) {
 
     const { data: rows } = await supabaseAdmin
       .from('shots')
-      .select('shot_id, scene_id, source, characters, character_appearance_keys, rough_storyboard, storyboard_image, static_spec, director_refs, dynamic_spec, design_ref, prompt, action_description, action_description_native')
+      .select('shot_id, scene_id, source, characters, character_appearance_keys, rough_storyboard, storyboard_image, static_spec, director_refs, dynamic_spec, design_ref, prompt, director_prompt, action_description, action_description_native')
       .eq('project_id', projectId)
       .order('sort_order')
 
@@ -266,6 +269,8 @@ export async function POST(req: NextRequest) {
         blocking: readCharacterBlocking(s.static_spec),
         staticSpec: s.static_spec,
         directionLine: freshDirectionLine(s.rough_storyboard),
+        // 칸별 장면 글자 줄(오너 결정 11) — Director 에서 고친 글 → 샷 글 → 행동 글 중 지금 글에서 쪽지 · 간판 · 화면 글자 대목만. 없으면 null.
+        sceneWriting: sceneWritingOfShot(s),
         photo: photoLook
           ? {
               staticSpec: s.static_spec,
@@ -498,6 +503,7 @@ export async function POST(req: NextRequest) {
             reflection: group.some((s) => s.photo?.reflection),
             staticColumns: group.map((s) => !!s.photo?.staticHold),
             noPeople: group.every((s) => s.photo?.noPeople),
+            sceneWriting: group.map((s) => s.sceneWriting),
           })
         : buildRealGridPrompt(group.length, {
         characterRefCount: groupRefs.length,
@@ -512,6 +518,7 @@ export async function POST(req: NextRequest) {
         styleAnchors: userStyleFacets?.probeAnchors ?? null,
         styleAvoid: userStyleFacets?.negative ?? null,
         directionLines: group.map((s) => s.directionLine),
+        sceneWriting: group.map((s) => s.sceneWriting),
       })) + (seriesFrameUrl ? `\n- ${seriesContinuityPromptLine(seriesFrameColumn + 1)}` : '') + (propLines.length ? `\n${propLines.join('\n')}` : '')
       const referenceImageUrls = [
         refUrl,
@@ -533,6 +540,8 @@ export async function POST(req: NextRequest) {
           [
             // 콘티에서 고친 화살표를 읽은 줄(오너 R1) — 사람이 연출 장에 쓴 손글씨 · 고친 글이 옮겨진다. 줄 있는 칸만(없는 시트는 검사 목록도 지금과 같다).
             ...group.flatMap((s) => (s.directionLine ? [s.directionLine] : [])),
+            // 칸별 장면 글자 줄(결정 11) — 샷 글에서 뽑은 작가 · 사용자 글이다. 줄 있는 칸만(없는 시트는 검사 목록도 지금과 같다).
+            ...group.flatMap((s) => (s.sceneWriting ? [s.sceneWriting] : [])),
             ...columnCharacters.flatMap((column) => column.flatMap((c) => [c.name, c.pose, c.position])),
             ...(photoLook ? [...groupRefs.map((r) => r.look), ...group.map((s) => s.photo?.cineLine ?? null)] : []),
             sceneLighting,
