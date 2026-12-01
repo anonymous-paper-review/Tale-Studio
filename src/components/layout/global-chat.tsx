@@ -1351,7 +1351,11 @@ export function GlobalChat() {
             스크롤하는 것은 뿌리가 아니라 안쪽 viewport 라 뿌리 class 의 변형으로 viewport 에만 건다(viewportProps 식은 투명 덮개 시험이 글자 그대로 못 박았다). */}
         <ScrollArea className="min-h-0 flex-1 px-5 pb-3 pt-2 [&_[data-slot=scroll-area-viewport]]:overscroll-y-contain" viewportProps={{ [AI_BUSY_SCROLL_ATTR]: '' }}>
           {/* 11/5 시안 — 말풍선 사이 20(구간 사이도 같다). */}
-          <div className="space-y-5">
+          {/* 폭 가두기(d-history 2차, 2026-12-01): 스크롤 칸 안쪽 틀(Radix ScrollArea 의 display: table)은 안에 든 것의 최소 폭만큼 넓어진다.
+              끊을 곳 없는 긴 줄("샷 3·4·7·…·25" · 긴 주소)이 한 번 오면 목록이 칸보다 넓어져 채팅 전체가 오른쪽에서 잘리고 짧은 내 말풍선은
+              통째로 안 보였다 — 목록 폭을 칸 폭에 가두고(contain: inline-size, 11/3 보드 고침 1cdf190f 와 같은 길), 그런 줄은 칸 안에서
+              줄을 바꾼다(overflow-wrap: anywhere — 물려받는 값이라 내 말풍선 · Lumi 말풍선 모두. 띄어쓰기가 있는 보통 글의 줄바꿈은 그대로). */}
+          <div className="space-y-5 [contain:inline-size] wrap-anywhere">
 
             {sections.filter(section => section.messages.length > 0).map((section, si) => (
               <section
