@@ -4,10 +4,13 @@
 //     한 씬에 새 카드가 여럿이면 보드 순서대로 빈 줄 없이 차례로 쌓는다(검토 rev-director-r2 2-1).
 //   - 저장된 씬 · 샷 자리가 하나도 없으면(Director 를 한 번도 안 연 프로젝트) 아무것도 하지 않는다 — 처음 정렬이 다 놓고 저장한다.
 //   - 대상은 DB 자리가 없는 사람이 더한 샷(source manual)뿐. 파이프라인 샷 · 다른 카드는 옮기지도 저장하지도 않는다.
+//   - 영상 카드(Take)가 이미 있는 샷은 뺀다 — 샷 카드만 옮기면 영상 카드와 갈린 채 자리가 저장된다(배포 전에 콘티로 더해 영상까지 만든 샷,
+//     검토 rev-director-r2 3-2). 그 샷은 이번 묶음 전처럼 놓이고 아무것도 저장하지 않는다.
 //   - 사람이 막 옮겨 저장을 기다리는 카드 · 다시 읽는 사이 옮긴 카드는 건너뛴다(부르는 쪽이 skip 으로 준다).
 //   순수 함수 — 저장은 부르는 쪽(director-store hydrateFromDb)이 한다. 약속: tests/director/added-shot-first-place.test.ts
 import type { XYPosition } from '@xyflow/react'
 import { newShotPosition, type CardSizing } from '@/features/director/canvas-layout'
+import { videoCardStacks } from '@/lib/director/video-card-stack'
 import { isShotData, type DirectorNode } from '@/types/director'
 
 export interface FirstPlacementInput {
@@ -28,12 +31,14 @@ export function firstPlacements(input: FirstPlacementInput): Map<string, XYPosit
   const placed = new Map<string, XYPosition>()
   if (!input.anySaved || input.unsavedAddedShotIds.size === 0) return placed
   const rank = new Map(input.order.map((shotId, index) => [shotId, index]))
+  const withVideoCard = videoCardStacks(input.nodes)
   const candidates = input.nodes
     .filter((node) =>
       isShotData(node.data) &&
       !!node.data.writerShotId &&
       !!node.data.parentSceneNodeId &&
       input.unsavedAddedShotIds.has(node.data.writerShotId) &&
+      !withVideoCard.has(node.id) &&
       !input.skip.has(node.id))
     .sort((a, b) => {
       const ra = isShotData(a.data) ? rank.get(a.data.writerShotId ?? '') ?? Number.MAX_SAFE_INTEGER : 0

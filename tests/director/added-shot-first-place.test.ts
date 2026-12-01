@@ -211,6 +211,36 @@ describe('보드 · 콘티에서 더한 샷 카드의 첫 자리(결정 14)', ()
     expect(positions()[second]).toEqual(placed[second])
   })
 
+  // 왜: 검토 rev-director-r2 3-2 — 이번 배포 전에 콘티로 더하고 영상까지 만든 샷(샷 자리는 DB 에 없고 영상 Take 자리는 있음)을 운영에서 처음 열면,
+  //   첫 자리가 샷 카드만 씬 줄 맨 아래로 옮겨 저장해 영상 카드와 갈린 채 굳었다. 그런 샷은 이번 묶음 전처럼 두고 아무것도 저장하지 않는다(혼자 정한 것 14f).
+  it('영상 카드가 이미 있는 사람이 더한 샷은 첫 자리를 정하거나 저장하지 않고 지금처럼 둔다', async () => {
+    const added = await addOnBoard()
+    const take = {
+      id: 'clip-old-1', shot_id: added, take_number: 1, take_label: null, override: null, canvas_position: { x: 1016, y: 1600 },
+      is_final: false, url: 'https://media.test/old-take.mp4', thumbnail_url: null, status: 'completed',
+      latestJobId: null, latestJobStatus: null, latestJobError: null, latestAttemptAt: null,
+      last_attempt_status: null, last_attempt_error: null, last_attempt_at: null, created_at: null, updated_at: null,
+    }
+    vi.stubGlobal('fetch', vi.fn(async (input: unknown) => (String(input).startsWith('/api/director/video-takes') ? Response.json({ takes: [take] }) : Response.json({ ok: true }))))
+    // 다른 브라우저로 처음 연다(로컬 자리 없음) — 동기화가 카드를 놓은 뒤 저장된 자리를 읽는다.
+    director.getState().reset()
+    director.setState({ projectId: 'p-first' })
+    const d = director.getState()
+    for (const s of manifest.scenes) {
+      const id = d.addSceneNode(nextScenePosition(director.getState()), s.sceneId)
+      d.updateNodeData<'scene'>(id, { writerSceneId: s.sceneId })
+    }
+    for (const s of writer.getState().shots) addWriterShotNode(s, manifest)
+    const synced = positions()[added]
+    await director.getState().hydrateFromDb('p-first')
+    const card = director.getState().nodes.find((node) => isShotData(node.data) && node.data.writerShotId === added)!
+    const video = director.getState().nodes.find((node) => node.data.kind === 'video' && (node.data as { parentShotNodeId?: string }).parentShotNodeId === card.id)
+    expect(video?.position).toEqual({ x: 1016, y: 1600 })
+    expect(positions()[added]).toEqual(synced)
+    await waitForSaves()
+    expect(db.positionWrites).not.toContain(added)
+  })
+
   // 왜: 자리가 저장되지 않은 옛 프로젝트의 파이프라인 카드가 한꺼번에 옮겨지거나 저장되지 않게 — 사람이 더한 샷만 맡는다(혼자 정한 것 14c).
   it('자리가 저장되지 않은 파이프라인 샷 카드는 옮기지도 저장하지도 않는다', async () => {
     db.shotPositions.delete('sh_01_02')
