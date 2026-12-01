@@ -262,3 +262,22 @@ describe('검토 뒤 고침 — 결정 9 · 11 의 빈틈', () => {
     for (const prompt of [photoGrid(), otherGrid()]) expect(prompt).not.toContain(SAME_OBJECT_EXCEPTION)
   })
 })
+
+// ── 검토 뒤 고침 2(rev-other-r2 5-1: 사람 말 막이가 진짜 장면 글자까지 뺀다, 리드 12/1 저녁) ─────────────────
+describe('검토 뒤 고침 2 — 사람 말 막이가 장면 글자까지 빼지 않게 (rev-other-r2 5-1)', () => {
+  it('쪽지 · 간판 뒤에 "from Mom" · "above Joe\'s Diner"처럼 누가 남긴 것인지 · 어디 있는지 말하는 이름이나, 쉼표로 끼운 짧은 꾸밈말(", crumpled,")이 있으면 그 글자는 물건의 글자로 보고 장면 글자 줄로 뽑는다', () => {
+    // 왜(검토 5-1): 사람 말 막이(b2485af6)가 "엄마가 남긴 쪽지" · "식당 위 간판" 같은 흔한 꼴까지 빼서, 그 칸은 러프 말만 따라 글자 없는 쪽지로 그려졌다.
+    expect(sceneWritingOfShot({ director_prompt: 'A note from Mom says I LOVE YOU.' })).toBe('A note from Mom says I LOVE YOU')
+    expect(sceneWritingOfShot({ director_prompt: "A sign above Joe's Diner reads OPEN." })).toBe("A sign above Joe's Diner reads OPEN")
+    expect(sceneWritingOfShot({ director_prompt: 'A small note, crumpled, says HELP.' })).toBe('A small note, crumpled, says HELP')
+    // 이름 대신 사람을 가리키는 말이어도 같다.
+    expect(sceneWritingOfShot({ director_prompt: 'A letter from her mom reads COME HOME.' })).toBe('A letter from her mom reads COME HOME')
+  })
+
+  it('물건 뒤 쉼표 다음에 이름 · 사람이 오거나, 이름 · 사람 바로 뒤에 "reading · saying"이 오면 그 글자는 사람이 하는 말로 보고 장면 글자 줄로 뽑지 않는다', () => {
+    // 왜(검토 5-1 · 3절 낮음 3): 위 고침이 대사를 다시 화면 글자로 뽑으면 안 된다 — "with Liam reading DANGER aloud"는 리암이 소리 내어 읽는 것이다.
+    expect(sceneWritingOfShot({ director_prompt: 'The phone rings, Liam says "Hello?"' })).toBeNull()
+    expect(sceneWritingOfShot({ director_prompt: 'A sign by the road, the old man reading DANGER aloud.' })).toBeNull()
+    expect(sceneWritingOfShot({ director_prompt: 'A sign by the road with Liam reading DANGER aloud.' })).toBeNull()
+  })
+})
