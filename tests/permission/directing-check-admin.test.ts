@@ -1,4 +1,5 @@
 // 러프 보드(지금은 Writer 콘티)의 연출 점검(Directing check)은 관리자 계정을 포함해 누구에게도 보내지 않는다 (2026-11-03 오너 "Directing Check는 관리자 계정 아니면 안 보이게" → 2026-12-01 오너 "연출 점검도 ADMIN에서 안 뜨게 하기")
+import { readFileSync } from 'node:fs'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { NextRequest } from 'next/server'
 
@@ -108,5 +109,14 @@ describe('Storyboard 연출 점검은 관리자 계정을 포함해 누구도 �
     expect(body).not.toHaveProperty('directing_issues')
     expect(body).not.toHaveProperty('directing_issue_count')
     expect(mocks.getUserById).not.toHaveBeenCalled()
+  })
+
+  // 왜: 오너 결정 2(12/1) — 서버가 보내지 않아 그려질 일이 없는 띠의 화면 코드 · 문구(영어 · 한국어) · 샷 이름 함수를 지운다.
+  //   점검기 자체(실행 기록에 남기는 부분)는 결정 3 으로 그대로 둔다.
+  it('콘티 러프 보드에는 연출 점검 띠를 그리는 코드와 문구가 없다', () => {
+    expect(readFileSync('src/features/writer/rough-storyboard-view.tsx', 'utf8')).not.toMatch(/directing_issues|Directing check/)
+    expect(readFileSync('src/lib/writer/use-writer-status.ts', 'utf8')).not.toMatch(/directing_issues/)
+    expect(readFileSync('src/lib/i18n/messages-ko.ts', 'utf8')).not.toMatch(/Directing check|연출 점검:/)
+    expect(readFileSync('src/lib/board-names.ts', 'utf8')).not.toMatch(/pipelineLocationName/)
   })
 })

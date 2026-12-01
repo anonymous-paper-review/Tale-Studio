@@ -1,53 +1,12 @@
-import { translate } from '@/lib/i18n'
-import type { AppLocale } from '@/lib/locale'
+// Writer 엔진 — 2026-12-01 V2 엔진을 지웠다(오너 결정 1 "V2 엔진 코드를 지운다. 저장된 V2 샷을 읽는 부분만 남긴다").
+//   새 실행은 늘 'v1' 이다(시작 라우트가 요청의 엔진을 읽지 않는다). 'v2' 는 예전(2026-08) 실행 기록에만 남아 있다
+//   (운영: 회사 계정 프로젝트 1개). 여기는 그 기록을 알아보는 것만 둔다 — 고르기 · 브라우저 저장값 · 이름표는 지웠다.
+//   약속: tests/writer/v2-retired.test.ts · tests/writer/engine-v1-only.test.ts
 
-// locale 을 안 넘기는 호출부가 조용히 안 깨지도록 기존 동작(항상 한국어)을 기본값으로 보존한다
-//   — producer-gate.ts/card-mention.ts 와 동일 취급.
-const UNSPECIFIED_LOCALE_FALLBACK: AppLocale = 'ko'
-
+/** 실행 기록에 적힌 엔진. 누락된 구형 실행은 V1 로 읽는다. */
 export type WriterEngine = 'v1' | 'v2'
 
-export const DEFAULT_WRITER_ENGINE: WriterEngine = 'v1'
-
-const WRITER_ENGINE_STORAGE_PREFIX = 'tale-studio:writer-engine:'
-
-export function isWriterEngine(value: unknown): value is WriterEngine {
-  return value === 'v1' || value === 'v2'
-}
-
-export function writerEngineStorageKey(projectId: string): string {
-  return `${WRITER_ENGINE_STORAGE_PREFIX}${projectId}`
-}
-
-export function getWriterEnginePreference(projectId: string): WriterEngine {
-  if (typeof window === 'undefined') return DEFAULT_WRITER_ENGINE
-
-  try {
-    const stored = window.localStorage.getItem(writerEngineStorageKey(projectId))
-    return isWriterEngine(stored) ? stored : DEFAULT_WRITER_ENGINE
-  } catch {
-    return DEFAULT_WRITER_ENGINE
-  }
-}
-
-export function setWriterEnginePreference(
-  projectId: string,
-  engine: WriterEngine,
-): void {
-  if (typeof window === 'undefined') return
-
-  try {
-    window.localStorage.setItem(writerEngineStorageKey(projectId), engine)
-  } catch {
-    // 브라우저 저장소가 막혀도 다음 실행은 서버의 기본값(v1)으로 안전하게 진행한다.
-  }
-}
-
-export function writerEngineLabel(
-  engine: WriterEngine,
-  locale: AppLocale = UNSPECIFIED_LOCALE_FALLBACK,
-): string {
-  return engine === 'v2'
-    ? translate(locale, 'V2 semantic-unit experiment')
-    : translate(locale, 'V1 existing pipeline')
+/** 예전 V2 엔진으로 만든 실행 기록인가 — 산문 본문이 없고(화면은 저장된 씬 요약으로 본다), 다시 돌리지 않는다. */
+export function isRetiredV2Run(input: { writerEngine?: unknown } | null | undefined): boolean {
+  return input?.writerEngine === 'v2'
 }

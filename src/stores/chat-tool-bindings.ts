@@ -29,7 +29,7 @@ function objectPatch(value: unknown, keys: string[]): Record<string, unknown> {
 }
 // 읽은 대사의 빈 감정 · 말투 칸('')과 길이 힌트 0은 "칸 없음"과 같다 — 검사(validateWriterUpdates)가 덜어 내는 그대로 맞춰 비교한다.
 //   파이프라인 대사는 빈 감정 칸을 갖고 있어, 읽은 그대로 보존해 보낸 고침이 거절되던 것(2026-10-31 QA). 빈 칸은 이 둘뿐이다 —
-//   감정 null · 길이 힌트 "2s" · 음수는 그대로 두어 거절한다(2026-11-01 리뷰 L6). 0 은 파이프라인(v2 persist)과 팝업의 새 대사 줄이 쓰는 값이다.
+//   감정 null · 길이 힌트 "2s" · 음수는 그대로 두어 거절한다(2026-11-01 리뷰 L6). 0 은 예전 V2 파이프라인이 저장한 대사와 팝업의 새 대사 줄이 쓰는 값이다.
 function withoutBlankDialogueFields(patch: Record<string, unknown>): Record<string, unknown> {
   if (!Array.isArray(patch.dialogueLines)) return patch
   return { ...patch, dialogueLines: patch.dialogueLines.map((line: unknown) => {

@@ -27,10 +27,3 @@ export function shotNumbersName(locale: AppLocale, nos: readonly number[]): stri
 export function sceneShotName(locale: AppLocale, sceneNo: number | string, shotNo: number | string): string {
   return translate(locale, 'Scene {scene} · Shot {shot}', { scene: sceneNo, shot: shotNo })
 }
-
-/** 파이프라인 점검이 쓰는 자리 글("shot_2~shot_3" · "scene_1")의 순번을 화면 언어 이름으로 — 관리자 연출 점검 줄. */
-export function pipelineLocationName(location: string, locale: AppLocale): string {
-  return location
-    .replace(/shot_(\d+)/g, (_, n: string) => shotName(locale, Number(n)))
-    .replace(/scene_(\d+)/g, (_, n: string) => sceneName(locale, Number(n)))
-}

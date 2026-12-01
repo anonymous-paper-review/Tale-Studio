@@ -2,12 +2,11 @@
 
 // Storyboard(id writer) 워크스페이스 — 탭 뷰를 동시에 마운트해 내부 상태를 보존한다.
 
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useState } from 'react'
 import { usePathname } from 'next/navigation'
 import { DialogueView } from '@/features/writer/dialogue-view'
 import { RoughStoryboardView } from '@/features/writer/rough-storyboard-view'
 import { WriterGenerationView } from '@/features/writer/writer-generation-view'
-import { WriterV2Preview } from '@/features/writer/writer-v2-preview'
 import { StageWaitCard } from '@/components/feedback/stage-wait'
 import { useStoryboardWait } from '@/hooks/use-stage-wait'
 import { boardStageAt, boardStageOfPath } from '@/lib/writer/board-stage'
@@ -47,15 +46,12 @@ function useGenerationDebug(): boolean {
   return enabled
 }
 
-// 탭 순서 — 슬라이드 방향의 기준 (#c1 2026-08-03). 'v2'는 V2 프로젝트에서 맨 앞(#v2-tab). 탭 줄과 같은 순서.
-const TAB_ORDER = writerTabOrder(true)
+// 탭 순서 — 슬라이드 방향의 기준 (#c1 2026-08-03). 탭 줄과 같은 순서.
+//   예전 V2 프로젝트의 맨 앞 'v2' 탭(#v2-tab)은 2026-12-01 V2 엔진과 함께 없앴다(오너 결정 1).
+const TAB_ORDER = writerTabOrder()
 
 export function WriterWorkspace() {
   const activeTab = useWriterUiStore((state) => state.activeTab)
-  // 'v2'는 프리뷰 전용 탭 — 탭 뷰 경로에선 스토리보드로 폴백 (status 도착 전 과도 상태 방어).
-  const visibleTab = activeTab === 'v2' ? 'storyboard' : activeTab
-  const setActiveTab = useWriterUiStore((state) => state.setActiveTab)
-  const setV2Available = useWriterUiStore((state) => state.setV2Available)
   const projectId = useProjectStore((state) => state.projectId)
   const { status } = useWriterStatus(projectId)
   // 샷을 아직 다 읽기 전에는 "아직 생성된 씬·샷이 없어요" 대신 Storyboard 기다리는 카드(오너 2026-11-26 m1126 G1, hooks/use-stage-wait).
@@ -69,25 +65,6 @@ export function WriterWorkspace() {
   //   붙는 첫 순간(값이 아직 앞 화면)도, [Artist로 가기]가 값을 artist 로 올린 떠나는 순간(화면을 옮기기 전)도(리드 2026-11-26, m-artist 재현).
   const artistFill = boardStageOfPath(pathname) === 'writer'
   const debugGeneration = useGenerationDebug()
-
-  // V2 프로젝트 진입 동선 (#v2-tab 2026-08-17): 이전엔 engine=v2 면 프리뷰가 워크스페이스를
-  //   전면 강점유해 헤더 탭이 보이지만 눌러도 반응이 없었고, 러프 보드가 영영 닫혔다.
-  //   이제 프리뷰는 'v2' 탭이다 — 진입 시 1회 기본 탭으로 랜딩(리뷰 우선 동선 보존)하고,
-  //   이후 탭 전환은 자유. status 미도착(null) 동안은 판단하지 않는다.
-  const v2LandedProjectRef = useRef<string | null>(null)
-  useEffect(() => {
-    if (!status || !projectId) return
-    const engineV2 = status.engine === 'v2'
-    setV2Available(engineV2)
-    if (engineV2 && v2LandedProjectRef.current !== projectId) {
-      v2LandedProjectRef.current = projectId
-      setActiveTab('v2')
-    }
-    if (!engineV2 && useWriterUiStore.getState().activeTab === 'v2') {
-      // V1 프로젝트에 이월된 'v2' 탭(전역 영속) 교정 — 트리거 없는 탭에 갇히지 않게.
-      setActiveTab('storyboard')
-    }
-  }, [status, projectId, setActiveTab, setV2Available])
 
   // 탭 전환 슬라이드(#c1) — 탭 뷰는 상태 보존을 위해 동시 마운트라 remount 연출을 못 쓴다.
   //   대신 보이는 컨테이너에만 animate-in 클래스를 얹는다: hidden → 표시로 바뀔 때 클래스가
@@ -125,26 +102,22 @@ export function WriterWorkspace() {
     )
   }
 
-  if (status?.engine === 'v2' && activeTab === 'v2' && projectId) {
-    return <WriterV2Preview projectId={projectId} />
-  }
-
   if (storyboardWait) return <StageWaitCard stage={boardStage} />
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
       <div
-        aria-hidden={visibleTab !== 'storyboard'}
+        aria-hidden={activeTab !== 'storyboard'}
         className={cn(
-          visibleTab === 'storyboard' ? cn('flex min-h-0 flex-1 flex-col', slideClass) : 'hidden',
+          activeTab === 'storyboard' ? cn('flex min-h-0 flex-1 flex-col', slideClass) : 'hidden',
         )}
       >
         <RoughStoryboardView stage={boardStage} artistFill={artistFill} />
       </div>
       <div
-        aria-hidden={visibleTab !== 'dialogue'}
+        aria-hidden={activeTab !== 'dialogue'}
         className={cn(
-          visibleTab === 'dialogue' ? cn('flex min-h-0 flex-1 flex-col', slideClass) : 'hidden',
+          activeTab === 'dialogue' ? cn('flex min-h-0 flex-1 flex-col', slideClass) : 'hidden',
         )}
       >
         <DialogueView stage={boardStage} />

@@ -17,7 +17,7 @@ import { boardStats, boardStatsLabel } from '@/lib/writer/board-summary'
 import { useWriterStore } from '@/stores/writer-store'
 import { useWriterUiStore, type WriterTab } from '@/stores/writer-ui-store'
 
-/** Storyboard 탭 순서 — 스토리보드 · 대사. 관리자 V2 미리보기 칸은 나누기 결과를 보는 칸이라 Writer 콘티에 둔다. */
+/** Storyboard 탭 순서 — 스토리보드 · 대사. */
 export const STORYBOARD_TABS: readonly WriterTab[] = ['storyboard', 'dialogue']
 
 export function StoryboardTabs() {

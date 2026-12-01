@@ -6,7 +6,6 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 const state = vi.hoisted(() => ({
   activeTab: 'storyboard',
   setActiveTab: vi.fn(),
-  v2Available: false,
   cycle: vi.fn(),
 }))
 
@@ -19,7 +18,6 @@ vi.mock('@/lib/use-alt-arrow-cycle', () => ({ useAltArrowCycle: state.cycle }))
 import { WriterTabs } from '@/features/writer/writer-tabs'
 
 beforeEach(() => {
-  state.v2Available = false
   vi.clearAllMocks()
 })
 
@@ -41,15 +39,6 @@ describe('Writer 탭', () => {
       'storyboard',
       state.setActiveTab,
     )
-
-    state.v2Available = true
-    const html = renderToStaticMarkup(createElement(WriterTabs))
-    expect(html).not.toContain('Treatment')
-    expect(html).toContain('V2 units')
-    expect(state.cycle).toHaveBeenLastCalledWith(
-      ['v2', 'storyboard', 'dialogue'],
-      'storyboard',
-      state.setActiveTab,
-    )
+    // V2 탭(예전 V2 실행 프로젝트의 맨 앞 탭)은 2026-12-01 오너 결정 1 로 V2 엔진과 함께 없앴다.
   })
 })

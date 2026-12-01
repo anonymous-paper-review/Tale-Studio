@@ -1,7 +1,7 @@
 // 씬 · 샷 이름이 화면 언어를 따르는지 검사한다 — 한국어 화면은 "씬 2 · 샷 8", 영어 화면은 "Scene 2 · Shot 8" (오너 2026-11-14 답 7, 8/26 단일형을 바꿈)
 import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
-import { pipelineLocationName, sceneName, sceneShotName, shotName } from '@/lib/board-names'
+import { sceneName, sceneShotName, shotName } from '@/lib/board-names'
 import { boardShotLabels, directorConfirmView, directorHandoffSummary, type DirectorConfirmExtra } from '@/lib/writer/board-summary'
 import { boardNodeNames, directorFullLabel, directorNodeLabel, prettyNodeLabel } from '@/features/director/node-label'
 import { editorHandoverView } from '@/lib/director/editor-handover'
@@ -196,14 +196,6 @@ describe('혼자 정한 것', () => {
     expect(en.text).toContain('## Scene 1 — 옥상')
     expect(en.text).toMatch(/\| Shot 2 \|/)
     expect(ko.paths).toContain('director/shots/sc_01-sh_01_01.png')
-  })
-
-  // 왜: 관리자만 보는 연출 점검 줄도 화면 글이다 — 파이프라인 순번(shot_2)을 "Shot 2"로만 바꿔 한국어 화면에 영어가 보였다.
-  it('관리자 연출 점검 줄의 샷 · 씬 이름도 화면 언어를 따른다', () => {
-    expect(pipelineLocationName('shot_2~shot_3', 'ko')).toBe('샷 2~샷 3')
-    expect(pipelineLocationName('scene_1 shot_4', 'ko')).toBe('씬 1 샷 4')
-    expect(pipelineLocationName('shot_2', 'en')).toBe('Shot 2')
-    expect(read('src/features/writer/rough-storyboard-view.tsx')).toContain('pipelineLocationName(issue.location, locale)')
   })
 
   // 왜: 리드 11/14 — 오너 "전역" 규칙 안이다. 러프 보기 카드 배지가 한국어 화면에도 "Previz"였다. 보기 단추 이름(러프 · Rough)과 같게 한다.

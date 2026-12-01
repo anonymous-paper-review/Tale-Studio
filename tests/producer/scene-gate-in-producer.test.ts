@@ -104,10 +104,6 @@ describe('씬 스토리 단계 읽기', () => {
     expect(sceneGatePhase(status({ pipeline_completed: true, current_status: 'completed' }))).toBe('done')
     expect(sceneGatePhase(status({ pipeline_failed: true, current_status: 'failed' }))).toBe('failed')
   })
-
-  it('확정 단계가 없는 V2 실행은 씬 스토리를 쓰는 중에도 이어서 진행 중으로 본다', () => {
-    expect(sceneGatePhase(status({ engine: 'v2', current_stage: 'scenes' }))).toBe('continuing')
-  })
 })
 
 describe('씬 스토리 확정 단계 다듬기 (검토 지적)', () => {

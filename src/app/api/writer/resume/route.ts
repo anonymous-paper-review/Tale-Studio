@@ -11,6 +11,7 @@ import { getUser } from '@/lib/supabase/auth';
 import { userOwnsProject } from '@/lib/generation-jobs';
 import { getActiveRun, resumeFailedRun } from '@/lib/writer/run-store';
 import { triggerWriterStep, type WriterRunState } from '@/lib/writer/pipeline/steps';
+import { isRetiredV2Run } from '@/lib/writer/engine';
 import { runMayBeAlive } from '@/lib/writer/run-alive';
 
 export const runtime = 'nodejs';
@@ -50,8 +51,14 @@ export async function POST(req: NextRequest) {
       return NextResponse.json({ ok: true, data: { action: 'noop', status: run.status } });
     }
 
-    // 실패 스테이지부터 재개: attempt 리셋(자동 재시도 예산도 새로 시작) + resume 기록.
     const state = run.state as WriterRunState;
+    // 예전 V2 실행은 이어서 돌리지 않고 실패 그대로 둔다(2026-12-01 V2 엔진 지움, 오너 결정 1) — V2 단계가 없고,
+    //   V1 단계를 V2 기록 위에 돌리면 씬 확정 없이 새 씬 · 샷을 만들어 이미 있는 씬 · 샷을 덮는다. 약속: tests/writer/v2-retired.test.ts
+    if (isRetiredV2Run(state.input)) {
+      return NextResponse.json({ ok: true, data: { action: 'noop', status: run.status } });
+    }
+
+    // 실패 스테이지부터 재개: attempt 리셋(자동 재시도 예산도 새로 시작) + resume 기록.
     state._attempt = undefined;
     state._repairs = [
       ...(state._repairs ?? []),

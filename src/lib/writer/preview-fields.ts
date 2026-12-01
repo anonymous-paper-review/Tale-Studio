@@ -14,5 +14,4 @@ export const PREVIEW_STATE_FIELDS = [
   'dramaturgy',
   'world',
   'worldVisual',
-  'v2Package',
 ] as const

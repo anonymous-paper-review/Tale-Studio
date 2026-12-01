@@ -161,9 +161,9 @@ export function storyboardBusyView(
   const closed: StoryboardBusyView = { open: false, phase: null, title: '', progress: null, failed: rough.failed, lumi: false }
 
   if (facts.runActive) {
-    const step = status?.engine !== 'v2' ? SPLIT_STEP[status?.current_stage ?? ''] : undefined
+    const step = SPLIT_STEP[status?.current_stage ?? '']
     if (step === undefined) {
-      // 씬 · 샷 나누기가 아닌 실행(산문 초안 · 실험 엔진)이 이 화면에서 돈다 — Writer 진행 문구로 잠근다.
+      // 씬 · 샷 나누기가 아닌 실행(산문 초안)이 이 화면에서 돈다 — Writer 진행 문구로 잠근다.
       const progress = writerProgressView(status, locale)
       return { open: true, phase: 'split', title: progress.label, description: progress.detail, progress: progress.percent, progressLabel: progress.countLabel, failed: rough.failed, lumi: false }
     }

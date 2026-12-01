@@ -25,7 +25,6 @@ vi.mock('@/lib/i18n', async () => {
   return { translate, useLocale: () => 'ko', useT: () => (text: string, params?: Record<string, string | number>) => translate('ko', text, params) }
 })
 vi.mock('@/features/writer/writer-tabs', () => ({ WriterTabs: () => null }))
-vi.mock('@/features/writer/writer-engine-picker', () => ({ WriterEnginePicker: () => null }))
 vi.mock('@/components/stage-help-badge', () => ({ StageHelpBadge: () => null }))
 
 import { WriterHeader } from '@/features/writer/writer-header'

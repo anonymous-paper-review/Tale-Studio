@@ -204,7 +204,6 @@ export default function SceneStoryEditFixture() {
         }
       }
       if (url.pathname === '/api/generation/active') return Response.json({ data: { jobs: [], batches: [], completions: [] } })
-      if (url.pathname === '/api/writer/engine') return Response.json({ enabled: false })
       if (url.pathname === '/api/billing/take-balance') return Response.json({ balance: 100, mode: 'shadow' })
       if (url.pathname.endsWith('/messages')) return Response.json({ messages: [] })
       if (url.pathname.includes('/auth/')) return Response.json({ user: null })
@@ -223,7 +222,7 @@ export default function SceneStoryEditFixture() {
       useProducerStore.setState({ storyText: SCENES.flatMap((scene) => scene.beats).join('\n\n'), storyReady: true, preserveScript: false, cast: structuredClone(CAST), backgrounds: structuredClone(BACKGROUNDS), projectSettings: { ...SETTINGS }, styleAnchorKey: 'live-action', styleAnchors: [{ key: 'live-action', label: '실사', medium: 'live_action', imageUrl: null, previewUrl: null, subtitle: null }], customStyleAnchor: null, syncing: false, error: null, loadStyleAnchors: async () => {} })
       useGlobalChatStore.getState().reset()
       useGlobalChatStore.setState({ messages: [], loading: false, loadMessages: async () => {}, messagesLoadedProjectId: PROJECT_ID })
-      useWriterUiStore.setState({ activeTab: 'storyboard', v2Available: false })
+      useWriterUiStore.setState({ activeTab: 'storyboard' })
       useChatUiStore.getState().setCollapsed(false)
       syncWriterScenes()
       markStageSeen(PROJECT_ID, 'producer', 1); markStageSeen(PROJECT_ID, 'writer', 1)
