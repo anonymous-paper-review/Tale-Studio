@@ -6,6 +6,8 @@
 //   - 대상은 DB 자리가 없는 사람이 더한 샷(source manual)뿐. 파이프라인 샷 · 다른 카드는 옮기지도 저장하지도 않는다.
 //   - 영상 카드(Take)가 이미 있는 샷은 뺀다 — 샷 카드만 옮기면 영상 카드와 갈린 채 자리가 저장된다(배포 전에 콘티로 더해 영상까지 만든 샷,
 //     검토 rev-director-r2 3-2). 그 샷은 이번 묶음 전처럼 놓이고 아무것도 저장하지 않는다.
+//   - 시작 높이는 DB 자리가 있는 샷과 이미 정한 카드로만 센다. DB 자리가 없는 샷(뺀 샷 · 자리 없는 샷)과는 겹치지만 않게 한다 —
+//     다른 브라우저로 처음 열면 그런 샷은 넓은 기본 간격 자리(먼 곳)에 있어, 세면 새 카드가 그 밑 먼 자리로 저장됐다(검토 rev-director-r2 3-3).
 //   - 사람이 막 옮겨 저장을 기다리는 카드 · 다시 읽는 사이 옮긴 카드는 건너뛴다(부르는 쪽이 skip 으로 준다).
 //   순수 함수 — 저장은 부르는 쪽(director-store hydrateFromDb)이 한다. 약속: tests/director/added-shot-first-place.test.ts
 import type { XYPosition } from '@xyflow/react'
@@ -19,6 +21,8 @@ export interface FirstPlacementInput {
   anySaved: boolean
   /** DB 에 자리가 없는 사람이 더한 샷(Storyboard 샷 id). */
   unsavedAddedShotIds: ReadonlySet<string>
+  /** DB 에 자리가 있는 샷(Storyboard 샷 id) — 새 카드의 시작 높이는 이 샷들과 이미 정한 카드로만 센다. */
+  savedShotIds: ReadonlySet<string>
   /** 보드 순서(sort_order)의 Storyboard 샷 id — 같은 씬에 여럿이면 이 차례로 아래로 쌓는다. */
   order: readonly string[]
   /** 건너뛸 카드(노드 id). */
@@ -49,9 +53,11 @@ export function firstPlacements(input: FirstPlacementInput): Map<string, XYPosit
   //   서로를 밀어 새 카드 수만큼 빈 줄이 생긴 채 저장됐다(검토 rev-director-r2 2-1). 하나를 정할 때마다 그 카드만 정한 자리로 되넣는다.
   const candidateIds = new Set(candidates.map((card) => card.id))
   let working = input.nodes.filter((node) => !candidateIds.has(node.id))
+  const countsForRow = (shot: DirectorNode) =>
+    placed.has(shot.id) || (isShotData(shot.data) && !!shot.data.writerShotId && input.savedShotIds.has(shot.data.writerShotId))
   for (const card of candidates) {
     if (!isShotData(card.data) || !card.data.parentSceneNodeId) continue
-    const position = newShotPosition(working, card.data.parentSceneNodeId, input.sizing ?? {})
+    const position = newShotPosition(working, card.data.parentSceneNodeId, input.sizing ?? {}, countsForRow)
     if (!position) continue
     placed.set(card.id, position)
     working = [...working, { ...card, position }]

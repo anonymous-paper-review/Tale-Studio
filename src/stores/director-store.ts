@@ -2399,10 +2399,12 @@ export const useDirectorCanvasStore = create<DirectorCanvasState>()(
 
             // 결정 14: 처음 놓이는 사람이 더한 샷 카드 — 저장된 배치의 그 씬 줄 맨 아래에 놓는다(아래에서 그 카드 자리만 저장).
             //   막 옮겨 저장을 기다리는 카드(이 읽기를 시작할 때 · 지금) · 다시 읽는 사이 옮긴 카드는 건드리지 않는다.
+            //   시작 높이는 DB 자리가 있는 샷으로만 센다(검토 rev-director-r2 3-3).
             firstPlaced = firstPlacements({
               nodes,
               anySaved: anySavedLayout,
               unsavedAddedShotIds,
+              savedShotIds: new Set(shotPosByShotId.keys()),
               order: shotOrder,
               skip: new Set(
                 nodes

@@ -206,11 +206,18 @@ export function newTakePosition(nodes: readonly DirectorNode[], shotId: string, 
 /**
  * 새 샷 자리(검토 C 1번): 그 씬에 샷이 있으면 그 샷 열에서 맨 아래 줄(샷과 그 테이크) 밑, 없으면 씬 오른쪽 샷 열 맨 위.
  * 다른 카드와 겹치면 아래로 내린다.
+ * countsForRow: 시작 높이를 셀 샷 줄만 고른다(안 주면 그 씬 샷 모두). 고르지 않은 샷과도 겹치지는 않게 내린다 —
+ *   결정 14 첫 자리는 DB 자리가 있는 샷과 이미 정한 카드로만 센다(검토 rev-director-r2 3-3).
  */
-export function newShotPosition(nodes: readonly DirectorNode[], sceneId: string, sizing: CardSizing = {}): XYPosition | null {
+export function newShotPosition(
+  nodes: readonly DirectorNode[],
+  sceneId: string,
+  sizing: CardSizing = {},
+  countsForRow?: (shot: DirectorNode) => boolean,
+): XYPosition | null {
   const scene = nodes.find((node) => node.id === sceneId)
   if (!scene) return null
-  const siblings = nodes.filter((node) => isShotData(node.data) && node.data.parentSceneNodeId === sceneId)
+  const siblings = nodes.filter((node) => isShotData(node.data) && node.data.parentSceneNodeId === sceneId && (!countsForRow || countsForRow(node)))
   let start: XYPosition
   if (siblings.length > 0) {
     // 줄 아래 끝 = 샷과 그 영상 카드(그려지는 카드 하나 — 숨은 Take 는 세지 않는다) 중 아래.

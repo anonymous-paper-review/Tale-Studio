@@ -76,6 +76,7 @@ import { hasPendingDirectorPositionSaves, nextScenePosition, useDirectorCanvasSt
 import { useWriterStore as writer } from '@/stores/writer-store'
 import { addWriterShotNode } from '@/lib/director/writer-shot-node'
 import { NODE_ROW_GAP, UNMEASURED_NODE_SIZE } from '@/features/director/canvas-layout'
+import { firstPlacements } from '@/lib/director/first-placement'
 import { isSceneData, isShotData } from '@/types/director'
 
 const scene = (sceneId: string, sortOrder: number): Scene => ({
@@ -239,6 +240,60 @@ describe('보드 · 콘티에서 더한 샷 카드의 첫 자리(결정 14)', ()
     expect(positions()[added]).toEqual(synced)
     await waitForSaves()
     expect(db.positionWrites).not.toContain(added)
+  })
+
+  // 왜: 검토 rev-director-r2 3-3 — 첫 자리에서 뺀 옛 샷(영상 카드 있음)이 다른 브라우저의 넓은 기본 간격 자리(먼 곳)에 있으면, 같은 씬 새 카드가 그 밑으로 가
+  //   그 먼 자리가 저장됐다. 저장된 줄은 그린 카드 크기로 촘촘하고 기본 간격은 넓어, 줄이 많을수록 기본 자리가 멀어진다(혼자 정한 것 14g).
+  it('첫 자리를 정할 때 DB 에 자리가 없는 샷은 높이 셈에 넣지 않고 겹침만 피한다 — 영상 있는 옛 샷이 먼 기본 자리에 있으면 새 샷은 저장된 줄 바로 밑, 바로 밑에 있으면 그 밑', async () => {
+    // 씬 1 = 저장된 파이프라인 샷 넷(그린 카드 높이 300 으로 촘촘히 정렬) + 배포 전에 더해 영상까지 만든 X + 새로 더한 Y.
+    const pipeline = ['sh_01_01', 'sh_01_02', 'sh_01_03', 'sh_01_04'].map((id, index) => shot(id, 'sc_01', index))
+    writer.setState({ shots: [...pipeline, shot('sh_02_05', 'sc_02', 4)] })
+    db.shotPositions = new Map([...pipeline.map((s, index): [string, XYPosition] => [s.shotId, { x: 640, y: 80 + index * 356 }]), ['sh_02_05', { x: 1280, y: 80 }]])
+    const oldShot = (await writer.getState().addShot('sc_01', { afterShotId: 'sh_01_04', origin: 'board' }))!
+    const newShot = (await writer.getState().addShot('sc_01', { afterShotId: oldShot, origin: 'board' }))!
+    manual.add(oldShot)
+    manual.add(newShot)
+    const savedBottom = 80 + 3 * 356 + 300
+    const take = {
+      id: 'clip-old-x', shot_id: oldShot, take_number: 1, take_label: null, override: null, canvas_position: { x: 1016, y: savedBottom + NODE_ROW_GAP },
+      is_final: false, url: 'https://media.test/old-x.mp4', thumbnail_url: null, status: 'completed',
+      latestJobId: null, latestJobStatus: null, latestJobError: null, latestAttemptAt: null,
+      last_attempt_status: null, last_attempt_error: null, last_attempt_at: null, created_at: null, updated_at: null,
+    }
+    vi.stubGlobal('fetch', vi.fn(async (input: unknown) => (String(input).startsWith('/api/director/video-takes') ? Response.json({ takes: [take] }) : Response.json({ ok: true }))))
+    // 다른 브라우저로 처음 연다 — 동기화가 넓은 기본 간격으로 카드를 놓고, 화면이 그린 카드 크기를 잰 뒤, 저장된 자리를 읽는다.
+    director.getState().reset()
+    director.setState({ projectId: 'p-first' })
+    const d = director.getState()
+    for (const s of manifest.scenes) {
+      const id = d.addSceneNode(nextScenePosition(director.getState()), s.sceneId)
+      d.updateNodeData<'scene'>(id, { writerSceneId: s.sceneId })
+    }
+    for (const s of writer.getState().shots) addWriterShotNode(s, manifest)
+    const pipelineIds = new Set(pipeline.map((s) => s.shotId))
+    director.setState((s) => ({ nodes: s.nodes.map((node) => (isShotData(node.data) && pipelineIds.has(node.data.writerShotId ?? '') ? { ...node, measured: { width: 280, height: 300 } } : node)) }))
+    const oldDefault = positions()[oldShot]
+    expect(oldDefault.y).toBeGreaterThan(savedBottom + NODE_ROW_GAP + UNMEASURED_NODE_SIZE.shot.height + NODE_ROW_GAP)
+    await director.getState().hydrateFromDb('p-first')
+    // 먼 기본 자리의 옛 샷은 그대로(3-2), 새 샷은 저장된 줄 바로 밑.
+    expect(positions()[oldShot]).toEqual(oldDefault)
+    expect(positions()[newShot]).toEqual({ x: 640, y: savedBottom + NODE_ROW_GAP })
+    await waitForSaves()
+    expect(db.positionWrites).toEqual([newShot])
+
+    // 같은 브라우저처럼 옛 샷이 저장된 줄 바로 밑에 있으면 — 새 샷은 겹치지 않게 그 밑.
+    const nodes = director.getState().nodes.map((node) => (isShotData(node.data) && node.data.writerShotId === oldShot ? { ...node, position: { x: 640, y: savedBottom + NODE_ROW_GAP } } : node))
+    const newNode = nodes.find((node) => isShotData(node.data) && node.data.writerShotId === newShot)!
+    const placed = firstPlacements({
+      nodes,
+      anySaved: true,
+      unsavedAddedShotIds: new Set([oldShot, newShot]),
+      savedShotIds: new Set([...pipelineIds, 'sh_02_05']),
+      order: writer.getState().shots.map((s) => s.shotId),
+      skip: new Set(),
+      sizing: {},
+    })
+    expect(placed.get(newNode.id)).toEqual({ x: 640, y: savedBottom + NODE_ROW_GAP + UNMEASURED_NODE_SIZE.shot.height + NODE_ROW_GAP })
   })
 
   // 왜: 자리가 저장되지 않은 옛 프로젝트의 파이프라인 카드가 한꺼번에 옮겨지거나 저장되지 않게 — 사람이 더한 샷만 맡는다(혼자 정한 것 14c).
