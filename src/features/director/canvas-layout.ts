@@ -231,6 +231,47 @@ export function newShotPosition(nodes: readonly DirectorNode[], sceneId: string,
   return freeSpotBelow(nodes, start, generousCardSize('shot', sizing.tall), sizing)
 }
 
+/**
+ * 빈 캔버스 우클릭 [샷 추가](오너 2026-12-01 결정 13 (B))가 샷을 넣을 씬 — 누른 자리에서 가장 가까운 씬 샷 줄의 씬 노드 id.
+ *   씬 카드는 그리지 않으므로(#scene-hide) 그려지는 카드로 잰다: 줄 = 씬에 딸린 샷 카드와 그 영상 카드(그려지는 카드 하나)를 감싼 상자.
+ *   거리는 누른 점에서 상자까지(상자 안이면 0). 보이는 샷 줄이 하나도 없을 때만 씬마다 첫 샷이 놓일 자리(newShotPosition 과 같은 곳)로 잰다 —
+ *   안 보이는 빈 씬이 보이는 줄의 자리를 빼앗지 않게. 씬이 없으면 null. 약속: tests/director/pane-add-shot.test.ts
+ */
+export function nearestSceneRow(nodes: readonly DirectorNode[], point: XYPosition, sizing: CardSizing = {}): string | null {
+  const scenes = nodes.filter((node) => isSceneData(node.data))
+  if (scenes.length === 0) return null
+  const sceneIds = new Set(scenes.map((scene) => scene.id))
+  const stacks = videoCardStacks(nodes)
+  const byId = new Map(nodes.map((node) => [node.id, node]))
+  const distance = (box: Box) => Math.hypot(
+    Math.max(box.x - point.x, 0, point.x - (box.x + box.w)),
+    Math.max(box.y - point.y, 0, point.y - (box.y + box.h)),
+  )
+  const rows: Array<{ sceneId: string; box: Box }> = []
+  for (const shot of nodes) {
+    if (!isShotData(shot.data) || !shot.data.parentSceneNodeId || !sceneIds.has(shot.data.parentSceneNodeId)) continue
+    const own = boxAt(shot.position, cardSize(shot, sizing))
+    const stack = stacks.get(shot.id)
+    const card = stack ? byId.get(stack.cardId) : undefined
+    const video = stack && card ? boxAt(stack.slot, cardSize(card, sizing)) : null
+    const box = video ? enclosing(own, video) : own
+    rows.push({ sceneId: shot.data.parentSceneNodeId, box })
+  }
+  const candidates = rows.length > 0
+    ? rows
+    : scenes.map((scene) => ({ sceneId: scene.id, box: boxAt({ x: scene.position.x + SHOT_OFFSET_X, y: scene.position.y }, generousCardSize('shot', sizing.tall)) }))
+  let nearest = candidates[0]
+  for (const candidate of candidates) if (distance(candidate.box) < distance(nearest.box)) nearest = candidate
+  return nearest.sceneId
+}
+
+/** 두 상자를 감싸는 상자. */
+function enclosing(a: Box, b: Box): Box {
+  const x = Math.min(a.x, b.x)
+  const y = Math.min(a.y, b.y)
+  return { x, y, w: Math.max(a.x + a.w, b.x + b.w) - x, h: Math.max(a.y + a.h, b.y + b.h) - y }
+}
+
 /** 지금 화면에 그린 캔버스 카드의 크기(DOM, 배율과 무관한 레이아웃 크기). 브라우저 밖이면 null. */
 export function renderedCardSizes(): Map<string, Size> | null {
   if (typeof document === 'undefined') return null

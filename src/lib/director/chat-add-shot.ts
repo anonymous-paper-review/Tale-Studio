@@ -14,7 +14,7 @@ import { isSceneData, isShotData, type DirectorNode } from '@/types/director'
 import { boardShots } from '@/lib/writer/board-summary'
 import { resolveChatShotRef } from '@/lib/writer/chat-id-resolve'
 import { boardNodeNames } from '@/features/director/node-label'
-import { addWriterShotNode, suppressDirectorHistory } from '@/lib/director/writer-shot-node'
+import { adoptAddedShotNode } from '@/lib/director/writer-shot-node'
 import { refreshGenerationQueue } from '@/lib/generation-queue'
 import { notifyIfQuotaExceeded } from '@/lib/generation-quota-toast'
 import { pollGenerationJob } from '@/lib/generation-jobs-client'
@@ -25,6 +25,48 @@ import type { AppLocale } from '@/lib/locale'
 type BoardShot = { shotId: string; sceneId: string }
 type BoardManifest = { scenes: ReadonlyArray<{ sceneId: string }> } | null | undefined
 type AddShotUpdate = Extract<DirectorCanvasUpdate, { type: 'addShot' }>
+
+export interface SceneCastMember {
+  id: string
+  name: string
+}
+
+type CastManifest = {
+  scenes: ReadonlyArray<{ sceneId: string; charactersPresent?: readonly string[] }>
+  characters?: ReadonlyArray<{ characterId: string; name: string }>
+} | null | undefined
+
+/** 그 씬 등장 목록 중 인물 표(characters)에 있는 사람(id · 이름) — 등장 목록에 섞인 소품(휴대폰 · 쪽지 · 시계)은 뺀다(혼자 정한 것 12a). 없는 씬이면 null. */
+function scenePeople(manifest: CastManifest, sceneId: string): SceneCastMember[] | null {
+  const scene = manifest?.scenes.find((candidate) => candidate.sceneId === sceneId)
+  if (!scene) return null
+  const people = new Map((manifest?.characters ?? []).map((character) => [character.characterId, character.name]))
+  return [...new Set(scene.charactersPresent ?? [])].flatMap((id) => (people.has(id) ? [{ id, name: people.get(id)! }] : []))
+}
+
+/**
+ * 씬 노드 id → 그 씬 인물 목록(결정 12) — Director 채팅 맥락의 "cast:" 줄과 서버 거르기에 같이 싣는다.
+ * 그 씬 등장 목록 중 인물 표(characters)에 있는 것만 — 등장 목록에 섞인 소품은 뺀다(혼자 정한 것 12a).
+ * 목소리만 나오는 인물은 가를 자료가 없어 싣고, 화면에 보이는 사람만 고르라는 것은 모델 안내가 맡는다(12b).
+ */
+export function directorSceneCast(nodes: readonly DirectorNode[], manifest: CastManifest): Map<string, SceneCastMember[]> {
+  const cast = new Map<string, SceneCastMember[]>()
+  for (const node of nodes) {
+    if (!isSceneData(node.data) || !node.data.writerSceneId) continue
+    const people = scenePeople(manifest, node.data.writerSceneId)
+    if (people) cast.set(node.id, people)
+  }
+  return cast
+}
+
+/**
+ * Lumi 가 인물을 주지 않았거나(서버가 목록 밖 이름을 모두 걸러 칸이 빠진 것 포함) 새 샷이 물려받는 인물 — 채팅에 실은 그 씬 인물 목록(사람만, 소품 빼고).
+ * 인물 표가 비어 사람을 가를 수 없으면 undefined: 칸을 비워 보드 [+ 샷 추가]처럼 씬 등장 목록을 물려받는다(혼자 정한 것 12c · 12f, 검토 rev-director-r2 2-2).
+ */
+export function inheritedShotPeople(manifest: CastManifest, sceneId: string): string[] | undefined {
+  if ((manifest?.characters ?? []).length === 0) return undefined
+  return scenePeople(manifest, sceneId)?.map((member) => member.id)
+}
 
 export type DirectorShotPlace =
   /** Storyboard 샷으로 넣는다 — afterShotId 는 writer-store addShot 의 자리 인자(null = 씬 맨 앞). */
@@ -218,9 +260,12 @@ export async function placeDirectorChatShots(
       events.push({ line: translate(ctx.locale, "I couldn't find where to put the new shot, so I didn't add it. Tell me the shot number, like 'before shot 3'.") })
       continue
     }
+    // 인물은 Lumi 가 고른 것(서버가 그 씬 인물 목록으로 거름 — 결정 12). 안 골랐거나 모두 목록 밖이었으면 그 씬 인물 목록(사람만, 소품 빼고)을 물려받는다(12c).
+    //   인물 표가 비어 사람을 가를 수 없으면 칸을 비워 보드처럼 씬 등장 목록을 물려받는다(12f).
+    const characters = update.characters ?? inheritedShotPeople(writer.sceneManifest, place.writerSceneId)
     const shotId = await writer.addShot(place.writerSceneId, {
       afterShotId: place.afterShotId,
-      fields: { actionDescription: storyOf(update) },
+      fields: { actionDescription: storyOf(update), ...(characters ? { characters } : {}) },
       origin: 'chat',
     })
     if (!shotId) {
@@ -230,20 +275,9 @@ export async function placeDirectorChatShots(
     }
     const after = useWriterStore.getState()
     const shot = after.shots.find((candidate) => candidate.shotId === shotId)
-    // 동기화가 만든 카드처럼 되돌리기 기록을 남기지 않는다 — 샷은 Storyboard 에 저장됐는데 되돌리기가 카드만 지우면 어긋난다(검토 7).
-    const releaseHistory = suppressDirectorHistory()
-    let nodeId: string | null = null
-    try {
-      nodeId = shot && after.sceneManifest ? addWriterShotNode(shot, after.sceneManifest) : null
-    } finally {
-      releaseHistory()
-    }
-    if (nodeId) {
-      // 카드 자리를 저장한다(끌기와 같은 길) — 안 하면 다시 열 때 동기화가 처음 자리 규칙으로 새로 놓아, 다른 카드가 저장된 자리로
-      //   돌아가는 사이 이 카드만 오른쪽 위 새 줄로 옮겨졌다(통합 QA 2026-12-01). 다른 카드의 자리는 건드리지 않는다.
-      useDirectorCanvasStore.getState().persistNodePosition(nodeId)
-      if (update.tempId) placed.set(update.tempId, nodeId)
-    }
+    // 카드를 바로 만든다 — 되돌리기 기록 없이(검토 7), 그 카드 자리만 저장(통합 QA 2026-12-01: 안 하면 다시 열 때 오른쪽 위 새 줄로 옮겨졌다).
+    const nodeId = shot && after.sceneManifest ? adoptAddedShotNode(shot, after.sceneManifest) : null
+    if (nodeId && update.tempId) placed.set(update.tempId, nodeId)
     events.push({ added: shotId })
   }
   // 저장 실패가 있었으면 넣기가 다 끝난 뒤 한 번 기다려 저장된 보드(DB)로 다시 읽는다 — 저장을 기다리는 사이 동기화(Pass 2)가 화면에 먼저 넣은 샷으로

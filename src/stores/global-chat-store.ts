@@ -77,7 +77,7 @@ import { useBoardUiStore } from '@/features/writer/board-ui-store'
 import { boardNodeNames } from '@/features/director/node-label'
 import { currentDirectorText, directorShotRefs, directorTextEditLines, remakeTakeCosts, shotLabelOf, shotListLabel, splitDirectorTextEdits, textBoundShotIds, type DirectorTextEdit } from '@/lib/director/lumi-chat-runs'
 import { answeredShotNumbers, askedBackShotNumbers, asksRemake, groundVideoRequest, namedShotNumbers, saysMakeIt, type VideoGrounding } from '@/lib/director/chat-video-targets'
-import { placeDirectorChatShots } from '@/lib/director/chat-add-shot'
+import { directorSceneCast, placeDirectorChatShots } from '@/lib/director/chat-add-shot'
 import { directorPendingContext, directorProgressLine, directorQuickChipOf, directorShotStatesNow, quickChipTargets, type DirectorQuickChip } from '@/lib/director/lumi-quick-chips'
 import { activeJobsSnapshot } from '@/lib/generation-queue'
 import { handoffToStage } from '@/lib/stage-nav'
@@ -3913,7 +3913,9 @@ export const useGlobalChatStore = create<GlobalChatState>((set, get) => ({
         const writerBoard = useWriterStore.getState()
         // 샷마다 이미지가 있는지(있음 · 그리는 중 · 없음)를 덧붙인다 — 이미지 없는 샷의 영상을 약속하지 않게(리드 11/14 영어 재점검 B3).
         const shotImages = directorShotImages()
-        const canvasContext = [serializeDirectorCanvasContext(canvasState, boardNodeNames(writerBoard.sceneManifest, writerBoard.shots, contentLocale()), shotImages), shotImages.size > 0 ? SHOT_IMAGES_NOTE : ''].filter(Boolean).join('\n\n')
+        // 씬마다 인물 목록(결정 12) — 새 샷 인물은 Lumi 가 여기서 고르고, 서버가 이 목록 밖 이름을 거른다(lib/director/chat-add-shot).
+        const sceneCast = directorSceneCast(canvasState.nodes, writerBoard.sceneManifest)
+        const canvasContext = [serializeDirectorCanvasContext(canvasState, boardNodeNames(writerBoard.sceneManifest, writerBoard.shots, contentLocale()), shotImages, sceneCast), shotImages.size > 0 ? SHOT_IMAGES_NOTE : ''].filter(Boolean).join('\n\n')
         endpoint = '/api/director/chat'
         body = {
           message: trimmed,
@@ -3921,6 +3923,9 @@ export const useGlobalChatStore = create<GlobalChatState>((set, get) => ({
           // 웹페이지(UI) 언어 — 안 잠긴 프로젝트는 이 언어를 물려받는다(#chat-locale-follow v2).
           uiLocale: useLocaleStore.getState().locale,
           canvasContext,
+          sceneCast: Object.fromEntries([...sceneCast].map(([sceneNodeId, members]) => [sceneNodeId, members.map((member) => member.id)])),
+          // 그 인물들의 보이는 이름 — Lumi 가 id 대신 이름("박수민")을 쓰면 서버가 그 씬 목록에서 맞춘다(혼자 정한 것 12d).
+          castNames: Object.fromEntries([...sceneCast.values()].flat().map((member) => [member.id, member.name])),
           // 서버가 projects.locale 을 조회해 응답 언어를 강제할 수 있게 전달(#i18n-s5-batch6-chat).
           projectId,
         }

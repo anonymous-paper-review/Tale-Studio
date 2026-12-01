@@ -91,9 +91,11 @@ import { boardNodeNames, directorBoardLabel, directorNodeLabel, prettyNodeLabel,
 import { contentLocale } from '@/lib/i18n/content'
 import { useWriterStore } from '@/stores/writer-store'
 import type { AppLocale } from '@/lib/locale'
+import { firstPlacements } from '@/lib/director/first-placement'
 import {
   arrangeDirectorCanvas,
   ASSET_TO_SHOT_GAP,
+  nearestSceneRow,
   newShotPosition,
   newTakePosition,
   renderedCardSizes,
@@ -782,56 +784,68 @@ function debouncedPositionSaveToDb(
 ) {
   const existing = pendingPositionSaves.get(nodeId)
   if (existing) clearTimeout(existing)
-  pendingPositionSaves.set(
-    nodeId,
-    setTimeout(async () => {
-      pendingPositionSaves.delete(nodeId)
-      const state = getState()
-      const projectId = state.projectId
-      const node = state.nodes.find((n) => n.id === nodeId)
-      if (!projectId || !node) return
-      const pos = { x: node.position.x, y: node.position.y }
+  // "저장을 기다리는 카드" 표시는 저장 요청이 끝난 뒤(실패 포함)에 지운다 — 요청이 오가는 사이 다시 읽기가 이 카드를 첫 자리로 되돌리지 않게
+  //   (검토 rev-director-r2 2-3: 요청 전에 지워, 놓은 직후 다시 읽기가 카드를 씬 줄 맨 아래로 튀기고 그 자리로 덮어 저장할 수 있었다).
+  //   그사이 다시 끌어 새 저장이 잡혔으면 표시는 그 저장의 것이라 앞선 저장이 지우지 않는다.
+  const timer: ReturnType<typeof setTimeout> = setTimeout(async () => {
+    try {
+      await savePositionNow(nodeId, getState)
+    } finally {
+      if (pendingPositionSaves.get(nodeId) === timer) pendingPositionSaves.delete(nodeId)
+    }
+  }, 500)
+  pendingPositionSaves.set(nodeId, timer)
+}
+
+/** 카드 하나의 지금 자리를 그 종류의 표(씬 · 샷 · 영상 Take)에 쓴다. 실패는 알리지 않고 남긴다(영상은 DB 자리로 되돌린다). */
+async function savePositionNow(
+  nodeId: string,
+  getState: () => DirectorCanvasState,
+): Promise<void> {
+  const state = getState()
+  const projectId = state.projectId
+  const node = state.nodes.find((n) => n.id === nodeId)
+  if (!projectId || !node) return
+  const pos = { x: node.position.x, y: node.position.y }
+  try {
+    const supabase = createClient()
+    if (isSceneData(node.data)) {
+      if (!node.data.writerSceneId) return
+      await supabase
+        .from('scenes')
+        .update({ canvas_position: pos })
+        .eq('project_id', projectId)
+        .eq('scene_id', node.data.writerSceneId)
+    } else if (isShotData(node.data)) {
+      if (!node.data.writerShotId) return
+      await supabase
+        .from('shots')
+        .update({ canvas_position: pos })
+        .eq('project_id', projectId)
+        .eq('shot_id', node.data.writerShotId)
+      void invalidateShots(projectId)
+    } else if (isVideoData(node.data)) {
+      if (!node.data.videoClipId) return
+      const response = await fetch(
+        `/api/director/video-takes/${encodeURIComponent(node.data.videoClipId)}`,
+        {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ projectId, canvas_position: pos }),
+        },
+      )
+      if (!response.ok) throw new Error(`HTTP ${response.status}`)
+    }
+  } catch (err) {
+    console.error('[director-store] position DB save failed:', err)
+    if (isVideoData(node.data)) {
       try {
-        const supabase = createClient()
-        if (isSceneData(node.data)) {
-          if (!node.data.writerSceneId) return
-          await supabase
-            .from('scenes')
-            .update({ canvas_position: pos })
-            .eq('project_id', projectId)
-            .eq('scene_id', node.data.writerSceneId)
-        } else if (isShotData(node.data)) {
-          if (!node.data.writerShotId) return
-          await supabase
-            .from('shots')
-            .update({ canvas_position: pos })
-            .eq('project_id', projectId)
-            .eq('shot_id', node.data.writerShotId)
-          void invalidateShots(projectId)
-        } else if (isVideoData(node.data)) {
-          if (!node.data.videoClipId) return
-          const response = await fetch(
-            `/api/director/video-takes/${encodeURIComponent(node.data.videoClipId)}`,
-            {
-              method: 'PATCH',
-              headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({ projectId, canvas_position: pos }),
-            },
-          )
-          if (!response.ok) throw new Error(`HTTP ${response.status}`)
-        }
-      } catch (err) {
-        console.error('[director-store] position DB save failed:', err)
-        if (isVideoData(node.data)) {
-          try {
-            await getState().hydrateFromDb(projectId)
-          } catch (hydrateErr) {
-            console.error('[director-store] position rollback hydration failed:', hydrateErr)
-          }
-        }
+        await getState().hydrateFromDb(projectId)
+      } catch (hydrateErr) {
+        console.error('[director-store] position rollback hydration failed:', hydrateErr)
       }
-    }, 500),
-  )
+    }
+  }
 }
 
 // #wiring-persistence (2026-08-31): 수동 연결(imageInputs/frameInputs/videoChain)의 DB
@@ -1477,6 +1491,8 @@ export type DirectorCanvasUpdate =
       prompt?: string
       /** 카드 이야기(채팅 언어) — Storyboard 씬에 넣는 샷의 글(오너 2026-12-01). */
       story?: string
+      /** 화면에 보이는 인물(그 씬 인물 목록 안, 서버가 거름 — 결정 12). 빈 목록 = 사람 없는 샷, 없으면 씬 인물을 물려받는다. */
+      characters?: string[]
       /** 넣을 자리 — 이 샷 바로 앞 · 뒤(노드 id 또는 보드 샷 id). 둘 다 오면 자리를 못 찾은 것으로 본다(lib/director/chat-add-shot). */
       beforeShotId?: string
       afterShotId?: string
@@ -2022,6 +2038,8 @@ export const useDirectorCanvasStore = create<DirectorCanvasState>()(
         if (!projectId || get().projectId !== projectId) return
         const hydrationToken = ++hydrationEpoch
         const localSnapshot = snapshotHydrationLocals(get().nodes)
+        // 다시 읽기를 시작할 때 자리 저장을 기다리던 카드 — 그 저장은 이 읽기보다 늦게 DB 에 닿을 수 있어, 읽은 "자리 없음"으로 첫 자리를 주지 않는다(검토 rev-director-r2 2-3).
+        const pendingAtStart = new Set(pendingPositionSaves.keys())
         hydrationsInFlight += 1
         try {
           const supabase = createClient()
@@ -2122,6 +2140,17 @@ export const useDirectorCanvasStore = create<DirectorCanvasState>()(
           const liveClipIds = new Set(
             (clipsRes.data ?? []).map((row) => row.id as string).filter(Boolean),
           )
+          // 사람이 더한 샷 카드의 첫 자리(결정 14, lib/director/first-placement) — DB 자리가 없는 manual 샷만, 저장된 배치가 있을 때만.
+          const anySavedLayout =
+            (scenesRes.data ?? []).some((row) => !!row.canvas_position) ||
+            (shotsRes.data ?? []).some((row) => !!row.canvas_position)
+          const unsavedAddedShotIds = new Set(
+            (shotsRes.data ?? [])
+              .filter((row) => row.shot_id && !row.canvas_position && (row as { source?: unknown }).source === 'manual')
+              .map((row) => row.shot_id as string),
+          )
+          const shotOrder = (shotsRes.data ?? []).map((row) => row.shot_id as string).filter(Boolean)
+          let firstPlaced = new Map<string, XYPosition>()
 
           set((s) => {
             if (s.projectId !== projectId || hydrationEpoch !== hydrationToken) return {}
@@ -2368,8 +2397,33 @@ export const useDirectorCanvasStore = create<DirectorCanvasState>()(
               }
             }
 
+            // 결정 14: 처음 놓이는 사람이 더한 샷 카드 — 저장된 배치의 그 씬 줄 맨 아래에 놓는다(아래에서 그 카드 자리만 저장).
+            //   막 옮겨 저장을 기다리는 카드(이 읽기를 시작할 때 · 지금) · 다시 읽는 사이 옮긴 카드는 건드리지 않는다.
+            firstPlaced = firstPlacements({
+              nodes,
+              anySaved: anySavedLayout,
+              unsavedAddedShotIds,
+              order: shotOrder,
+              skip: new Set(
+                nodes
+                  .filter((node) => pendingAtStart.has(node.id) || pendingPositionSaves.has(node.id) || !positionMatchesHydrationSnapshot(node, localSnapshot.get(node.id)))
+                  .map((node) => node.id),
+              ),
+              sizing: canvasCardSizing(),
+            })
+            if (firstPlaced.size > 0) {
+              nodes = nodes.map((node) => {
+                const position = firstPlaced.get(node.id)
+                return position ? { ...node, position } : node
+              })
+            }
+
             return { nodes, edges, lastSavedAt: Date.now() }
           })
+          // 결정 14: 첫 자리를 정한 카드 하나하나의 자리만 저장한다(끌기와 같은 길). 다른 카드는 쓰지 않는다.
+          if (get().projectId === projectId && hydrationEpoch === hydrationToken) {
+            for (const nodeId of firstPlaced.keys()) get().persistNodePosition(nodeId)
+          }
           // Director 고친 글 — 못 올린 글 · 처음 맞춤 글을 바로 올리고, 칸이 있는 행을 읽었으면 이 프로젝트를 "처음 맞춤 끝"으로 적는다.
           if (get().projectId === projectId && hydrationEpoch === hydrationToken) {
             for (const writerShotId of directorPromptUploads) {
@@ -6197,6 +6251,14 @@ export function nextShotPosition(
   return newShotPosition(state.nodes, parentSceneNodeId, canvasCardSizing()) ?? { x: 80, y: 80 }
 }
 
+/** 빈 캔버스 우클릭 [샷 추가](오너 2026-12-01 결정 13 (B))가 넣을 씬 — 누른 자리에서 가장 가까운 씬 샷 줄의 씬 노드 id(canvas-layout.nearestSceneRow). 씬이 없으면 null. */
+export function nearestSceneRowAt(
+  state: Pick<DirectorCanvasState, 'nodes'>,
+  point: XYPosition,
+): string | null {
+  return nearestSceneRow(state.nodes, point, canvasCardSizing())
+}
+
 /**
  * 새 Video take 노드 자리(addVideoTake와 동일 규칙, 검토 C 1번 2026-11-10). 그 샷에 테이크가 있으면 그 테이크 열의 맨 아래 밑,
  * 없으면 그 씬의 테이크 열(없으면 샷 오른쪽 + 시안 열 간격)에서 샷 높이부터. 다른 카드와 겹치면 아래로(canvas-layout.newTakePosition).
@@ -6243,6 +6305,8 @@ export function serializeDirectorCanvasContext(
   boardNames?: BoardNodeNames | null,
   /** 샷마다 이미지(있음 · 그리는 중 · 없음) — 샷 줄에 붙인다(Lumi 가 이미지 없는 샷의 영상을 약속하지 않게, 리드 11/14 B3). 판정은 부르는 쪽(보드와 같은 근거). */
   shotImages?: ReadonlyMap<string, 'ready' | 'drawing' | 'missing'> | null,
+  /** 씬 노드 id → 그 씬 인물(id · 이름) — 씬 줄 아래 "cast:" 로 싣는다. 새 샷 인물은 Lumi 가 여기서 고른다(오너 2026-12-01 결정 12). */
+  sceneCast?: ReadonlyMap<string, ReadonlyArray<{ id: string; name: string }>> | null,
 ): string {
   const { nodes, edges, selectedNodeId } = state
   const imageWord = (id: string) => ({ ready: 'image ready', drawing: 'image being made', missing: 'no image' } as const)[shotImages?.get(id) ?? 'missing']
@@ -6288,6 +6352,8 @@ export function serializeDirectorCanvasContext(
       if (scene.data.timeOfDay)
         lines.push(`    timeOfDay: ${scene.data.timeOfDay}`)
       if (scene.data.mood) lines.push(`    mood: ${scene.data.mood}`)
+      const cast = sceneCast?.get(scene.id)
+      if (cast && cast.length > 0) lines.push(`    cast: ${cast.map((member) => `${member.id} (${member.name})`).join(', ')}`)
 
       const childShots = nodes.filter(
         (n) => isShotData(n.data) && n.data.parentSceneNodeId === scene.id,
