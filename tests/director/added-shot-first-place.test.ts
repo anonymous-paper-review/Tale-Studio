@@ -9,6 +9,10 @@ const db = vi.hoisted(() => ({
   scenePositions: new Map<string, { x: number; y: number }>(),
   positionWrites: [] as string[],
   shotRows: (() => []) as () => unknown[],
+  /** 샷 자리 쓰기를 붙잡아 두는 문 — 열릴 때 'ok' 면 쓰고 'fail' 이면 요청이 실패한다. 없으면 바로 쓴다. */
+  holdShotWrites: null as null | Promise<'ok' | 'fail'>,
+  /** 샷 읽기를 붙잡아 두는 문 — 돌려주는 행은 붙잡기 전(부를 때)에 읽은 것이다. */
+  holdReads: null as null | Promise<void>,
 }))
 vi.mock('@/lib/supabase/client', () => ({
   createClient: () => ({
@@ -24,8 +28,18 @@ vi.mock('@/lib/supabase/client', () => ({
         then: (resolve: (value: { data: unknown; error: null }) => unknown, reject?: (reason: unknown) => unknown) => {
           const position = patch?.canvas_position as { x: number; y: number } | undefined
           if (op === 'update' && position && table === 'shots') {
-            db.shotPositions.set(String(filters.shot_id), position)
-            db.positionWrites.push(String(filters.shot_id))
+            const write = () => {
+              db.shotPositions.set(String(filters.shot_id), position)
+              db.positionWrites.push(String(filters.shot_id))
+            }
+            if (db.holdShotWrites) {
+              return db.holdShotWrites.then((gate) => {
+                if (gate === 'fail') throw new Error('network')
+                write()
+                return { data: [], error: null as null }
+              }).then(resolve, reject)
+            }
+            write()
           }
           if (op === 'update' && position && table === 'scenes') {
             db.scenePositions.set(String(filters.scene_id), position)
@@ -50,11 +64,15 @@ vi.mock('@/lib/supabase/client', () => ({
 vi.mock('@/lib/shots-cache', async (importOriginal) => ({
   ...await importOriginal<typeof import('@/lib/shots-cache')>(),
   invalidateShots: vi.fn(async () => undefined),
-  loadShotsResult: vi.fn(async () => ({ data: db.shotRows(), error: null })),
+  loadShotsResult: vi.fn(async () => {
+    const rows = db.shotRows()
+    if (db.holdReads) await db.holdReads
+    return { data: rows, error: null }
+  }),
 }))
 
 import { useProjectStore as project } from '@/stores/project-store'
-import { nextScenePosition, useDirectorCanvasStore as director } from '@/stores/director-store'
+import { hasPendingDirectorPositionSaves, nextScenePosition, useDirectorCanvasStore as director } from '@/stores/director-store'
 import { useWriterStore as writer } from '@/stores/writer-store'
 import { addWriterShotNode } from '@/lib/director/writer-shot-node'
 import { NODE_ROW_GAP, UNMEASURED_NODE_SIZE } from '@/features/director/canvas-layout'
@@ -119,6 +137,8 @@ function seed(saved: boolean) {
 }
 
 beforeEach(async () => {
+  db.holdShotWrites = null
+  db.holdReads = null
   vi.stubGlobal('fetch', vi.fn(async (input: unknown) => (String(input).startsWith('/api/director/video-takes') ? Response.json({ takes: [] }) : Response.json({ ok: true }))))
   project.getState().resetProject()
   project.setState({ currentStage: 'director', reachedStage: 'director', projectId: 'p-first' })
@@ -200,5 +220,76 @@ describe('보드 · 콘티에서 더한 샷 카드의 첫 자리(결정 14)', ()
     expect(db.positionWrites).toEqual([])
     await enterDirector({ reset: true })
     expect(positions().sh_01_02).toEqual(before)
+  })
+})
+
+describe('끌어 놓은 카드의 자리 저장을 기다리는 사이의 다시 읽기(검토 rev-director-r2 2-3)', () => {
+  /** 콘티에서 더한 샷의 카드를 동기화처럼 만든다 — 자리는 아직 DB 에 없다. */
+  async function unsavedAddedCard(): Promise<{ shotId: string; nodeId: string }> {
+    const shotId = await addOnBoard()
+    const nodeId = addWriterShotNode(writer.getState().shots.find((s) => s.shotId === shotId)!, manifest)!
+    return { shotId, nodeId }
+  }
+  /** 사람이 카드를 끌어 놓는다(놓을 때 자리 저장을 건다 — 화면의 끌기 끝과 같은 길). */
+  function drop(nodeId: string, position: XYPosition) {
+    director.setState((s) => ({ nodes: s.nodes.map((node) => (node.id === nodeId ? { ...node, position } : node)) }))
+    director.getState().persistNodePosition(nodeId)
+  }
+  const DROPPED: XYPosition = { x: 1640, y: 1200 }
+
+  // 왜: "저장을 기다리는 카드" 표시를 저장 요청 전에 지워, 요청이 오가는 사이 다른 일(생성 작업 끝 등)로 다시 읽으면 카드가 씬 줄 맨 아래로 튀고
+  //   그 자리로 덮어 저장됐다(혼자 정한 것 14e).
+  it('Director 에서 끌어 놓은 더한 샷 카드는, 자리 저장 요청이 오가는 사이 다시 읽어도 첫 자리로 되돌아가지 않고 놓은 자리가 저장된다', async () => {
+    const { shotId, nodeId } = await unsavedAddedCard()
+    let openWrite!: (gate: 'ok' | 'fail') => void
+    db.holdShotWrites = new Promise((resolve) => { openWrite = resolve })
+    drop(nodeId, DROPPED)
+    await new Promise((resolve) => setTimeout(resolve, 600))
+    await director.getState().hydrateFromDb('p-first')
+    expect(positions()[shotId]).toEqual(DROPPED)
+    openWrite('ok')
+    db.holdShotWrites = null
+    await waitForSaves()
+    expect(db.shotPositions.get(shotId)).toEqual(DROPPED)
+    expect(db.positionWrites).toEqual([shotId])
+  })
+
+  // 왜: 놓은 직후 시작한 다시 읽기가 아직 자리 없는 행을 읽고, 그 자리 저장이 끝난 뒤에야 끝날 수 있다 — 그때는 표시가 이미 풀려 있어 카드를 첫 자리로 옮겼다(혼자 정한 것 14e).
+  it('놓기 직후 시작한 다시 읽기가 그 자리 저장보다 늦게 끝나도, 끌어 놓은 더한 샷 카드를 첫 자리로 되돌리지 않는다', async () => {
+    const { shotId, nodeId } = await unsavedAddedCard()
+    drop(nodeId, DROPPED)
+    let openReads!: () => void
+    db.holdReads = new Promise((resolve) => { openReads = resolve })
+    const slowRead = director.getState().hydrateFromDb('p-first')
+    db.holdReads = null
+    await waitForSaves()
+    expect(db.shotPositions.get(shotId)).toEqual(DROPPED)
+    openReads()
+    await slowRead
+    expect(positions()[shotId]).toEqual(DROPPED)
+    await waitForSaves()
+    expect(db.shotPositions.get(shotId)).toEqual(DROPPED)
+    expect(db.positionWrites).toEqual([shotId])
+  })
+
+  // 왜: 앞선 끌기의 저장이 끝날 때 표시를 지우면, 그 뒤에 다시 끈 자리가 아직 저장 전인데도 처음 정렬 · 첫 자리가 덮을 수 있다. 실패한 저장이 표시를 남기면 처음 정렬이 계속 막힌다(혼자 정한 것 14e).
+  it('"저장을 기다리는 카드" 표시는 그 카드를 마지막으로 끈 자리의 저장 요청이 끝나야(실패해도) 풀린다 — 앞선 저장이 끝나도 남는다', async () => {
+    const { nodeId } = await unsavedAddedCard()
+    let openFirst!: (gate: 'ok' | 'fail') => void
+    db.holdShotWrites = new Promise((resolve) => { openFirst = resolve })
+    drop(nodeId, DROPPED)
+    await new Promise((resolve) => setTimeout(resolve, 600))
+    let openSecond!: (gate: 'ok' | 'fail') => void
+    db.holdShotWrites = new Promise((resolve) => { openSecond = resolve })
+    drop(nodeId, { x: 1640, y: 1800 })
+    openFirst('ok')
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    expect(hasPendingDirectorPositionSaves()).toBe(true)
+    await new Promise((resolve) => setTimeout(resolve, 600))
+    expect(hasPendingDirectorPositionSaves()).toBe(true)
+    openSecond('fail')
+    db.holdShotWrites = null
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    expect(hasPendingDirectorPositionSaves()).toBe(false)
   })
 })

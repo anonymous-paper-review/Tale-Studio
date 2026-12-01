@@ -784,56 +784,68 @@ function debouncedPositionSaveToDb(
 ) {
   const existing = pendingPositionSaves.get(nodeId)
   if (existing) clearTimeout(existing)
-  pendingPositionSaves.set(
-    nodeId,
-    setTimeout(async () => {
-      pendingPositionSaves.delete(nodeId)
-      const state = getState()
-      const projectId = state.projectId
-      const node = state.nodes.find((n) => n.id === nodeId)
-      if (!projectId || !node) return
-      const pos = { x: node.position.x, y: node.position.y }
+  // "저장을 기다리는 카드" 표시는 저장 요청이 끝난 뒤(실패 포함)에 지운다 — 요청이 오가는 사이 다시 읽기가 이 카드를 첫 자리로 되돌리지 않게
+  //   (검토 rev-director-r2 2-3: 요청 전에 지워, 놓은 직후 다시 읽기가 카드를 씬 줄 맨 아래로 튀기고 그 자리로 덮어 저장할 수 있었다).
+  //   그사이 다시 끌어 새 저장이 잡혔으면 표시는 그 저장의 것이라 앞선 저장이 지우지 않는다.
+  const timer: ReturnType<typeof setTimeout> = setTimeout(async () => {
+    try {
+      await savePositionNow(nodeId, getState)
+    } finally {
+      if (pendingPositionSaves.get(nodeId) === timer) pendingPositionSaves.delete(nodeId)
+    }
+  }, 500)
+  pendingPositionSaves.set(nodeId, timer)
+}
+
+/** 카드 하나의 지금 자리를 그 종류의 표(씬 · 샷 · 영상 Take)에 쓴다. 실패는 알리지 않고 남긴다(영상은 DB 자리로 되돌린다). */
+async function savePositionNow(
+  nodeId: string,
+  getState: () => DirectorCanvasState,
+): Promise<void> {
+  const state = getState()
+  const projectId = state.projectId
+  const node = state.nodes.find((n) => n.id === nodeId)
+  if (!projectId || !node) return
+  const pos = { x: node.position.x, y: node.position.y }
+  try {
+    const supabase = createClient()
+    if (isSceneData(node.data)) {
+      if (!node.data.writerSceneId) return
+      await supabase
+        .from('scenes')
+        .update({ canvas_position: pos })
+        .eq('project_id', projectId)
+        .eq('scene_id', node.data.writerSceneId)
+    } else if (isShotData(node.data)) {
+      if (!node.data.writerShotId) return
+      await supabase
+        .from('shots')
+        .update({ canvas_position: pos })
+        .eq('project_id', projectId)
+        .eq('shot_id', node.data.writerShotId)
+      void invalidateShots(projectId)
+    } else if (isVideoData(node.data)) {
+      if (!node.data.videoClipId) return
+      const response = await fetch(
+        `/api/director/video-takes/${encodeURIComponent(node.data.videoClipId)}`,
+        {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ projectId, canvas_position: pos }),
+        },
+      )
+      if (!response.ok) throw new Error(`HTTP ${response.status}`)
+    }
+  } catch (err) {
+    console.error('[director-store] position DB save failed:', err)
+    if (isVideoData(node.data)) {
       try {
-        const supabase = createClient()
-        if (isSceneData(node.data)) {
-          if (!node.data.writerSceneId) return
-          await supabase
-            .from('scenes')
-            .update({ canvas_position: pos })
-            .eq('project_id', projectId)
-            .eq('scene_id', node.data.writerSceneId)
-        } else if (isShotData(node.data)) {
-          if (!node.data.writerShotId) return
-          await supabase
-            .from('shots')
-            .update({ canvas_position: pos })
-            .eq('project_id', projectId)
-            .eq('shot_id', node.data.writerShotId)
-          void invalidateShots(projectId)
-        } else if (isVideoData(node.data)) {
-          if (!node.data.videoClipId) return
-          const response = await fetch(
-            `/api/director/video-takes/${encodeURIComponent(node.data.videoClipId)}`,
-            {
-              method: 'PATCH',
-              headers: { 'Content-Type': 'application/json' },
-              body: JSON.stringify({ projectId, canvas_position: pos }),
-            },
-          )
-          if (!response.ok) throw new Error(`HTTP ${response.status}`)
-        }
-      } catch (err) {
-        console.error('[director-store] position DB save failed:', err)
-        if (isVideoData(node.data)) {
-          try {
-            await getState().hydrateFromDb(projectId)
-          } catch (hydrateErr) {
-            console.error('[director-store] position rollback hydration failed:', hydrateErr)
-          }
-        }
+        await getState().hydrateFromDb(projectId)
+      } catch (hydrateErr) {
+        console.error('[director-store] position rollback hydration failed:', hydrateErr)
       }
-    }, 500),
-  )
+    }
+  }
 }
 
 // #wiring-persistence (2026-08-31): 수동 연결(imageInputs/frameInputs/videoChain)의 DB
@@ -2026,6 +2038,8 @@ export const useDirectorCanvasStore = create<DirectorCanvasState>()(
         if (!projectId || get().projectId !== projectId) return
         const hydrationToken = ++hydrationEpoch
         const localSnapshot = snapshotHydrationLocals(get().nodes)
+        // 다시 읽기를 시작할 때 자리 저장을 기다리던 카드 — 그 저장은 이 읽기보다 늦게 DB 에 닿을 수 있어, 읽은 "자리 없음"으로 첫 자리를 주지 않는다(검토 rev-director-r2 2-3).
+        const pendingAtStart = new Set(pendingPositionSaves.keys())
         hydrationsInFlight += 1
         try {
           const supabase = createClient()
@@ -2384,7 +2398,7 @@ export const useDirectorCanvasStore = create<DirectorCanvasState>()(
             }
 
             // 결정 14: 처음 놓이는 사람이 더한 샷 카드 — 저장된 배치의 그 씬 줄 맨 아래에 놓는다(아래에서 그 카드 자리만 저장).
-            //   막 옮겨 저장을 기다리는 카드 · 다시 읽는 사이 옮긴 카드는 건드리지 않는다.
+            //   막 옮겨 저장을 기다리는 카드(이 읽기를 시작할 때 · 지금) · 다시 읽는 사이 옮긴 카드는 건드리지 않는다.
             firstPlaced = firstPlacements({
               nodes,
               anySaved: anySavedLayout,
@@ -2392,7 +2406,7 @@ export const useDirectorCanvasStore = create<DirectorCanvasState>()(
               order: shotOrder,
               skip: new Set(
                 nodes
-                  .filter((node) => pendingPositionSaves.has(node.id) || !positionMatchesHydrationSnapshot(node, localSnapshot.get(node.id)))
+                  .filter((node) => pendingAtStart.has(node.id) || pendingPositionSaves.has(node.id) || !positionMatchesHydrationSnapshot(node, localSnapshot.get(node.id)))
                   .map((node) => node.id),
               ),
               sizing: canvasCardSizing(),
