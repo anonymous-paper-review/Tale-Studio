@@ -74,8 +74,10 @@ vi.mock('@/lib/shots-cache', async (importOriginal) => ({
 import { useProjectStore as project } from '@/stores/project-store'
 import { hasPendingDirectorPositionSaves, nextScenePosition, useDirectorCanvasStore as director } from '@/stores/director-store'
 import { useWriterStore as writer } from '@/stores/writer-store'
+import { useProjectFormatStore } from '@/stores/project-format-store'
 import { addWriterShotNode } from '@/lib/director/writer-shot-node'
 import { NODE_ROW_GAP, UNMEASURED_NODE_SIZE } from '@/features/director/canvas-layout'
+import { firstPlacements } from '@/lib/director/first-placement'
 import { isSceneData, isShotData } from '@/types/director'
 
 const scene = (sceneId: string, sortOrder: number): Scene => ({
@@ -199,7 +201,8 @@ describe('보드 · 콘티에서 더한 샷 카드의 첫 자리(결정 14)', ()
     manual.add(second)
     await enterDirector({ reset: false })
     const placed = positions()
-    const step = UNMEASURED_NODE_SIZE.shot.height + NODE_ROW_GAP
+    // 한 줄 = 그 씬 저장된 줄 간격(샷 1 → 샷 2, 14h — 통합 확인 d-qa2 4번 전에는 넉넉한 카드 높이 + 줄 간격이었다).
+    const step = SAVED.sh_01_02.y - SAVED.sh_01_01.y
     // 씬 1 줄(샷 2 와 같은 x): 샷 2 바로 밑에 첫째, 그 바로 밑에 둘째.
     expect(placed[first]).toEqual({ x: SAVED.sh_01_02.x, y: SAVED.sh_01_02.y + step })
     expect(placed[second]).toEqual({ x: SAVED.sh_01_02.x, y: SAVED.sh_01_02.y + step * 2 })
@@ -211,6 +214,90 @@ describe('보드 · 콘티에서 더한 샷 카드의 첫 자리(결정 14)', ()
     expect(positions()[second]).toEqual(placed[second])
   })
 
+  // 왜: 검토 rev-director-r2 3-2 — 이번 배포 전에 콘티로 더하고 영상까지 만든 샷(샷 자리는 DB 에 없고 영상 Take 자리는 있음)을 운영에서 처음 열면,
+  //   첫 자리가 샷 카드만 씬 줄 맨 아래로 옮겨 저장해 영상 카드와 갈린 채 굳었다. 그런 샷은 이번 묶음 전처럼 두고 아무것도 저장하지 않는다(혼자 정한 것 14f).
+  it('영상 카드가 이미 있는 사람이 더한 샷은 첫 자리를 정하거나 저장하지 않고 지금처럼 둔다', async () => {
+    const added = await addOnBoard()
+    const take = {
+      id: 'clip-old-1', shot_id: added, take_number: 1, take_label: null, override: null, canvas_position: { x: 1016, y: 1600 },
+      is_final: false, url: 'https://media.test/old-take.mp4', thumbnail_url: null, status: 'completed',
+      latestJobId: null, latestJobStatus: null, latestJobError: null, latestAttemptAt: null,
+      last_attempt_status: null, last_attempt_error: null, last_attempt_at: null, created_at: null, updated_at: null,
+    }
+    vi.stubGlobal('fetch', vi.fn(async (input: unknown) => (String(input).startsWith('/api/director/video-takes') ? Response.json({ takes: [take] }) : Response.json({ ok: true }))))
+    // 다른 브라우저로 처음 연다(로컬 자리 없음) — 동기화가 카드를 놓은 뒤 저장된 자리를 읽는다.
+    director.getState().reset()
+    director.setState({ projectId: 'p-first' })
+    const d = director.getState()
+    for (const s of manifest.scenes) {
+      const id = d.addSceneNode(nextScenePosition(director.getState()), s.sceneId)
+      d.updateNodeData<'scene'>(id, { writerSceneId: s.sceneId })
+    }
+    for (const s of writer.getState().shots) addWriterShotNode(s, manifest)
+    const synced = positions()[added]
+    await director.getState().hydrateFromDb('p-first')
+    const card = director.getState().nodes.find((node) => isShotData(node.data) && node.data.writerShotId === added)!
+    const video = director.getState().nodes.find((node) => node.data.kind === 'video' && (node.data as { parentShotNodeId?: string }).parentShotNodeId === card.id)
+    expect(video?.position).toEqual({ x: 1016, y: 1600 })
+    expect(positions()[added]).toEqual(synced)
+    await waitForSaves()
+    expect(db.positionWrites).not.toContain(added)
+  })
+
+  // 왜: 검토 rev-director-r2 3-3 — 첫 자리에서 뺀 옛 샷(영상 카드 있음)이 다른 브라우저의 넓은 기본 간격 자리(먼 곳)에 있으면, 같은 씬 새 카드가 그 밑으로 가
+  //   그 먼 자리가 저장됐다. 저장된 줄은 그린 카드 크기로 촘촘하고 기본 간격은 넓어, 줄이 많을수록 기본 자리가 멀어진다(혼자 정한 것 14g).
+  it('첫 자리를 정할 때 DB 에 자리가 없는 샷은 높이 셈에 넣지 않고 겹침만 피한다 — 영상 있는 옛 샷이 먼 기본 자리에 있으면 새 샷은 저장된 줄 바로 밑, 바로 밑에 있으면 그 밑', async () => {
+    // 씬 1 = 저장된 파이프라인 샷 넷(그린 카드 높이 300 으로 촘촘히 정렬) + 배포 전에 더해 영상까지 만든 X + 새로 더한 Y.
+    const pipeline = ['sh_01_01', 'sh_01_02', 'sh_01_03', 'sh_01_04'].map((id, index) => shot(id, 'sc_01', index))
+    writer.setState({ shots: [...pipeline, shot('sh_02_05', 'sc_02', 4)] })
+    db.shotPositions = new Map([...pipeline.map((s, index): [string, XYPosition] => [s.shotId, { x: 640, y: 80 + index * 356 }]), ['sh_02_05', { x: 1280, y: 80 }]])
+    const oldShot = (await writer.getState().addShot('sc_01', { afterShotId: 'sh_01_04', origin: 'board' }))!
+    const newShot = (await writer.getState().addShot('sc_01', { afterShotId: oldShot, origin: 'board' }))!
+    manual.add(oldShot)
+    manual.add(newShot)
+    const savedBottom = 80 + 3 * 356 + 300
+    const take = {
+      id: 'clip-old-x', shot_id: oldShot, take_number: 1, take_label: null, override: null, canvas_position: { x: 1016, y: savedBottom + NODE_ROW_GAP },
+      is_final: false, url: 'https://media.test/old-x.mp4', thumbnail_url: null, status: 'completed',
+      latestJobId: null, latestJobStatus: null, latestJobError: null, latestAttemptAt: null,
+      last_attempt_status: null, last_attempt_error: null, last_attempt_at: null, created_at: null, updated_at: null,
+    }
+    vi.stubGlobal('fetch', vi.fn(async (input: unknown) => (String(input).startsWith('/api/director/video-takes') ? Response.json({ takes: [take] }) : Response.json({ ok: true }))))
+    // 다른 브라우저로 처음 연다 — 동기화가 넓은 기본 간격으로 카드를 놓고, 화면이 그린 카드 크기를 잰 뒤, 저장된 자리를 읽는다.
+    director.getState().reset()
+    director.setState({ projectId: 'p-first' })
+    const d = director.getState()
+    for (const s of manifest.scenes) {
+      const id = d.addSceneNode(nextScenePosition(director.getState()), s.sceneId)
+      d.updateNodeData<'scene'>(id, { writerSceneId: s.sceneId })
+    }
+    for (const s of writer.getState().shots) addWriterShotNode(s, manifest)
+    const pipelineIds = new Set(pipeline.map((s) => s.shotId))
+    director.setState((s) => ({ nodes: s.nodes.map((node) => (isShotData(node.data) && pipelineIds.has(node.data.writerShotId ?? '') ? { ...node, measured: { width: 280, height: 300 } } : node)) }))
+    const oldDefault = positions()[oldShot]
+    expect(oldDefault.y).toBeGreaterThan(savedBottom + NODE_ROW_GAP + UNMEASURED_NODE_SIZE.shot.height + NODE_ROW_GAP)
+    await director.getState().hydrateFromDb('p-first')
+    // 먼 기본 자리의 옛 샷은 그대로(3-2), 새 샷은 저장된 줄 바로 밑.
+    expect(positions()[oldShot]).toEqual(oldDefault)
+    expect(positions()[newShot]).toEqual({ x: 640, y: savedBottom + NODE_ROW_GAP })
+    await waitForSaves()
+    expect(db.positionWrites).toEqual([newShot])
+
+    // 같은 브라우저처럼 옛 샷이 저장된 줄 바로 밑에 있으면 — 새 샷은 겹치지 않게 그 밑.
+    const nodes = director.getState().nodes.map((node) => (isShotData(node.data) && node.data.writerShotId === oldShot ? { ...node, position: { x: 640, y: savedBottom + NODE_ROW_GAP } } : node))
+    const newNode = nodes.find((node) => isShotData(node.data) && node.data.writerShotId === newShot)!
+    const placed = firstPlacements({
+      nodes,
+      anySaved: true,
+      unsavedAddedShotIds: new Set([oldShot, newShot]),
+      savedShotIds: new Set([...pipelineIds, 'sh_02_05']),
+      order: writer.getState().shots.map((s) => s.shotId),
+      skip: new Set(),
+      sizing: {},
+    })
+    expect(placed.get(newNode.id)).toEqual({ x: 640, y: savedBottom + NODE_ROW_GAP + UNMEASURED_NODE_SIZE.shot.height + NODE_ROW_GAP })
+  })
+
   // 왜: 자리가 저장되지 않은 옛 프로젝트의 파이프라인 카드가 한꺼번에 옮겨지거나 저장되지 않게 — 사람이 더한 샷만 맡는다(혼자 정한 것 14c).
   it('자리가 저장되지 않은 파이프라인 샷 카드는 옮기지도 저장하지도 않는다', async () => {
     db.shotPositions.delete('sh_01_02')
@@ -220,6 +307,64 @@ describe('보드 · 콘티에서 더한 샷 카드의 첫 자리(결정 14)', ()
     expect(db.positionWrites).toEqual([])
     await enterDirector({ reset: true })
     expect(positions().sh_01_02).toEqual(before)
+  })
+})
+
+describe('카드가 그려지기 전에 정하는 첫 자리(통합 확인 d-qa2 4번)', () => {
+  /** 저장된 자리로 씬 · 샷을 깔고, 콘티에서 더한 샷을 넣은 뒤 Director 를 새로 연다(카드가 아직 그려지지 않았다 — 크기를 모른다). */
+  async function openFresh(format: 'vertical_9:16' | 'horizontal_16:9', rows: Record<string, { scene: string; at: XYPosition }>, scenes: Record<string, XYPosition>, adds: Array<{ scene: string; after: string }>) {
+    useProjectFormatStore.setState({ format })
+    writer.setState({ shots: Object.entries(rows).map(([shotId, row], index) => shot(shotId, row.scene, index)) })
+    db.shotPositions = new Map(Object.entries(rows).map(([shotId, row]) => [shotId, row.at]))
+    db.scenePositions = new Map(Object.entries(scenes))
+    const added: string[] = []
+    for (const add of adds) {
+      const id = (await writer.getState().addShot(add.scene, { afterShotId: add.after === '$prev' ? added.at(-1)! : add.after, origin: 'board' }))!
+      manual.add(id)
+      added.push(id)
+    }
+    db.positionWrites.length = 0
+    await enterDirector({ reset: true })
+    return added
+  }
+  afterEach(() => {
+    useProjectFormatStore.setState({ format: null })
+  })
+
+  // 왜: 통합 확인 4번(9:16 사본 f11cc19a) — 씬 2 샷 4 · 5 · 6 이 80 · 520 · 960 인데 콘티에서 더한 샷 7 · 8 이 1696 · 2432 에 저장됐다.
+  //   Director 를 새로 열면 카드가 그려지기 전에 첫 자리를 정해 모든 카드를 넉넉한 크기(9:16 샷 680)로 셌다(혼자 정한 것 14h).
+  it('Director 를 새로 열어 카드가 그려지기 전에도, 콘티에서 더한 샷은 그 씬 저장된 줄 간격대로 빈 칸 없이 마지막 줄 다음 줄들에 놓이고 저장된다 — 세로 9:16', async () => {
+    const [seven, eight] = await openFresh(
+      'vertical_9:16',
+      {
+        sh_01_01: { scene: 'sc_01', at: { x: 436, y: 80 } }, sh_01_02: { scene: 'sc_01', at: { x: 436, y: 520 } }, sh_01_03: { scene: 'sc_01', at: { x: 436, y: 960 } },
+        sh_02_04: { scene: 'sc_02', at: { x: 1212, y: 80 } }, sh_02_05: { scene: 'sc_02', at: { x: 1212, y: 520 } }, sh_02_06: { scene: 'sc_02', at: { x: 1212, y: 960 } },
+      },
+      { sc_01: { x: 76, y: 80 }, sc_02: { x: 852, y: 80 } },
+      [{ scene: 'sc_02', after: 'sh_02_06' }, { scene: 'sc_02', after: '$prev' }],
+    )
+    expect(positions()[seven]).toEqual({ x: 1212, y: 1400 })
+    expect(positions()[eight]).toEqual({ x: 1212, y: 1840 })
+    await waitForSaves()
+    expect([...db.positionWrites].sort()).toEqual([seven, eight].sort())
+    await enterDirector({ reset: true })
+    expect(positions()[seven]).toEqual({ x: 1212, y: 1400 })
+    expect(positions()[eight]).toEqual({ x: 1212, y: 1840 })
+  })
+
+  // 왜: 가로 16:9 도 넉넉한 높이(480)로 세면 빈 칸이 생긴다. 저장된 줄이 하나뿐인 씬은 간격을 잴 수 없어 그 화면 비율의 보통 카드 크기로 센다(혼자 정한 것 14h).
+  it('가로 16:9 도 그 씬 저장된 줄 간격대로 놓고, 저장된 줄이 하나뿐인 씬은 그 화면 비율의 보통 카드 크기로 센다', async () => {
+    const [inFirst, inSecond] = await openFresh(
+      'horizontal_16:9',
+      {
+        sh_01_01: { scene: 'sc_01', at: { x: 640, y: 80 } }, sh_01_02: { scene: 'sc_01', at: { x: 640, y: 423 } }, sh_01_03: { scene: 'sc_01', at: { x: 640, y: 766 } },
+        sh_02_04: { scene: 'sc_02', at: { x: 1280, y: 80 } },
+      },
+      { sc_01: { x: 280, y: 80 }, sc_02: { x: 920, y: 80 } },
+      [{ scene: 'sc_01', after: 'sh_01_03' }, { scene: 'sc_02', after: 'sh_02_04' }],
+    )
+    expect(positions()[inFirst]).toEqual({ x: 640, y: 766 + 343 })
+    expect(positions()[inSecond]).toEqual({ x: 1280, y: 80 + 343 })
   })
 })
 
