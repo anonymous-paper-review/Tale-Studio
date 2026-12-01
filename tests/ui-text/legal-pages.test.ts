@@ -60,10 +60,10 @@ describe('공개 정책 문서', () => {
   // 왜: 구매 전에 조건을 찾는 방문자가 빈 링크로 이동하면 안 된다.
   it('홈과 요금표 하단을 보면 실제 정책 링크와 전달받은 사업자 안내가 보인다', async () => {
     const { LegalFooter } = await import('@/components/legal/legal-footer')
-    const { footerMarkdown } = await import('@/content/legal/footer')
+    const { visibleFooterMarkdown, SHOW_OWNER_CONTACT } = await import('@/components/legal/legal-footer')
     const { SiteFooter } = await import('@/components/marketing/site-footer')
     const html = renderToStaticMarkup(createElement(LegalFooter))
-    expect(plain(html)).toBe(markdownText(footerMarkdown))
+    expect(plain(html)).toBe(markdownText(visibleFooterMarkdown(SHOW_OWNER_CONTACT)))
     for (const path of ['/terms', '/refund', '/privacy', '/acceptable-use']) {
       expect(html).toContain(`href="${path}"`)
       expect(renderToStaticMarkup(createElement(SiteFooter))).toContain(`href="${path}"`)

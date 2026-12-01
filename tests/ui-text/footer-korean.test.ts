@@ -7,8 +7,8 @@ import { footerMarkdown } from '@/content/legal/footer'
 
 describe('한국어 바닥글', () => {
   // 왜: 카드사 심사관·한국 손님이 한국어 화면에서 사업자 정보를 바로 읽을 수 있어야 한다.
-  it('한국어 화면 바닥글은 상호·대표·사업자번호·통신판매업 번호·주소·전화를 한국어로 보인다', () => {
-    const html = renderToStaticMarkup(createElement(BusinessInfoKo))
+  it('사업자 연락처 스위치를 켜면 한국어 화면 바닥글은 상호·대표·사업자번호·통신판매업 번호·주소·전화를 한국어로 보인다', () => {
+    const html = renderToStaticMarkup(createElement(BusinessInfoKo, { showOwnerContact: true }))
     for (const part of ['테일스튜디오', '대표 윤대원', '사업자등록번호 333-27-02069', '통신판매업 신고 제2026-성남수정-0914호', '경기도 성남시 수정구 위례서일로 46', '010-6766-3007', 'support@talestudio.art']) {
       expect(html).toContain(part)
     }

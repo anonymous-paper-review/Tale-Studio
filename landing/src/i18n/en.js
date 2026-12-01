@@ -473,6 +473,9 @@ export const TEXT = {
   '한 줄 이야기에서 프리비즈 영상까지. AI 제작팀과 함께하는 올인원 프리프로덕션 스튜디오.': 'From a one-line story to previz video. The all-in-one pre-production studio with an AI crew.',
   '테일스튜디오 · 대표 윤대원 · 사업자등록번호 333-27-02069 · 통신판매업 신고 제2026-성남수정-0914호': 'Talestudio · Daewon Yoon · Business Reg. 333-27-02069 · Mail-order Sales Reg. 제2026-성남수정-0914호',
   '경기도 성남시 수정구 위례서일로 46, 1동 20층 2010호 · 전화 010-6766-3007 · support@talestudio.art': 'Unit 2010, 20F, Bldg. 1, 46 Wiryeseoil-ro, Sujeong-gu, Seongnam-si, Gyeonggi-do, Republic of Korea · Tel. +82-10-6766-3007 · support@talestudio.art',
+  // 오너 2026-12-01 잠시 숨김: 대표자 이름·전화번호·사업자등록번호를 뺀 바닥글. 위 두 줄은 되돌릴 때 쓴다.
+  '테일스튜디오 · 통신판매업 신고 제2026-성남수정-0914호': 'Talestudio · Mail-order Sales Reg. 제2026-성남수정-0914호',
+  '경기도 성남시 수정구 위례서일로 46, 1동 20층 2010호 · support@talestudio.art': 'Unit 2010, 20F, Bldg. 1, 46 Wiryeseoil-ro, Sujeong-gu, Seongnam-si, Gyeonggi-do, Republic of Korea · support@talestudio.art',
 
   // 챗봇
   'Lumi와 이야기': 'Chat with Lumi',

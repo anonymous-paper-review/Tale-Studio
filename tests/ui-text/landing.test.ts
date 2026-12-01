@@ -6,14 +6,20 @@ import { pickLandingLang, appLocaleRecord } from '../../landing/src/lang.js'
 
 const html = readFileSync(path.join(process.cwd(), 'landing', 'index.html'), 'utf8')
 const en = readFileSync(path.join(process.cwd(), 'landing', 'src', 'i18n', 'en.js'), 'utf8')
+const footBiz = html.match(/<p class="foot__biz">([\s\S]*?)<\/p>/)?.[1] ?? ''
 const hrefs = [...html.matchAll(/href="([^"]+)"/g)].map((m) => m[1])
 
 describe('첫 화면(랜딩)', () => {
   // 왜: 카드사 심사·전자상거래법 표시 의무. 디자이너 시안에는 옛 주소(돌마로)만 있었다.
-  it('첫 화면 바닥글에 사업자등록증 주소·전화·통신판매업 번호가 보인다', () => {
-    for (const part of ['위례서일로 46', '010-6766-3007', '제2026-성남수정-0914호', '333-27-02069']) expect(html).toContain(part)
+  it('첫 화면 바닥글에 사업자등록증 주소·통신판매업 번호가 보인다', () => {
+    for (const part of ['위례서일로 46', '제2026-성남수정-0914호']) expect(footBiz).toContain(part)
     expect(html).not.toContain('돌마로')
-    for (const part of ['Wiryeseoil-ro', '+82-10-6766-3007', '2026-성남수정-0914']) expect(en).toContain(part)
+    for (const part of ['Wiryeseoil-ro', '2026-성남수정-0914']) expect(en).toContain(part)
+  })
+
+  // 왜: 오너가 2026-12-01 바닥글의 이름·전화·사업자번호를 잠시 내려 달라고 했다. 되돌릴 때는 이 문장을 다시 "보인다"로 바꾼다.
+  it('지금은 첫 화면 바닥글에 대표자 이름·전화번호·사업자등록번호가 보이지 않는다', () => {
+    for (const part of ['윤대원', '010-6766-3007', '333-27-02069']) expect(html).not.toContain(part)
   })
 
   // 왜: 국내 카드 결제가 열렸는데 시안 세 곳에 "결제는 준비 중"이 남아 있었다.
