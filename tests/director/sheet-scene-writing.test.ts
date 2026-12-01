@@ -39,6 +39,7 @@ vi.mock('@/lib/director/storyboard-strip', async (importOriginal) => ({
 vi.mock('@/lib/storage/media', () => ({ mediaUpload: async () => ({ error: null }), mediaPublicUrl: (path: string) => `https://media.test/${path}` }))
 
 import { POST } from '@/app/api/director/generate-storyboard-batch/route'
+import { ModerationBlockedError } from '@/lib/moderation/creem'
 import { _clearPhotoLookCacheForTest } from '@/lib/style-facets/photo-look'
 import { _clearReferenceImageCacheForTest } from '@/lib/style-facets/reference-image'
 
@@ -114,5 +115,32 @@ describe('[시작] 네 샷 시트의 칸별 장면 글자 줄', () => {
     const prompt = sheetPrompt()
     expect(prompt).not.toContain(`Column 3: ${NOTE}`)
     expect(prompt).not.toMatch(/Column 4:/)
+  })
+})
+
+describe('검토 뒤 고침 — 장면 글자 줄이 내용 검사에 걸리면 (rev-other-r2 중간 2)', () => {
+  it('장면 글자 줄만 내용 검사에 걸리면 그 칸의 줄만 빼고 시트는 그리며, 뺀 칸은 응답에 샷 이름과 함께 남는다', async () => {
+    // 왜(검토 중간 2): 스릴러 쪽지 "I WILL KILL YOU" 같은 덧말 한 줄 때문에 그 시트 · 첫 장이면 [시작] 전체가 멈췄다 — 2차 전에는 같은 보드가 끝까지 그려졌다.
+    mocks.assertUserTextAllowed.mockImplementation(async (texts: Array<string | null | undefined>) => {
+      if (texts.includes(SIGN)) throw new ModerationBlockedError('flag', 'mod_1')
+      return { decision: 'allow', id: 'mod_ok', checked_at: '2026-12-01T00:00:00.000Z', chars: 10 }
+    })
+    const response = await POST(request())
+    expect(response.status).toBe(200)
+    const prompt = sheetPrompt()
+    expect(prompt).toContain(`    · Column 1: ${NOTE}`)
+    expect(prompt).not.toContain(SIGN)
+    const body = (await response.json()) as { data: { skippedSceneWriting?: unknown; skipped: unknown[] } }
+    expect(body.data.skippedSceneWriting).toEqual([{ shotId: 'sh_01_03', reason: 'scene_writing_blocked' }])
+    // 이 샷은 그려지므로 "아직 못 그려 다시 도는" 건너뜀 목록에는 넣지 않는다.
+    expect(body.data.skipped).toEqual([])
+  })
+
+  it('샷 글이나 다른 지시문 글이 내용 검사에 걸리면 2차 전처럼 그 시트를 내지 않는다', async () => {
+    // 왜: 정상 경로 고정 — 장면 글자 줄 밖의 글이 걸리면 그 글로는 그리지 않는다(첫 장이면 [시작]이 거절로 끝난다).
+    mocks.assertUserTextAllowed.mockRejectedValue(new ModerationBlockedError('flag', 'mod_1'))
+    const response = await POST(request())
+    expect(response.status).toBe(400)
+    expect(mocks.reserveGenerationJob).not.toHaveBeenCalled()
   })
 })
