@@ -5,7 +5,8 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 vi.mock('@/lib/chat-persistence', () => ({ saveChatMessage: vi.fn(), saveChatTrace: vi.fn(), saveChatTracePatch: vi.fn(), loadLatestChatTrace: vi.fn() }))
 
-import { ARTIST_BRIEF_TEXT, artistBriefFor, artistBriefText, offerArtistBrief } from '@/lib/artist/brief'
+import { ARTIST_BRIEF_TEXT, artistBriefCounts, artistBriefFor, artistBriefPhaseKnown, artistBriefText, offerArtistBrief } from '@/lib/artist/brief'
+import { artistPhase } from '@/lib/artist/breakdown'
 import { translate } from '@/lib/i18n/translate'
 import { KO } from '@/lib/i18n/messages-ko'
 import { useGlobalChatStore } from '@/stores/global-chat-store'
@@ -19,6 +20,40 @@ const OLD_BRIEF = translate('ko', ARTIST_BRIEF_TEXT, COUNTS)
 /** 화면이 지금 첫 안내로 지은 글(컨셉 · 수) — 말할 때가 되면 화면이 artistBriefText 로 짓는다. */
 const CONCEPTS = artistBriefText(tKo, COUNTS)
 const BUTTON_KO = `[${KO['Make images']}]`
+
+// ── Artist 화면을 바로 열었을 때(새로 고침 · 목록 · 다른 브라우저) 화면이 그 순간 고르는 첫 안내 — page.tsx 와 같은 순서:
+//   단계(artistPhase) → 단계가 확인됐나(Writer 상태 · 그림 상태를 읽었다) → 안내 글. 샷이 나뉜 프로젝트(새 흐름)다.
+type Screen = {
+  /** Writer 진행 상태 — 아직 못 읽었으면 null. */
+  status: { started: boolean; pipeline_completed?: boolean } | null
+  /** 그림 작업 기록이 있었나 — 생성 상태를 아직 못 읽었으면 null. */
+  imagesStarted: boolean | null
+  /** 생성 상태를 읽은 때 — 못 읽었으면 null. */
+  serverDrawCheckedAt: number | null
+  anyImage: boolean
+  drawing: boolean
+}
+const DESIGNED = { started: true, pipeline_completed: true }
+const PEOPLE = [{ entityType: 'person' as const }, { entityType: 'person' as const }, { entityType: 'person' as const }]
+const PLACES = [{}, {}]
+function screenBrief(screen: Screen): string | null {
+  const shotCount = 3
+  const phase = artistPhase({ proseLocked: true, draftRun: false, status: screen.status, hasAssets: true, artistCompleted: false, shotsExist: shotCount > 0, imagesStarted: screen.imagesStarted, anyImage: screen.anyImage, drawing: screen.drawing, allDrawn: false })
+  const imageStateKnown = screen.imagesStarted !== null || screen.serverDrawCheckedAt !== null
+  const briefPhaseKnown = artistBriefPhaseKnown({ writerStatus: screen.status, shotsExist: shotCount > 0, imageStateKnown })
+  const briefCounts = artistBriefCounts({ ready: true, phase, characters: PEOPLE, worlds: PLACES })
+  return briefPhaseKnown ? artistBriefFor(tKo, { phase, concepts: briefCounts ? artistBriefText(tKo, briefCounts) : null, anyImage: screen.anyImage }) : null
+}
+/** 화면이 바뀔 때마다 첫 안내를 다시 고르고, 한 번 마치면(true) 그 화면에서는 더 고르지 않는다(page.tsx 의 artistBriefedRef). */
+function openArtist(...screens: Screen[]) {
+  for (const screen of screens) if (offerArtistBrief('project-qa', screenBrief(screen))) return
+}
+/** Artist 화면(page.tsx)이 위와 같은 순서로 고르는지 — 단계가 확인된 뒤에만 첫 안내 글을 짓는다. */
+function expectScreenWaitsForPhase() {
+  const page = readFileSync('src/app/studio/artist/page.tsx', 'utf8')
+  expect(page).toMatch(/const briefPhaseKnown = artistBriefPhaseKnown\(\{ writerStatus, shotsExist: shotCount > 0, imageStateKnown \}\)/)
+  expect(page).toMatch(/const artistBriefContent = briefPhaseKnown \? artistBriefFor\(/)
+}
 
 beforeEach(() => {
   useGlobalChatStore.getState().reset()
@@ -74,27 +109,38 @@ describe('혼자 정한 것', () => {
     expect(artistLines()[0]).not.toMatch(/컨셉을 준비/)
   })
 
-  it('예전 컨셉 안내만 남은 프로젝트도 그림을 기다리는 동안 들어오면 [이미지 만들기] 안내를 한 번 남긴다', () => {
-    // 왜: 그 말이 이 상태에서 틀렸다 — 한 번만 말하는 규칙 그대로면 제보한 프로젝트(903c010a)는 영영 [이미지 만들기] 안내를 받지 못한다.
-    useGlobalChatStore.setState({ messages: [
-      { id: 'o1', stage: 'artist', role: 'model', content: 'Artist 화면을 열었어요.' },
-      { id: 'o2', stage: 'artist', role: 'model', content: OLD_BRIEF },
-    ] as never })
-    const content = artistBriefFor(tKo, { phase: 'ready', concepts: CONCEPTS, anyImage: false })!
-    expect(offerArtistBrief('project-qa', content)).toBe(true)
-    expect(artistLines()).toEqual(['Artist 화면을 열었어요.', OLD_BRIEF, content])
-    // 다시 들어와도 한 번뿐이다.
-    useGlobalChatStore.setState({ recordedSuggestionIds: [], suggestion: null })
-    expect(offerArtistBrief('project-qa', content)).toBe(true)
-    expect(artistLines()).toHaveLength(3)
+  it('레퍼런스 그림이 일부 있는 프로젝트를 Artist 에서 바로 열면, 그림 상태를 읽은 뒤 남은 그림을 [이미지 만들기]로 그리라고 안내하고 컨셉 안내는 남기지 않는다', () => {
+    // 왜: 바로 열면 첫 화면은 그림 상태를 아직 못 읽어 "그림이 보이니 그리기 시작했다"로 짐작하고 컨셉 안내를 저장했다(검토 rev-other-r2 #1 A) — 한 번 규칙 때문에 바른 안내가 영영 안 나온다.
+    openArtist(
+      { status: DESIGNED, imagesStarted: null, serverDrawCheckedAt: null, anyImage: true, drawing: false },
+      { status: DESIGNED, imagesStarted: false, serverDrawCheckedAt: 1, anyImage: true, drawing: false },
+    )
+    expect(artistLines()).toEqual([artistBriefFor(tKo, { phase: 'ready', concepts: CONCEPTS, anyImage: true })])
+    expect(artistLines().join('\n')).not.toMatch(/컨셉을 준비/)
+    // Artist 화면은 자동 그리기와 같은 두 막이(Writer 상태 · 그림 상태를 읽었다)를 지난 뒤에만 첫 안내를 고른다.
+    expectScreenWaitsForPhase()
   })
 
-  it('사람이 Artist 채팅에서 말을 걸었어도 그림을 기다리는 동안 들어오면 [이미지 만들기] 안내를 한 번 남긴다', () => {
-    // 왜: 인사가 아니라 어떻게 시작하는지 알리는 안내다 — 그림이 안 생겨 채팅에 물어본 사람에게 가장 필요하다.
-    useGlobalChatStore.setState({ messages: [{ id: 'u1', stage: 'artist', role: 'user', content: '그림이 왜 안 생겨요?' }] as never })
-    const content = artistBriefFor(tKo, { phase: 'ready', concepts: CONCEPTS, anyImage: false })!
-    expect(offerArtistBrief('project-qa', content)).toBe(true)
-    expect(artistLines()).toEqual(['그림이 왜 안 생겨요?', content])
+  it('그리는 중인 프로젝트를 Artist 에서 바로 열면, [이미지 만들기]를 누르라는 안내를 남기지 않는다', () => {
+    // 왜: 바로 열면 첫 화면은 그림 0장 · 그림 상태 모름 · 그리는 중 표시 없음이라 "그림을 기다린다"로 짐작하고 누르라는 안내를 저장했다(검토 #1 B) — 곧 단추가 사라지고 그림이 나오는데 틀린 안내가 남는다.
+    openArtist(
+      { status: DESIGNED, imagesStarted: null, serverDrawCheckedAt: null, anyImage: false, drawing: false },
+      { status: DESIGNED, imagesStarted: true, serverDrawCheckedAt: 1, anyImage: false, drawing: true },
+    )
+    expect(artistLines().join('\n')).not.toContain(BUTTON_KO)
+    // 그리는 중이면 지금 첫 안내(컨셉 · 수)다.
+    expect(artistLines()).toEqual([OLD_BRIEF])
+    expectScreenWaitsForPhase()
+  })
+
+  it('Writer 상태를 늦게 읽어도 그림이 없는 프로젝트에 컨셉 안내를 내지 않고, 상태를 읽은 뒤 [이미지 만들기]를 누르라고 안내한다', () => {
+    // 왜: Writer 상태가 자산보다 늦게 오면(서버 함수가 처음 깨는 때 등) 첫 화면의 단계는 기본값 '다 만듦'이라 그림 0장 프로젝트에도 컨셉 안내가 나갔다(검토 #1 C).
+    openArtist(
+      { status: null, imagesStarted: false, serverDrawCheckedAt: 1, anyImage: false, drawing: false },
+      { status: DESIGNED, imagesStarted: false, serverDrawCheckedAt: 1, anyImage: false, drawing: false },
+    )
+    expect(artistLines()).toEqual([artistBriefFor(tKo, { phase: 'ready', concepts: CONCEPTS, anyImage: false })])
+    expectScreenWaitsForPhase()
   })
 
   it('채팅으로 Artist로 넘어와도 같은 Artist 화면이 같은 규칙으로 첫 안내를 한다', () => {
