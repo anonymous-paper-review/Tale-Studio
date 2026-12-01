@@ -3,7 +3,7 @@ import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { beforeEach, describe, expect, it } from 'vitest'
 
-import { HistoryPreviewContext, HistoryPreviewCover, type VersionStripCard } from '@/components/version-history/version-history-hover'
+import { HistoryPreviewContext, HistoryPreviewCover, VersionStrip, type VersionStripCard } from '@/components/version-history/version-history-hover'
 import { useLocaleStore } from '@/stores/locale-store'
 
 function setLocale(locale: 'ko' | 'en') {
@@ -67,10 +67,13 @@ describe('혼자 정한 것', () => {
     expect(withThumb).not.toContain('<video')
   })
 
-  it('칸 그림과 카드 그림이 다른 판은 미리 볼 때 카드 그림(그 판이 지금 판이면 카드가 보일 그림)을 보인다', () => {
-    // 왜: 카드는 지금 판을 보이던 꼴 그대로 그 판을 보인다(d1202 혼자 정한 것 b) — Storyboard 화살표 판은 칸에 가운데 장을 쓰지만 카드는 시작 장을 보인다.
-    const out = cover({ ...image, thumbUrl: 'https://media.test/v2-d.png', previewUrl: 'https://media.test/v2-s.png' })
-    expect(out).toContain('src="https://media.test/v2-s.png"')
-    expect(out).not.toContain('v2-d.png')
+  it('미리 보기는 그 판의 칸 그림과 같은 그림을 카드에 보인다', () => {
+    // 왜: 오너 12/02 "히스토리 카드에 마우스 올리면 해당 내용들이 메인 카드에 보이게" — 칸에 보이던 그림과 카드에 뜨는 그림이 다르면 무엇을 미리 보는지 헷갈린다.
+    //   보통은 시작 장이고, Storyboard 에서 화살표를 고친 판은 칸도 카드도 가운데 장(연출)이다(d1202 혼자 정한 것 b, 12/02 리드 고침).
+    const card = { ...image, thumbUrl: 'https://media.test/v2-d.png' }
+    const src = (html: string) => html.match(/<img[^>]*src="([^"]+)"/)?.[1]
+    const cell = renderToStaticMarkup(createElement(VersionStrip, { cards: [card], more: 0, onOpen: () => {}, onMore: () => {} }))
+    expect(src(cell)).toBe('https://media.test/v2-d.png')
+    expect(src(cover(card))).toBe(src(cell))
   })
 })

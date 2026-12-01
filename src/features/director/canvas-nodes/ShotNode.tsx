@@ -211,7 +211,7 @@ function ShotNodeImpl({ id, data, selected }: NodeProps<DirectorNode>) {
               className="h-full w-full object-cover"
             />
           )}
-          {/* 미리 보기(오너 2026-12-02) — 기록 상자의 지난 칸에 마우스를 올린 동안 그 판의 시작 장과 꼬리표가 이 그림 칸을 덮는다. 아래 "실사" · "러프 바뀜" 꼬리표는 그 위에 남는다. */}
+          {/* 미리 보기(오너 2026-12-02) — 기록 상자의 지난 칸에 마우스를 올린 동안 그 판의 칸 그림(시작 장)과 꼬리표가 이 그림 칸을 덮는다. 아래 "실사" · "러프 바뀜" 꼬리표는 그 위에 남는다. */}
           <HistoryPreviewCover />
           <span className="pointer-events-none absolute left-1.5 top-1.5 rounded-[6px] bg-black/45 px-1.5 py-px text-[10px] font-semibold text-foreground">
             {/* 시안 D1 노드형 "러프" — 스토리보드의 [러프 | 실사] 토글과 같은 말(리드 답 5b). */}

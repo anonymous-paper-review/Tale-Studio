@@ -204,7 +204,7 @@ function CardPicture({ picture, label }: { picture: StoryboardCardPicture; label
         pauseOnClick={false}
         frameTag
       />
-      {/* 미리 보기(오너 12/02) — 기록 상자의 지난 칸에 마우스를 올린 동안 그 판의 시작 장과 꼬리표("v2 미리보기")가 이 그림 칸을 덮는다. */}
+      {/* 미리 보기(오너 12/02) — 기록 상자의 지난 칸에 마우스를 올린 동안 그 판의 칸 그림(보통 시작 장, 화살표를 고친 판은 가운데 장)과 꼬리표("v2 미리보기")가 이 그림 칸을 덮는다. */}
       <HistoryPreviewCover />
       {picture.kind === 'conti' ? (
         // 아직 실사가 아니다 — 콘티(목각 연필) 그림이라는 꼬리표(혼자 정한 것 m).

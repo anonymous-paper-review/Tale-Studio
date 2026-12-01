@@ -11,7 +11,7 @@
 //   화면(스크롤 칸 · 노드 캔버스)을 저절로 옮기지도 위로 뒤집지도 않는다(오너 12/02 "자동으로 아래로 스크롤 … 안 되게"). 목록 끝 빈 자리(HistoryBoxRoom)가
 //   있어 사람이 끝까지 내리면 마지막 줄 카드의 상자도 다 보인다.
 //   미리 보기(오너 12/02 "히스토리 카드에 마우스 올리면 해당 내용들이 메인 카드에 보이게 — 프리뷰 느낌으로"): 지난 칸에 마우스를 올린 동안
-//   카드의 그림 · 영상 자리(HistoryPreviewCover)가 그 판의 그림과 꼬리표("v2 미리보기")를 보인다. 지금 칸에 올리거나 상자를 떠나면 지금 판으로 돌아온다.
+//   카드의 그림 · 영상 자리(HistoryPreviewCover)가 그 판의 칸 그림과 같은 그림과 꼬리표("v2 미리보기")를 보인다. 지금 칸에 올리거나 상자를 떠나면 지금 판으로 돌아온다.
 //   올리는 것만으로는 아무것도 저장 · 채택하지 않는다.
 //   작은 영상 칸 · 미리 보기는 저절로 틀지 않는다(design §10.3 마우스 올림 자동 재생 금지) — 썸네일, 없으면 첫 장면만.
 //   약속: tests/director/version-history.test.ts · version-history-cards.test.ts · history-box-hold.test.ts · history-preview.test.ts · history-preview-cover.test.ts
@@ -34,8 +34,6 @@ export interface VersionStripCard {
   dimmed?: boolean
   /** 지금 판 — 맨 앞 칸, "지금" 표시. 누르면 지난 판 없이 상세를 연다. */
   current?: boolean
-  /** 카드가 이 판을 미리 보일 때의 그림 — 칸 그림(thumbUrl)과 다를 때만 준다(Storyboard 화살표 판: 칸은 가운데 장, 카드는 시작 장). */
-  previewUrl?: string | null
 }
 
 const stop = (event: SyntheticEvent) => event.stopPropagation()
@@ -103,14 +101,15 @@ export function useHistoryPreview(): VersionStripCard | null {
 
 /** 미리 보기 자리(오너 12/02) — 카드의 그림 · 영상 자리(기준이 되는 relative 칸) 안에 둔다. 기록 상자의 지난 칸에 마우스를 올린 동안만
  *  그 판의 그림을 그 자리에 덮고 어느 판인지 꼬리표를 붙인다("v2 미리보기" · "Take 2 미리보기"). 그림 자리만 덮고 마우스를 받지 않아
- *  카드의 글 · 칩 · 단추는 그대로다. 그림은 카드가 지금 판을 보이던 꼴(자리를 채우는 시작 장)이고, 영상 Take 는 썸네일, 없으면 첫 장면을
- *  멈춘 채 보인다(저절로 틀지 않는다 — design §10.3).
+ *  카드의 글 · 칩 · 단추는 그대로다. 그림은 그 판의 칸 그림과 같은 그림이다 — 보통은 시작 장이고, Storyboard 에서 화살표를 고친 판은 가운데 장(연출).
+ *  시작 장이 밑 판과 같은 화살표 판을 시작 장으로 보이면 꼬리표만 바뀌고 그림은 안 바뀐 것처럼 보인다(12/02 리드 고침).
+ *  영상 Take 는 썸네일, 없으면 첫 장면을 멈춘 채 보인다(저절로 틀지 않는다 — design §10.3).
  *  nameless: Artist 칸은 판 번호가 없어 이름이 그린 때("3시간 전")라 꼬리표를 "미리보기"로만 쓴다. */
 export function HistoryPreviewCover({ nameless = false, className }: { nameless?: boolean; className?: string }) {
   const t = useT()
   const preview = useHistoryPreview()
   if (!preview) return null
-  const src = preview.previewUrl ?? preview.thumbUrl
+  const src = preview.thumbUrl
   const tag = nameless || !preview.label ? t('Preview') : t('{version} preview', { version: preview.label })
   return (
     // 마우스를 올린 동안만 잠깐 뜨는 그림이라 화면 읽기에는 알리지 않는다(aria-hidden) — 그림 단추 안에 놓여도 그 단추의 이름을 바꾸지 않는다.
@@ -284,7 +283,7 @@ export function VersionHistoryHover({ cards, more, onOpen, onMore, children }: {
 }
 
 /** 실사 이미지 판(Director · Storyboard 가 같은 판 기록)의 작은 칸 — 이름 v{n}, 올린 그림 · 멈춘 뒤 끝난 그림은 덧말. currentId = 지금 판.
- *  칸 그림이 카드 그림(시작 장)과 다른 판(Storyboard 화살표 판)은 미리 보기 그림을 따로 싣는다. */
+ *  칸 그림이 곧 그 판을 카드에 미리 보일 때의 그림이다(따로 싣지 않는다). */
 export function imageVersionCards(versions: readonly PastImageVersion[], t: ReturnType<typeof useT>, currentId?: string | null): VersionStripCard[] {
   return versions.map((version) => ({
     id: version.id,
@@ -292,6 +291,5 @@ export function imageVersionCards(versions: readonly PastImageVersion[], t: Retu
     thumbUrl: version.thumbUrl,
     note: version.upload ? t('Uploaded image') : version.stopped ? t('Finished after it was stopped') : null,
     ...(currentId != null && version.id === currentId ? { current: true } : {}),
-    ...(version.previewUrl !== version.thumbUrl ? { previewUrl: version.previewUrl } : {}),
   }))
 }

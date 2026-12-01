@@ -24,13 +24,12 @@ export function historyStrip<T>(pastNewestFirst: readonly T[], current?: T | nul
   }
 }
 
-/** 이미지 판 하나 — 작은 칸에는 시작 그림을 보인다. */
+/** 이미지 판 하나 — 기록 상자의 한 칸. */
 export interface PastImageVersion {
   id: string
   n: number
+  /** 칸 그림 — 보통 시작 장, Storyboard 에서 화살표를 고친 판은 가운데 장. 그 칸에 마우스를 올린 동안 카드가 미리 보이는 그림도 이 그림이다(오너 12/02). */
   thumbUrl: string
-  /** 카드가 이 판을 미리 보일 때의 그림(오너 12/02) — 그 판이 지금 판일 때 카드가 보이는 시작 그림. 칸 그림과 다를 수 있다(Storyboard 화살표 판은 칸에 가운데 장). */
-  previewUrl: string
   upload: boolean
   /** 화면에서 멈춘 작업이 뒤늦게 끝난 그림 — 기록에만 있던 판. */
   stopped: boolean
@@ -40,12 +39,10 @@ type ImageVersionRow = ReturnType<typeof storyboardImageVersions>[number]
 
 /** 판 하나를 작은 칸 값으로 — arrowMiddleThumb(Storyboard 만, 검토 rev-realarrow 1): 화살표를 고친 판(arrows-…)은 시작 장이 밑 판과 같아 가운데 장을 쓴다. */
 function imageVersionItem(version: ImageVersionRow, opts?: { arrowMiddleThumb?: boolean }): PastImageVersion {
-  const start = version.frames?.start ?? version.url
   return {
     id: version.id,
     n: version.n,
-    thumbUrl: (opts?.arrowMiddleThumb && isArrowVersionId(version.id) ? version.frames?.direction : null) ?? start,
-    previewUrl: start,
+    thumbUrl: (opts?.arrowMiddleThumb && isArrowVersionId(version.id) ? version.frames?.direction : null) ?? version.frames?.start ?? version.url,
     upload: version.source === 'upload',
     stopped: version.cancelled === true,
   }
