@@ -107,6 +107,19 @@ describe('Storyboard 실사 카드', () => {
     expect(plain).toContain('https://x/real-start.png')
   })
 
+  // 왜: 실사를 다시 그리는 동안 기다림 카드가 카드 전체를 덮어, 기록 상자의 칸에 올려도 미리 보기가 그 밑에 깔려 안 보였다(검토 hist2-review r4).
+  //   기다리는 동안에만 미리 보기를 기다림 카드 위로 올린다.
+  it('다시 그리는 중이라 기다림 카드가 덮은 카드도, 칸에 마우스를 올리면 그 판을 그림 자리에 미리 보인다', () => {
+    const preview = { id: 'job-2', label: 'v2', thumbUrl: 'https://x/v2-start.png' }
+    const tagOf = (html: string) => html.match(/<span[^>]*data-testid="history-preview"[^>]*>/)![0]
+    const waiting = card({ picture: storyboardCardPicture(rough, real), wait: 'drawing' }, preview)
+    expect(waiting).toContain('이미지를 그리고 있어요')
+    expect(waiting).toContain('src="https://x/v2-start.png"')
+    expect(tagOf(waiting)).toMatch(/class="[^"]*\bz-20\b/)
+    // 기다림이 없을 때는 올리지 않는다.
+    expect(tagOf(card({ picture: storyboardCardPicture(rough, real) }, preview))).not.toMatch(/class="[^"]*\bz-\d/)
+  })
+
   // 왜(혼자 정한 것 f): 콘티 그림이 없으면 실사도 못 만든다 — 빈 칸이 고장처럼 보이지 않게 어디서 그리는지 알린다.
   it('콘티 그림도 없는 카드는 "콘티 그림이 없어요"와 Writer 에서 그린 뒤 [시작]을 누르라는 안내를 보인다', () => {
     const html = card({ picture: storyboardCardPicture(null, null) })

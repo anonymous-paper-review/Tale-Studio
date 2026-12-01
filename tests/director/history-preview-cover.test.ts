@@ -56,6 +56,14 @@ describe('혼자 정한 것', () => {
     expect(tag).toMatch(/class="[^"]*\babsolute\b[^"]*\binset-0\b/)
   })
 
+  it('기다림 카드가 덮은 카드에서는 미리 보기를 기다림 카드 위로 올려 보인다', () => {
+    // 왜: 다시 만드는 중에는 기다림 카드가 카드 전체를 덮는다 — 미리 보기가 그 밑에 깔려, 상자는 뜨는데 칸에 올려도 카드에 아무것도 안 보였다(검토 hist2-review r4).
+    //   기다리는 동안에만 올린다 — 평소에는 그림 위 단추 · 상태가 미리 보기 위에 남아야 한다(d1202 혼자 정한 것 j).
+    const tagOf = (html: string) => html.match(/<span[^>]*data-testid="history-preview"[^>]*>/)![0]
+    expect(tagOf(cover(image, { raised: true }))).toMatch(/class="[^"]*\bz-20\b/)
+    expect(tagOf(cover(image))).not.toMatch(/class="[^"]*\bz-\d/)
+  })
+
   it('영상 Take 미리 보기는 썸네일, 없으면 영상의 첫 장면을 멈춘 채 보이고 저절로 틀지 않는다', () => {
     // 왜: 마우스를 올렸다고 영상이 저절로 틀리면 안 된다(design §10.3 마우스 올림 자동 재생 금지, d1202 혼자 정한 것 b) — 어느 Take 인지는 첫 장면으로 가린다.
     const still = cover(take)

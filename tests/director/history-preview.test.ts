@@ -160,6 +160,31 @@ describe('혼자 정한 것', () => {
     expect(previewing()).toBeNull()
   })
 
+  it('상자가 닫히는 동안 스친 칸은 다음에 상자를 열 때 미리 보이지 않는다', () => {
+    // 왜: 칸을 눌러 상세를 열거나 상자가 닫힐 때, 상자는 0.15초 동안 화면에 남아 칸이 마우스를 받는다 — 그때 스친 칸이 남아 있다가, 다음에 카드에
+    //   마우스를 올리면 칸에 올리지도 않았는데 카드가 지난 판을 보였다(검토 hist2-review r2).
+    openBox()
+    enterCell(1)
+    ;(cells().buttons[1]!.props.onClick as () => void)()
+    expect(isOpen()).toBe(false)
+    // 닫히는 동안 다른 칸을 스친다 — 닫힌 상자의 칸은 미리 보기를 바꾸지 않는다.
+    enterCell(2)
+    expect(previewing()).toBeNull()
+    openBox()
+    expect(isOpen()).toBe(true)
+    expect(previewing()).toBeNull()
+    // 마우스가 떠나 닫히는 동안 스친 칸도 같다.
+    enterCell(1)
+    expect(previewing()).toBe('job-2')
+    change(false)
+    enterCell(2)
+    openBox()
+    expect(previewing()).toBeNull()
+    // 열려 있는 동안에는 지금처럼 칸에 올리면 미리 보인다.
+    enterCell(2)
+    expect(previewing()).toBe('job-1')
+  })
+
   it('카드를 누르면(끌기 · 고르기) 상자가 닫히고 미리 보기도 끝난다', () => {
     // 왜: 정상 경로 고정 — 카드를 누르면 상자를 닫는 지금 동작에서, 미리 보던 판이 카드에 남지 않아야 한다.
     openBox()

@@ -360,8 +360,9 @@ export function CharacterPanel({
               )}
               {/* 판 배지(v3 A5) — 이 그림을 그린 때의 작품 스타일 버전. 그리는 중 · 그림이 없으면 없다. */}
               <VersionBadge n={isViewGenerating('main') ? null : versionOf(appearance?.sheetUrl, appearance?.viewCandidates?.main)} />
-              {/* 미리 보기(오너 2026-12-02) — 지난 칸에 마우스를 올린 동안 그 그림과 "미리보기" 꼬리표가 이 그림 자리(판 배지까지)를 덮는다. */}
-              <HistoryPreviewCover nameless />
+              {/* 미리 보기(오너 2026-12-02) — 지난 칸에 마우스를 올린 동안 그 그림과 "미리보기" 꼬리표가 이 그림 자리(판 배지까지)를 덮는다.
+                  사람 시트는 카드가 원본을 보이므로(위 TurnaroundRegionCycle) 미리 보기도 원본으로 — 작은 그림이면 칸에 올릴 때마다 시트가 흐려진다(검토 r5). */}
+              <HistoryPreviewCover nameless original={!isObject} />
               <RegenCardMark mark={regenMark} />
             </button>
           </TooltipTrigger>

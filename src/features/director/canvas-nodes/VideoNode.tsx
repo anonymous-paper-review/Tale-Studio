@@ -207,6 +207,11 @@ function VideoNodeImpl({ id, data, selected }: NodeProps<DirectorNode>) {
         more={historyStripNow?.more ?? 0}
         onOpen={(takeId) => openShotDetail(takeId, 'video')}
         onMore={() => openShotDetail(id, 'video')}
+        // 이 카드가 영상을 트는 중에 지난 Take 를 미리 보면 트던 영상을 멈춘다(검토 r3) — 안 멈추면 카드에는 지난 Take 가 보이는데 소리는 트던 Take 가 난다.
+        //   지금 칸에 올리는 것(card 없음)은 멈추지 않고, 다른 카드가 트는 영상도 건드리지 않는다.
+        onPreview={(card) => {
+          if (card && isPlaying) setPlayingNode(null)
+        }}
       >
         <div>{card}</div>
       </VersionHistoryHover>
@@ -437,8 +442,9 @@ function VideoNodeImpl({ id, data, selected }: NodeProps<DirectorNode>) {
           </span>
         )}
 
-        {/* 미리 보기(오너 2026-12-02) — 기록 상자의 지난 Take 칸에 마우스를 올린 동안 그 Take 의 첫 장면(멈춘 그림)과 꼬리표가 이 영상 칸을 덮는다. */}
-        <HistoryPreviewCover />
+        {/* 미리 보기(오너 2026-12-02) — 기록 상자의 지난 Take 칸에 마우스를 올린 동안 그 Take 의 첫 장면(멈춘 그림)과 꼬리표가 이 영상 칸을 덮는다.
+            다시 만드는 중이라 기다림 카드가 노드를 덮은 동안에는 미리 보기를 그 카드 위로 올린다(검토 r4). */}
+        <HistoryPreviewCover raised={generating} />
 
         <GeneratingOverlay
           active={generating}

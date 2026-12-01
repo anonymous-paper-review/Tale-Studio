@@ -182,6 +182,14 @@ describe('혼자 정한 것', () => {
     }
   })
 
+  it('인물 카드의 미리 보기는 카드의 지금 그림처럼 원본 그림으로 보이고, 배경 카드는 작은 그림 그대로다', () => {
+    // 왜: 인물 시트는 카드가 원본을 보이는데(확대해 들여다보는 그림) 미리 보기만 작은 그림(썸네일)이면, 칸에 올릴 때마다 시트가 흐려졌다 돌아온다(검토 hist2-review r5).
+    //   배경 · 소품 카드는 지금 그림도 작은 그림이라 그대로 둔다.
+    const coverOf = (panel: unknown) => render(panel as never, { columns: 2 }).find((el) => el.type === HistoryPreviewCover)!
+    expect(coverOf(CharacterPanel).props.original).toBe(true)
+    expect(coverOf(WorldPanel).props.original).toBeFalsy()
+  })
+
   it('[지금 그림 보기]를 누르면 채택하지 않고 지금 그림으로 돌아간다', () => {
     // 왜: 보기만 하고 나갈 길(Director 상세와 같은 혼자 정한 것 h).
     const props = { charId: 'minho', appearanceKey: 'current', view: 'main', viewCandidateId: 'old1', onClose: () => {} }

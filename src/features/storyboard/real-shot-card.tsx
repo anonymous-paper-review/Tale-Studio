@@ -129,7 +129,7 @@ export function RealShotCard({
         </Button>
       </div>
 
-      <CardPicture picture={picture} label={label} />
+      <CardPicture picture={picture} label={label} covered={wait !== 'none'} />
 
       {/* 샷 글 — 전문(잘라내지 않는다, 축소하면 글자도 준다). 인물 이름은 멘션 색. */}
       <p className="font-medium leading-[1.4] text-foreground" style={{ fontSize: storyFontSize }}>
@@ -182,8 +182,9 @@ export function RealShotCard({
   )
 }
 
-/** 카드 그림 칸 — 실사 · 콘티(꼬리표) · 없음. 그림을 눌러도 순환을 멈추지 않고 카드 누르기(상세)로 넘긴다. */
-function CardPicture({ picture, label }: { picture: StoryboardCardPicture; label: string }) {
+/** 카드 그림 칸 — 실사 · 콘티(꼬리표) · 없음. 그림을 눌러도 순환을 멈추지 않고 카드 누르기(상세)로 넘긴다.
+ *  covered: 기다림 카드가 카드 전체를 덮고 있다(그리는 중 · 차례 기다림) — 미리 보기를 그 카드 위로 올린다(검토 r4). */
+function CardPicture({ picture, label, covered }: { picture: StoryboardCardPicture; label: string; covered: boolean }) {
   const t = useT()
   if (picture.kind === 'none') {
     return (
@@ -204,8 +205,9 @@ function CardPicture({ picture, label }: { picture: StoryboardCardPicture; label
         pauseOnClick={false}
         frameTag
       />
-      {/* 미리 보기(오너 12/02) — 기록 상자의 지난 칸에 마우스를 올린 동안 그 판의 칸 그림(보통 시작 장, 화살표를 고친 판은 가운데 장)과 꼬리표("v2 미리보기")가 이 그림 칸을 덮는다. */}
-      <HistoryPreviewCover />
+      {/* 미리 보기(오너 12/02) — 기록 상자의 지난 칸에 마우스를 올린 동안 그 판의 칸 그림(보통 시작 장, 화살표를 고친 판은 가운데 장)과 꼬리표("v2 미리보기")가 이 그림 칸을 덮는다.
+          다시 그리는 중이라 기다림 카드가 카드를 덮은 동안에는 그 카드 위로 올린다 — 안 올리면 상자는 뜨는데 칸에 올려도 아무것도 안 보인다. */}
+      <HistoryPreviewCover raised={covered} />
       {picture.kind === 'conti' ? (
         // 아직 실사가 아니다 — 콘티(목각 연필) 그림이라는 꼬리표(혼자 정한 것 m).
         <span className="pointer-events-none absolute left-2 top-2 z-[1] rounded-full bg-background/85 px-2 py-0.5 text-tag font-semibold text-muted-foreground">

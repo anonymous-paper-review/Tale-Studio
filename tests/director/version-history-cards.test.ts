@@ -47,7 +47,8 @@ vi.mock('@/lib/generation-queue', async (original) => ({
 
 import { ShotNode } from '@/features/director/canvas-nodes/ShotNode'
 import { VideoNode } from '@/features/director/canvas-nodes/VideoNode'
-import { HistoryBoxRoom, HistoryPreviewCover, VersionStrip } from '@/components/version-history/version-history-hover'
+import { HistoryBoxRoom, HistoryPreviewContext, HistoryPreviewCover, VersionHistoryHover, VersionStrip, type VersionStripCard } from '@/components/version-history/version-history-hover'
+import { HoverCard } from '@/components/ui/hover-card'
 import { BaseNode } from '@/features/director/canvas-nodes/BaseNode'
 import { collapseVideoCards } from '@/lib/director/video-card-stack'
 import { StoryboardGridView } from '@/features/director/canvas-views/StoryboardGridView'
@@ -107,6 +108,22 @@ function previewSlot(tree: Element[]): { slot: Element; kids: Element[]; at: num
   return { slot: slot!, kids, at: kids.findIndex((kid) => kid.type === HistoryPreviewCover) }
 }
 const hoverOf = (tree: Element[]) => tree.find(named('VersionHistoryHover'))!
+/** 카드를 감싼 기록 상자를 따로 그려(훅 자리는 카드와 겹치지 않는 뒤쪽 칸) 그 안의 요소를 낸다 — 상자를 열고 칸에 마우스를 올려 보려고. */
+function drawBox(hover: Element): Element[] {
+  hooks.cursor = 400
+  return elements((VersionHistoryHover as unknown as (props: Record<string, unknown>) => ReactNode)(hover.props))
+}
+/** 그 상자를 열거나 닫는다(카드에 마우스를 올림 · 떠남). */
+const setBoxOpen = (hover: Element, open: boolean) => (drawBox(hover).find((el) => el.type === HoverCard)!.props.onOpenChange as (open: boolean) => void)(open)
+/** 열린 상자의 index 번째 칸에 마우스를 올린다. */
+function enterBoxCell(hover: Element, index: number) {
+  const strip = drawBox(hover).find((el) => el.type === VersionStrip)!
+  hooks.cursor = 700
+  const buttons = elements((VersionStrip as unknown as (props: Record<string, unknown>) => ReactNode)(strip.props)).filter((el) => el.type === 'button' && el.props['data-testid'] === 'version-strip-card')
+  ;(buttons[index]!.props.onPointerEnter as () => void)()
+}
+/** 카드의 그림 자리가 받는 미리 보기 판(없으면 null). */
+const boxPreview = (hover: Element) => (drawBox(hover).find((el) => el.type === HistoryPreviewContext.Provider)!.props.value as VersionStripCard | null)?.id ?? null
 const labels = (hover: Element) => (hover.props.cards as Array<{ label: string }>).map((card) => card.label)
 const currents = (hover: Element) => (hover.props.cards as Array<{ current?: boolean }>).map((card) => card.current === true)
 
@@ -248,6 +265,51 @@ describe('혼자 정한 것', () => {
     expect(hoverOf(renderVideoNode(first)).props.cards).toEqual([])
     director.getState().updateNodeData<'video'>(first, { status: 'completed', lastAttemptStatus: 'completed', videoUrl: 'https://media.test/take-1.mp4' })
     expect(labels(hoverOf(renderVideoNode(first)))).toEqual(['Take 1'])
+  })
+
+  it('영상을 트는 중에 지난 Take 칸에 마우스를 올리면 트던 영상은 멈추고, 카드는 그 Take 를 미리 보인다', () => {
+    // 왜: 노드 보기 영상 카드에서 영상을 틀어 둔 채 지난 Take 칸에 올리면, 카드에는 "Take 1 미리보기"가 보이는데 소리는 트던 Take 2 가 났다(검토 hist2-review r3).
+    const t1 = done(shotId, 1)
+    const t2 = done(shotId, 2)
+    director.getState().setPlayingNode(t2)
+    expect(renderVideoNode(t2).some((el) => el.type === 'video')).toBe(true)
+    const box = () => hoverOf(renderVideoNode(t2))
+    setBoxOpen(box(), true)
+    // 지금 칸(트는 Take)에 올리는 것은 멈추지 않는다.
+    enterBoxCell(box(), 0)
+    expect(director.getState().playingNodeId).toBe(t2)
+    enterBoxCell(box(), 1)
+    expect(director.getState().playingNodeId).toBeNull()
+    expect(renderVideoNode(t2).some((el) => el.type === 'video')).toBe(false)
+    expect(boxPreview(box())).toBe(t1)
+    // 다른 카드가 트는 영상은 건드리지 않는다.
+    const other = director.getState().addShotNode(null, { x: 0, y: 600 })
+    const playing = done(other, 1)
+    director.getState().setPlayingNode(playing)
+    enterBoxCell(box(), 1)
+    expect(director.getState().playingNodeId).toBe(playing)
+  })
+
+  it('다시 만드는 중이라 기다림 카드가 덮은 샷 노드 · 영상 카드도, 칸에 마우스를 올리면 그 판을 그림 자리에 미리 보인다', () => {
+    // 왜: 기다림 카드는 노드 전체를 덮는다 — 미리 보기가 그 밑에 깔려, 다시 만드는 동안에는 상자는 뜨는데 칸에 올려도 아무것도 안 보였다(검토 hist2-review r4).
+    //   기다리는 동안에만 미리 보기를 기다림 카드 위로 올린다. 평소에는 그림 위 꼬리표 · 단추가 미리 보기 위에 남는다(d1202 혼자 정한 것 j).
+    const coverOf = (tree: Element[]) => tree.find((el) => el.type === HistoryPreviewCover)!
+    // 샷 노드: 평소 → 다시 그리는 중.
+    expect(coverOf(renderShotNode(shotId)).props.raised).toBeFalsy()
+    director.getState().updateNodeData<'shot'>(shotId, { storyboardImage: { ...made(2), status: 'generating' } })
+    const drawing = renderShotNode(shotId)
+    expect(drawing.some(named('NodeWaitCard'))).toBe(true)
+    expect(labels(hoverOf(drawing))).toEqual(['v2', 'v1'])
+    expect(coverOf(drawing).props.raised).toBe(true)
+    // 영상 카드: 다 만든 Take → 다시 만드는 중인 Take.
+    const t1 = done(shotId, 1)
+    expect(coverOf(renderVideoNode(t1)).props.raised).toBeFalsy()
+    const remaking = director.getState().addVideoTake(shotId)!
+    director.getState().updateNodeData<'video'>(remaking, { takeNumber: 2, status: 'generating', lastAttemptStatus: 'generating', videoUrl: null, createdAt: '2026-11-26T02:00:00Z' })
+    const making = renderVideoNode(remaking)
+    expect(making.some(named('NodeWaitCard'))).toBe(true)
+    expect(labels(hoverOf(making))).toEqual(['Take 2', 'Take 1'])
+    expect(coverOf(making).props.raised).toBe(true)
   })
 
   it('미리 보는 동안에도 스토리보드 카드의 상세 단추 · 샷 노드의 "실사" 꼬리표는 그림 위에 그대로 남는다', () => {

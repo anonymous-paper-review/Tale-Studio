@@ -16,7 +16,7 @@ describe('Artist 지난 그림', () => {
     expect(strip.more).toBe(1)
     // 고른 표시가 다른 그림에 남아 있어도 카드에 보이는 그림은 지난 그림이 아니다(카드 판 배지와 같은 기준).
     expect(pastCandidates(candidates, 'https://media.test/c7.png').map((c) => c.id)).toEqual(['c6', 'c5', 'c4', 'c2', 'c1'])
-    // 그림이 하나뿐이면 지난 그림이 없다 — 줄이 뜨지 않는다.
+    // 그림이 하나뿐이면 지난 그림이 없다 — 기록 상자에는 지금 그림 한 칸만 뜬다(오너 12/02, 예전에는 상자가 뜨지 않았다).
     expect(pastCandidates([cand('only', 1, true)], 'https://media.test/only.png')).toEqual([])
     expect(pastCandidates(undefined, null)).toEqual([])
   })
