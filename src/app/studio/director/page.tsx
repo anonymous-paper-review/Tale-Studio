@@ -129,7 +129,9 @@ import {
   canvasKeyAction,
   connectEndAction,
   connectRouteForTargetHandle,
+  paneTakesClick,
 } from '@/features/director/canvas-interaction'
+import { msSinceHistoryBoxPress } from '@/components/version-history/box-press'
 import {
   collapseVideoCards,
   hiddenTakeIds,
@@ -803,6 +805,9 @@ function CanvasInner() {
   //   씬 노드 제거와 함께 폐기. 생성 종류는 우클릭 메뉴가 담당한다.
   const onPaneDoubleClick = useCallback(
     (event: MouseEvent) => {
+      // 기록 상자의 칸을 누른 직후(0.8초)에 떨어진 더블클릭은 받지 않는다 — 칸을 두 번 누르면 둘째 클릭이 사라진 상자 밑의 빈 캔버스에 떨어져
+      //   새 샷이 생겼다(검토 hist2-review 2회차 F1, paneTakesClick).
+      if (!paneTakesClick(msSinceHistoryBoxPress())) return
       const target = event.target as HTMLElement | null
       const isPane =
         target?.classList.contains('react-flow__pane') ||
@@ -866,6 +871,9 @@ function CanvasInner() {
         onConnectStart={onConnectStart}
         onConnectEnd={onConnectEnd}
         onPaneClick={() => {
+          // 기록 상자의 칸을 누른 직후(0.8초)에 떨어진 클릭은 받지 않는다 — 칸을 두 번 누르면 둘째 클릭이 사라진 상자 밑의 빈 캔버스에 떨어져
+          //   방금 연 상세가 닫혔다(검토 hist2-review 2회차 F1). 고름 · 상세 · 메뉴를 그대로 둔다.
+          if (!paneTakesClick(msSinceHistoryBoxPress())) return
           selectNode(null)
           selectEdge(null)
           // ⤢ 로 연 샷 상세(openShotDetail)도 닫는다 — 예전 ⤢(고르기)처럼 빈 캔버스를 누르면 닫힌다(검토 c 낮음).

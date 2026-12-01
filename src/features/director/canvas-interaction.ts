@@ -172,3 +172,17 @@ export function canvasKeyAction(
   }
   return { kind: 'none' }
 }
+
+/** 기록 상자 안을 누른 뒤 이 시간(ms) 안에 빈 캔버스에 떨어진 클릭 · 더블클릭은 받지 않는다. */
+export const BOX_PRESS_PANE_GUARD_MS = 800
+
+/**
+ * 빈 캔버스에 떨어진 클릭 · 더블클릭을 받을까(검토 hist2-review 2회차 F1, 2026-12-02).
+ * 기록 상자의 칸을 누르면 상자가 닫히며 사라진다 — 두 번 누르면(더블클릭) 둘째 클릭이 상자가 있던 자리 밑의 빈 캔버스에 떨어져,
+ * 방금 연 상세가 닫히고(빈 캔버스 클릭) 새 샷이 생겼다(빈 캔버스 더블클릭). 상자 안을 누른 지 0.8초 안이면 받지 않는다 —
+ * 새 샷을 더하지 않고, 연 상세를 닫지 않고, 고름 · 메뉴도 그대로 둔다. 둘째 클릭의 클릭 수는 브라우저마다 달라 클릭 수가 아니라 누른 때로 본다.
+ * sinceBoxPress = 기록 상자 안을 마지막으로 누른 뒤 지난 ms(누른 적이 없으면 null — components/version-history/box-press).
+ */
+export function paneTakesClick(sinceBoxPress: number | null): boolean {
+  return sinceBoxPress === null || sinceBoxPress < 0 || sinceBoxPress >= BOX_PRESS_PANE_GUARD_MS
+}

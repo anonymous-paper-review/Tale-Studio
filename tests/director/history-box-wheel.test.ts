@@ -159,23 +159,20 @@ describe('혼자 정한 것 (리드, 검토 r1)', () => {
     expect(outer.scrolled).toEqual([])
   })
 
-  it('상자가 닫히는 동안에도 들어온 굴림은 밑으로 넘기고, 닫히는 상자는 마우스를 받지 않는다', () => {
-    // 왜: 상자는 닫힐 때 0.15초 동안 화면에 남는다 — 그동안 마우스를 계속 받으면 다음 굴림도 상자에 걸린다. 이어진 굴림은 브라우저가 처음 닿은 상자에
-    //   계속 보내기도 해서, 닫힌 뒤 들어온 굴림도 넘겨야 목록이 끊기지 않는다(검토 r1).
+  it('상자가 닫히는 동안에도 들어온 굴림은 밑으로 넘긴다', () => {
+    // 왜: 상자는 닫힐 때 0.15초 동안 화면에 남아 전처럼 마우스를 받는다(안 받게 하면 칸을 두 번 누를 때 둘째 클릭이 밑으로 샌다 — 검토 2회차 F1).
+    //   그동안 상자에 온 굴림도 넘겨야 목록이 끊기지 않는다. 이어진 굴림은 브라우저가 처음 닿은 상자에 계속 보내기도 한다(검토 r1).
     const list = scroller()
-    const { listeners, frame } = openBox(card(list))
+    const { listeners } = openBox(card(list))
     wheel(listeners)
     expect(isOpen()).toBe(false)
     wheel(listeners, { deltaY: 60 })
     expect(list.scrolled).toEqual([{ top: 120, left: 0 }, { top: 60, left: 0 }])
-    // 상자를 감싼 틀은 늘 마우스를 받지 않고, 안쪽은 열려 있을 때만 받는다.
-    expect(frame.style.pointerEvents).toBe('none')
-    expect(String(content().props.className)).toContain('pointer-events-auto')
-    expect(String(content().props.className)).toContain('data-[state=closed]:pointer-events-none')
   })
 
-  it('⌘/Ctrl 을 누른 굴림(확대 몸짓)은 카드에 넘기기만 하고 목록은 굴리지 않는다', () => {
-    // 왜: ⌘/Ctrl+휠은 스크롤이 아니라 보드 축척 · 캔버스 확대다 — 목록을 굴리면 확대하려던 손에 화면이 딸려 간다. 카드에 넘기면 보드 · 캔버스가 평소처럼 받는다.
+  it('Ctrl 을 누른 굴림(확대 몸짓)은 카드에 넘기기만 하고 목록은 굴리지 않는다', () => {
+    // 왜: Ctrl+휠(트랙패드 두 손가락 벌리기도 이렇게 온다)은 스크롤이 아니라 보드 축척 · 캔버스 확대다 — 목록을 굴리면 확대하려던 손에 화면이 딸려 간다.
+    //   카드에 넘기면 보드 · 캔버스가 평소처럼 받는다.
     const list = scroller()
     const target = card(list)
     const { listeners } = openBox(target)
@@ -184,6 +181,24 @@ describe('혼자 정한 것 (리드, 검토 r1)', () => {
     expect(target.sent).toHaveLength(1)
     expect(target.sent[0]).toMatchObject({ type: 'wheel', ctrlKey: true })
     expect(list.scrolled).toEqual([])
+  })
+
+  it('⌘ 를 누른 굴림은 카드 위에서처럼 목록을 굴린다', () => {
+    // 왜: 확대 몸짓은 Ctrl 뿐이다 — 카드 위에서는 ⌘ 를 누른 채 굴려도 목록이 굴러가는데, 상자 위에서만 상자가 닫히고 목록이 멈췄다(검토 2회차 참고 4).
+    const list = scroller()
+    const target = card(list)
+    const { listeners } = openBox(target)
+    wheel(listeners, { metaKey: true })
+    expect(isOpen()).toBe(false)
+    expect(target.sent[0]).toMatchObject({ type: 'wheel', metaKey: true })
+    expect(list.scrolled).toEqual([{ top: 120, left: 0 }])
+    // 화면(보드 · 캔버스)이 ⌘ 굴림을 받아 처리했으면 목록까지 굴리지 않는다 — 다른 굴림과 같은 규칙.
+    hooks.slots = []
+    const outer = scroller()
+    const taken = card(plain(outer), true)
+    wheel(openBox(taken).listeners, { metaKey: true })
+    expect(taken.sent).toHaveLength(1)
+    expect(outer.scrolled).toEqual([])
   })
 
   it('카드 위에서 굴려 목록이 굴러가는 것만으로는 상자를 닫지 않는다', () => {

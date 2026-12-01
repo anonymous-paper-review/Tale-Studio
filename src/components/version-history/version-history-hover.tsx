@@ -16,12 +16,16 @@
 //   작은 영상 칸 · 미리 보기는 저절로 틀지 않는다(design §10.3 마우스 올림 자동 재생 금지) — 썸네일, 없으면 첫 장면만.
 //   휠(검토 hist2-review r1): 상자는 body 로 나가 있어 그 위의 휠이 목록 · 캔버스에 닿지 않는다 — 상자 위에서 굴리면 상자를 닫고 그 굴림을 카드 밑으로 넘긴다
 //   (passWheelBelow). 카드 위에서 굴려 목록이 굴러가는 것만으로는 닫지 않는다(상자는 카드를 따라간다).
+//   누르기(검토 2회차 F1): 닫히는 0.15초 동안에도 상자는 전처럼 마우스를 받는다 — 안 받게 하면 칸을 빨리 두 번 누를 때 둘째 클릭이 상자 밑 화면에 떨어진다.
+//   상자 안을 누른 때는 적어 둔다(box-press) — 상자가 사라진 뒤 그 자리로 떨어진 느린 둘째 클릭을 Director 캔버스가 가려낸다.
 //   약속: tests/director/version-history.test.ts · version-history-cards.test.ts · history-box-hold.test.ts · history-box-wheel.test.ts ·
-//         history-preview.test.ts · history-preview-cover.test.ts · tests/artist/history-preview-quality.test.ts
+//         history-box-double-click.test.ts · history-preview.test.ts · history-preview-cover.test.ts ·
+//         tests/artist/history-preview-quality.test.ts · history-preview-swap.test.ts
 import { createContext, useCallback, useContext, useRef, useState, type ReactNode, type SyntheticEvent } from 'react'
 import { ImageOff } from 'lucide-react'
 import { HoverCard, HoverCardContent, HoverCardTrigger } from '@/components/ui/hover-card'
 import { ThumbImage } from '@/components/thumb-image'
+import { markHistoryBoxPress } from '@/components/version-history/box-press'
 import { useT } from '@/lib/i18n'
 import { cn } from '@/lib/utils'
 import { HISTORY_STRIP_SIZE, type PastImageVersion } from '@/lib/version-history'
@@ -105,8 +109,8 @@ const hasRoom = (delta: number, at: number, max: number) => (delta > 0 ? at < ma
 
 /** 기록 상자가 받은 휠을 카드 밑으로 넘긴다(검토 hist2-review r1) — 상자 위에서 굴려도 카드 위에서 굴린 것처럼.
  *  1) 같은 굴림을 카드에 다시 보낸다 — 휠을 직접 듣는 화면(노드 캔버스의 이동 · 확대, 보드의 Ctrl+휠 축척)이 평소처럼 받는다.
- *  2) 아무도 받지 않았고 확대 몸짓(⌘/Ctrl)이 아니면, 카드가 든 스크롤 칸 가운데 그 방향으로 더 굴릴 수 있는 가장 가까운 칸을 그만큼 굴린다 —
- *     다시 보낸 굴림은 브라우저가 굴려 주지 않는다. */
+ *  2) 아무도 받지 않았고 확대 몸짓(Ctrl — 트랙패드 두 손가락 벌리기도 Ctrl 로 온다)이 아니면, 카드가 든 스크롤 칸 가운데 그 방향으로 더 굴릴 수 있는
+ *     가장 가까운 칸을 그만큼 굴린다 — 다시 보낸 굴림은 브라우저가 굴려 주지 않는다. ⌘ 를 누른 굴림은 카드 위에서처럼 굴린다(검토 2회차 참고 4). */
 function passWheelBelow(card: HTMLElement | null, wheel: WheelEvent): void {
   if (!card) return
   const copy = new WheelEvent('wheel', {
@@ -114,7 +118,7 @@ function passWheelBelow(card: HTMLElement | null, wheel: WheelEvent): void {
     clientX: wheel.clientX, clientY: wheel.clientY, ctrlKey: wheel.ctrlKey, metaKey: wheel.metaKey, shiftKey: wheel.shiftKey, altKey: wheel.altKey,
   })
   const taken = !card.dispatchEvent(copy)
-  if (taken || wheel.ctrlKey || wheel.metaKey) return
+  if (taken || wheel.ctrlKey) return
   for (let pane = card.parentElement; pane; pane = pane.parentElement) {
     const style = getComputedStyle(pane)
     const unit = wheel.deltaMode === 1 ? WHEEL_LINE : wheel.deltaMode === 2 ? pane.clientHeight : 1
@@ -160,8 +164,9 @@ export function HistoryPreviewCover({ nameless = false, raised = false, original
           <ThumbImage src={src} alt="" loading="eager" draggable={false} className="size-full object-cover" />
           {original ? (
             // 원본은 작은 그림 위에 겹친다 — 받는 동안에는 상자 칸에서 이미 받은 작은 그림이 보이고, 다 받으면 원본이 덮는다(원본만 두면 받는 동안 빈 칸이 번쩍인다).
+            //   칸이 바뀌면 그림 요소를 새로 만든다(key) — 같은 요소를 다시 쓰면 새 원본을 받는 동안 브라우저가 앞 칸 원본을 붙들고 보인다(검토 2회차 F2).
             // eslint-disable-next-line @next/next/no-img-element -- 카드가 원본을 보이는 자리라 미리 보기도 원본(작은 그림으로 바꾸지 않는다)
-            <img src={src} alt="" decoding="async" draggable={false} className="absolute inset-0 size-full object-cover" />
+            <img key={src} src={src} alt="" decoding="async" draggable={false} className="absolute inset-0 size-full object-cover" />
           ) : null}
         </>
       ) : preview.videoUrl ? (
@@ -254,7 +259,8 @@ export function VersionHistoryHover({ cards, more, onOpen, onMore, onPreview, ch
   more: number
   onOpen: (id: string) => void
   onMore: () => void
-  /** 미리 보는 판이 바뀔 때 — 지난 칸에 올리면 그 판, 지금 칸에 올리면 null. 카드가 미리 보기에 맞춰 할 일(트던 영상 멈추기 등)이 있을 때 준다. */
+  /** 열린 상자의 칸에 마우스를 올릴 때만 불린다 — 지난 칸이면 그 판, 지금 칸이면 null. 미리 보기가 끝날 때(상자를 떠남 · 닫힘 · 카드를 누름)는
+   *  불리지 않는다. 카드가 미리 보기가 시작될 때 할 일(트던 영상 멈추기)이 있을 때 준다. */
   onPreview?: (card: VersionStripCard | null) => void
   children: ReactNode
 }) {
@@ -293,11 +299,10 @@ export function VersionHistoryHover({ cards, more, onOpen, onMore, onPreview, ch
   // 상자 위의 휠(검토 r1) — 상자를 닫고 그 굴림을 카드 밑으로 넘긴다. 상자는 body 로 나가 있어 그 위의 휠은 목록 · 캔버스에 닿지 않는다
   //   (12/02 화면 확인, 상자 위 굴림 100: Director 스토리보드 보기 0 · 노드 캔버스 0 → 100 · 50). 브라우저 기본 동작은 막는다 — 브라우저가 상자 밑 목록을
   //   직접 굴릴 때도 있어(같은 확인에서 Storyboard · Artist 목록은 Chromium 이 굴렸다) 막지 않으면 두 번 굴러간다. React 의 onWheel 은 막을 수 없는 듣개라
-  //   상자가 화면에 붙을 때 직접 단다. 닫히는 동안 상자가 더 받은 굴림도 넘긴다(이어진 굴림은 브라우저가 처음 닿은 상자에 계속 보낼 수 있다).
+  //   상자가 화면에 붙을 때 직접 단다. 닫히는 0.15초 동안에도 상자는 화면에 남아 마우스를 받는다 — 그동안 온 굴림도 이 듣개가 넘긴다
+  //   (닫히는 상자가 마우스를 안 받게 하지는 않는다: 칸을 두 번 누를 때 둘째 클릭이 밑으로 샌다 — 검토 2회차 F1).
   const attachBox = useCallback((node: HTMLDivElement | null) => {
     if (!node) return
-    // 상자를 감싼 틀(Radix 가 놓는 fixed 칸)은 늘 마우스를 받지 않는다 — 안쪽이 닫히며 마우스를 놓을 때 틀이 대신 받아 휠을 가로막지 않게.
-    if (node.parentElement) node.parentElement.style.pointerEvents = 'none'
     const onWheel = (event: WheelEvent) => {
       event.preventDefault()
       // 이 굴림은 여기서 끝낸다 — 밑으로는 카드에 다시 보낸 것 하나만 간다. 상자는 React 에서 카드의 자식이라, 그대로 두면 카드를 감싼 화면의
@@ -331,8 +336,9 @@ export function VersionHistoryHover({ cards, more, onOpen, onMore, onPreview, ch
           //   사람이 화면을 옮겨도(스크롤 · 캔버스 이동) 카드를 따라가게 매 장면 자리를 다시 잰다. 상세를 열면 닫는다.
           //   카드와 상자 사이 틈(6)은 보이지 않는 다리로 메운다 — 카드에서 상자로 마우스를 내리는 동안 상자가 닫히지 않게.
           //   상자 안을 누르는 것이 카드(고르기 · 끌기)로 번지지 않게 막는다 — 상자는 body 로 나가 있어도 React 에서는 카드 아래다.
+          //   누른 때는 적어 둔다(markHistoryBoxPress) — 상자가 사라진 자리로 떨어진 둘째 클릭을 Director 캔버스가 가려낸다(검토 2회차 F1).
+          //   닫히는 동안에도 마우스를 받는다 — 빨리 두 번 누른 둘째 클릭은 사라지는 상자가 받는다.
           //   마우스가 상자를 떠나면 미리 보기를 끝낸다(카드로 돌아가 상자가 아직 열려 있어도 카드는 지금 판을 보인다).
-          //   열려 있을 때만 마우스를 받는다(pointer-events) — 닫히는 0.15초 동안 남은 상자가 밑의 목록 · 캔버스로 가는 휠 · 마우스를 가로막지 않게(검토 r1).
           <HoverCardContent
             ref={attachBox}
             side="bottom"
@@ -341,9 +347,12 @@ export function VersionHistoryHover({ cards, more, onOpen, onMore, onPreview, ch
             alignOffset={place.align}
             avoidCollisions={false}
             updatePositionStrategy="always"
-            className="pointer-events-auto relative w-auto max-w-none min-w-(--radix-hover-card-trigger-width) p-2 before:absolute before:inset-x-0 before:-top-2 before:h-2 before:content-[''] data-[state=closed]:pointer-events-none"
+            className="relative w-auto max-w-none min-w-(--radix-hover-card-trigger-width) p-2 before:absolute before:inset-x-0 before:-top-2 before:h-2 before:content-['']"
             onClick={stop}
-            onPointerDown={stop}
+            onPointerDown={(event) => {
+              stop(event)
+              markHistoryBoxPress()
+            }}
             onDoubleClick={stop}
             onPointerLeave={() => setPreviewId(null)}
             data-testid="version-history-hover"
