@@ -3,7 +3,8 @@
 // Storyboard 실사 카드(오너 2026-11-26 m1126 S1 · S2 · S5 · G3) — 지금 Storyboard 카드 모양 그대로(머리 · 그림 · 샷 글 · 대사 한 줄 · 칩)이고
 //   그림만 바뀐다: 실사가 있으면 실사(시작 · 연출 · 끝), 없으면 Writer 콘티의 목각 그림에 "콘티" 꼬리표, 둘 다 없으면 콘티 그림이 없다는 자리.
 //   실사 · 콘티 그림을 그리거나 [시작]의 차례를 기다리는 동안 이 카드에만 기다림 카드(NodeWaitCard — Lumi 는 그림이라 여러 장이어도 WebGL 을 열지 않는다)를 덮는다.
-//   그냥 누르면 샷 상세, ⌘/Ctrl+클릭은 채팅 멘션(lib/storyboard/mention). 지난 판 줄(m-history)은 이 카드를 바깥에서 감싼다.
+//   그냥 누르면 샷 상세, ⌘/Ctrl+클릭은 채팅 멘션(lib/storyboard/mention). 기록 상자(m-history)는 이 카드를 바깥에서 감싸고,
+//   상자의 지난 칸에 마우스를 올린 동안 그림 칸이 그 판을 미리 보인다(오너 2026-12-02, HistoryPreviewCover).
 //   무엇을 보일지는 lib/storyboard/real-board 가 정한다 — 여기는 그리기만 한다. 약속: tests/writer/real-card.test.ts
 import { Fragment } from 'react'
 import { AtSign, ImageOff, MoreHorizontal } from 'lucide-react'
@@ -12,6 +13,7 @@ import { Button } from '@/components/ui/button'
 import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/components/ui/tooltip'
 import { NodeWaitCard } from '@/components/feedback/node-wait'
 import { RoughFrameCycle } from '@/components/rough-frame-cycle'
+import { HistoryPreviewCover } from '@/components/version-history/version-history-hover'
 import { SHOT_TYPE_DESCRIPTIONS } from '@/features/writer/shot-type-info'
 import { useT } from '@/lib/i18n'
 import type { AppLocale } from '@/lib/locale'
@@ -202,6 +204,8 @@ function CardPicture({ picture, label }: { picture: StoryboardCardPicture; label
         pauseOnClick={false}
         frameTag
       />
+      {/* 미리 보기(오너 12/02) — 기록 상자의 지난 칸에 마우스를 올린 동안 그 판의 시작 장과 꼬리표("v2 미리보기")가 이 그림 칸을 덮는다. */}
+      <HistoryPreviewCover />
       {picture.kind === 'conti' ? (
         // 아직 실사가 아니다 — 콘티(목각 연필) 그림이라는 꼬리표(혼자 정한 것 m).
         <span className="pointer-events-none absolute left-2 top-2 z-[1] rounded-full bg-background/85 px-2 py-0.5 text-tag font-semibold text-muted-foreground">

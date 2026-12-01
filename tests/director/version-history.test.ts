@@ -16,9 +16,8 @@ vi.mock('@/lib/shots-cache', () => ({ invalidateShots: () => Promise.resolve() }
 import { DirectorShotDetail } from '@/features/director/shot-detail/director-shot-detail'
 import { DirectorDetailPanel } from '@/features/director/canvas-panels/DirectorDetailPanel'
 import { gridVideoView } from '@/features/director/canvas-views/StoryboardGridView'
-import { HISTORY_BOX_ROOM, HistoryBoxRoom, REVEAL_EVENT, VersionStrip, revealBelow, stripBoxSize, stripPlace, type RevealBox } from '@/components/version-history/version-history-hover'
-import { currentImageVersion, historyStrip, pastImageVersions, pastTakes, takeHistoryItem } from '@/lib/version-history'
-import { revealPan } from '@/features/director/canvas-interaction'
+import { HISTORY_BOX_ROOM, HistoryBoxRoom, VersionStrip, stripBoxSize, stripPlace } from '@/components/version-history/version-history-hover'
+import { currentImageVersion, historyStrip, pastImageVersions, pastTakes, takeHistoryItem, takeHistoryStrip } from '@/lib/version-history'
 import { shotDetailTakes } from '@/lib/director/shot-detail'
 import { selectStoryboardVersion, withStoryboardVersion } from '@/lib/director/storyboard-image-versions'
 import { useDirectorCanvasStore as director } from '@/stores/director-store'
@@ -93,12 +92,32 @@ describe('지난 판 고르기', () => {
     expect(historyStrip(pastImageVersions(three), currentImageVersion(three)).shown.map((v) => v.n)).toEqual([3, 2, 1])
   })
 
-  it('지난 판이 없으면(판이 하나뿐이거나 그림이 없으면) 줄에 보일 것이 없고 줄이 뜨지 않는다', () => {
-    // 왜: 빈 줄이 뜨면 고장처럼 보인다(혼자 정한 것 b) — 마우스 올림 판은 보일 판이 있을 때만 열린다.
-    expect(pastImageVersions(made(1))).toEqual([])
+  it('그림이 아직 없어 지금 판도 지난 판도 없으면 기록 상자는 뜨지 않는다', () => {
+    // 왜: 빈 칸 하나짜리 상자는 고장처럼 보인다 — 러프만 있거나 처음 만드는 중이라 보일 판이 없으면 띄우지 않는다(d1202 혼자 정한 것 d). 마우스 올림 판은 보일 판이 있을 때만 열린다.
     expect(pastImageVersions(null)).toEqual([])
+    expect(currentImageVersion(null)).toBeNull()
+    expect(historyStrip(pastImageVersions(null), currentImageVersion(null))).toEqual({ shown: [], more: 0 })
     expect(historyStrip([])).toEqual({ shown: [], more: 0 })
+    // 처음 만드는 중(그림 주소가 아직 없다)도 보일 판이 없다.
+    const making = { url: '', status: 'generating', errorMessage: null, generatedAt: 0 } as StoryboardImage
+    expect(historyStrip(pastImageVersions(making), currentImageVersion(making))).toEqual({ shown: [], more: 0 })
     expect(readFileSync('src/components/version-history/version-history-hover.tsx', 'utf8')).toMatch(/open=\{has && open\}/)
+  })
+
+  it('처음 만드는 중이거나 실패해 영상이 없는 첫 Take 뿐이면 Take 기록 상자는 뜨지 않고, 지난 Take 가 있으면 지금처럼 뜬다', () => {
+    // 왜: 영상이 아직 없는 Take 하나만 든 상자는 빈 칸 하나라 고장처럼 보인다(d1202 혼자 정한 것 d). 다시 만드는 중이라 지난 영상이 있으면 그것을 보고 고를 수 있어야 한다(m1126 e).
+    const take = (id: string, takeNumber: number, over: Partial<Parameters<typeof takeHistoryItem>[0]> = {}) =>
+      takeHistoryItem({ id, takeNumber, status: 'completed', videoUrl: `https://media.test/${id}.mp4`, thumbnailUrl: null, cancelledAt: null, ...over })
+    const empty = { shown: [], more: 0 }
+    expect(takeHistoryStrip([], take('t1', 1, { status: 'generating', videoUrl: null }))).toEqual(empty)
+    expect(takeHistoryStrip([], take('t1', 1, { status: 'failed', videoUrl: null }))).toEqual(empty)
+    expect(takeHistoryStrip([], take('t1', 1, { status: 'pending', videoUrl: null }))).toEqual(empty)
+    expect(takeHistoryStrip([], null)).toEqual(empty)
+    // 다시 만드는 중인 Take 2(영상 없음) + 다 만든 Take 1 → 지금 칸(Take 2)과 Take 1.
+    const remaking = takeHistoryStrip(pastTakes([{ id: 't1', takeNumber: 1, status: 'completed', videoUrl: 'https://media.test/t1.mp4' }], 't2'), take('t2', 2, { status: 'generating', videoUrl: null }))
+    expect(remaking.shown.map((item) => item.id)).toEqual(['t2', 't1'])
+    // 다 만든 Take 하나뿐이면 그 Take 한 칸.
+    expect(takeHistoryStrip([], take('t1', 1)).shown.map((item) => item.id)).toEqual(['t1'])
   })
 
   it('Take 기록 상자는 카드가 트는 Take 를 맨 앞(지금)에 두고, 그 밖에는 다 만든 Take 만 가장 새 것부터 넣는다', () => {
@@ -155,32 +174,37 @@ describe('지난 판 줄', () => {
 })
 
 describe('지난 판 줄 자리', () => {
-  it('기록 상자는 늘 카드 바로 아래에 뜨고, 화면 아래 끝이라 자리가 모자라도 위로 가거나 카드에 겹치지 않고 모자란 만큼을 센다', () => {
-    // 왜: 오너 12/01 "해당 박스가 무조건 카드 아래에 뜨게 해줘(지금은 카드 아래가 화면에 안 나올 경우 카드 위에 박스가 나와)" — 모자란 만큼은 화면을 올려 보인다(d-history 혼자 정한 것 q).
+  it('기록 상자는 늘 카드 바로 아래에 뜨고, 화면 아래 끝이라 자리가 모자라도 위로 가거나 카드에 겹치지 않는다', () => {
+    // 왜: 오너 12/01 "해당 박스가 무조건 카드 아래에 뜨게 해줘(지금은 카드 아래가 화면에 안 나올 경우 카드 위에 박스가 나와)" · 12/02 "자동으로 아래로 스크롤되는데 안 되게" —
+    //   자리가 모자라면 상자는 화면 아래로 잘릴 수 있고, 화면을 올리지도 위로 뒤집지도 않는다(d1202 혼자 정한 것 e).
     const viewport = { width: 1440, height: 900 }
-    const { height, width } = stripBoxSize(5, false)
-    expect(stripPlace({ bottom: 400, left: 100 }, 5, false, viewport)).toEqual({ side: 6, align: 0, reveal: 0 })
-    const low = stripPlace({ bottom: 830, left: 100 }, 5, false, viewport)
-    expect(low.side).toBe(6)
-    expect(low.reveal).toBe(830 + 6 + height + 8 - 900)
-    // 카드 아래 끝이 화면 밖이어도 위로 뒤집지 않는다.
-    expect(stripPlace({ bottom: 1000, left: 100 }, 5, false, viewport).side).toBe(6)
+    const { width } = stripBoxSize(5, false)
+    expect(stripPlace({ bottom: 400, left: 100 }, 5, false, viewport)).toEqual({ side: 6, align: 0 })
+    // 화면 아래 끝에 닿은 카드 · 아래 끝이 화면 밖인 카드도 같은 자리(카드 아래 6)다 — 모자란 높이를 세지 않고, 위로 뒤집지 않는다.
+    expect(stripPlace({ bottom: 830, left: 100 }, 5, false, viewport)).toEqual({ side: 6, align: 0 })
+    expect(stripPlace({ bottom: 1000, left: 100 }, 5, false, viewport)).toEqual({ side: 6, align: 0 })
+    const source = readFileSync('src/components/version-history/version-history-hover.tsx', 'utf8')
+    expect(source).toMatch(/side="bottom"/)
+    expect(source).toMatch(/avoidCollisions=\{false\}/)
     // 오른쪽 끝 카드는 상자를 왼쪽으로 민다(상자 폭은 카드 폭이 아니라 칸 수로 정해진다).
     expect(stripPlace({ bottom: 300, left: 1300 }, 5, false, viewport).align).toBe(-(1300 + width - (1440 - 8)))
     expect(stripBoxSize(2, false).width).toBeLessThan(width)
     expect(stripBoxSize(5, true).width).toBeGreaterThan(width)
   })
 
-  it('기록 상자 폭은 칸 폭과 카드 폭 중 큰 쪽이라, 화면을 올린 뒤 카드 아래에 놓인 마우스가 상자 위에 있다', () => {
-    // 왜: 칸이 둘뿐인 상자(160)는 넓은 카드(420) 밑의 일부만 덮어, 화면을 올린 뒤 카드 가운데 아래에 놓인 마우스가 상자 밖이라 상자가 닫혔다(12/01 Artist 배경 카드, 브라우저 확인).
-    //   칸 크기는 그대로(64 정사각) — 넓어진 자리는 빈 바탕이다.
+  it('기록 상자 폭은 칸 폭과 카드 폭 중 큰 쪽이라, 카드 어디에서 아래로 내려와도 마우스가 상자 위에 닿는다', () => {
+    // 왜: 칸이 둘뿐인 상자(160)는 넓은 카드(420) 밑의 일부만 덮는다 — 카드 가운데 · 오른쪽에서 곧장 아래로 내린 마우스가 상자 밖이라 상자가 닫혔다(12/01 Artist 배경 카드, 브라우저 확인).
+    //   칸 크기는 그대로(64 정사각) — 넓어진 자리는 빈 바탕이다. 화면을 올리지 않아도(오너 12/02) 카드에서 상자로 내려가는 이 길은 그대로 필요하다(d1202 혼자 정한 것 f).
     const viewport = { width: 1440, height: 900 }
     const card = { bottom: 300, left: 1020, width: 420 }
     // 넓은 카드가 오른쪽 끝에 닿아 있으면 상자(카드 폭)도 화면 안으로 민다 — 칸 폭(160)만 셌다면 밀 일이 없다.
     expect(stripPlace(card, 2, false, viewport).align).toBe(-(1020 + 420 - (1440 - 8)))
     expect(stripPlace({ bottom: 300, left: 1020 }, 2, false, viewport).align).toBe(0)
     expect(stripPlace({ ...card, left: 100 }, 2, false, viewport).align).toBe(0)
-    expect(readFileSync('src/components/version-history/version-history-hover.tsx', 'utf8')).toContain('min-w-(--radix-hover-card-trigger-width)')
+    const source = readFileSync('src/components/version-history/version-history-hover.tsx', 'utf8')
+    expect(source).toContain('min-w-(--radix-hover-card-trigger-width)')
+    // 카드와 상자 사이 틈(6)은 보이지 않는 다리가 잇는다 — 틈을 지나는 동안 상자가 닫히지 않는다.
+    expect(source).toContain("before:absolute before:inset-x-0 before:-top-2 before:h-2 before:content-['']")
   })
 })
 
@@ -216,12 +240,12 @@ describe('기록 상자 모양 · 자리 (오너 2026-12-01)', () => {
     expect(ko).toContain('aria-label="지금 판 상세 열기"')
   })
 
-  it('목록 끝에는 기록 상자가 들어갈 빈 자리를 둔다 — 마지막 줄 카드도 화면을 올려 상자를 카드 아래에 다 보일 수 있다', () => {
-    // 왜: 목록이 더 내려갈 곳이 없으면 마지막 줄 카드의 상자가 화면 아래로 잘려 누를 수 없었다(Storyboard · Director 스토리보드 · Artist, 검토 rev-director 3).
-    //   카드가 화면 아래 끝에 닿아 있어도 모자란 높이(틈 + 상자 + 화면 끝 여백)가 이 빈 자리보다 크지 않다.
-    const viewport = { width: 1440, height: 900 }
+  it('목록 끝에는 기록 상자가 들어갈 빈 자리를 둔다 — 마지막 줄 카드도 목록을 끝까지 내리면 상자를 카드 아래에 다 볼 수 있다', () => {
+    // 왜: 화면을 저절로 올리지 않으니(오너 12/02) 마지막 줄 카드의 상자는 사람이 목록을 끝까지 내려야 다 보인다 — 끝에 빈 자리가 없으면 더 내릴 곳이 없어
+    //   상자가 화면 아래로 잘린 채 남는다(Storyboard · Director 스토리보드 · Artist, 검토 rev-director 3).
+    //   빈 자리는 카드와 상자 사이 틈(6) + 상자 높이 + 화면 끝 여백(8)보다 작지 않다(칸 수 · +N 과 상관없다).
     for (const cells of [1, 2, 5]) for (const more of [false, true]) {
-      expect(stripPlace({ bottom: viewport.height, left: 100 }, cells, more, viewport).reveal).toBeLessThanOrEqual(HISTORY_BOX_ROOM)
+      expect(HISTORY_BOX_ROOM).toBeGreaterThanOrEqual(6 + stripBoxSize(cells, more).height + 8)
     }
     const room = renderToStaticMarkup(createElement(HistoryBoxRoom))
     expect(room).toContain(`height:${HISTORY_BOX_ROOM}px`)
@@ -239,45 +263,24 @@ describe('기록 상자 모양 · 자리 (오너 2026-12-01)', () => {
     expect(renderToStaticMarkup(createElement(VersionStrip, { cards, more: 0, onOpen: () => {}, onMore: () => {} }))).toContain('>지금<')
   })
 
-  it('지금 판뿐이고 지난 판이 없으면 기록 상자는 뜨지 않는다', () => {
-    // 왜: 한 칸짜리 상자는 기록이 아니다 — 빈 줄이 뜨면 고장처럼 보인다(m1126 b 그대로, d-history 혼자 정한 것 p).
+  it('한 번도 다시 만들지 않아 지금 판뿐이면 기록 상자에 지금 판 한 칸만 보인다', () => {
+    // 왜: 오너 12/02 "지금 한 번도 재생성이 안 된 카드도 스크롤되는데 이런 카드들도 히스토리 뜨게 해줘 (현재 버전만 나오게)" — 상자가 뜨는 카드와 안 뜨는 카드가 갈려
+    //   마우스를 올려도 아무 일이 없는 카드가 고장처럼 보였다(d-history 혼자 정한 것 p 를 뒤집는다).
     const one = made(1)
-    expect(historyStrip(pastImageVersions(one), currentImageVersion(one))).toEqual({ shown: [], more: 0 })
-  })
-
-  /** 스크롤 칸 흉내 — 더 내릴 수 있는 만큼(room)과 내린 값(scrolled)을 둔다. */
-  type FakeBox = RevealBox & { overflowY: string; scrolled: number[] }
-  function scroller(room: number, parent: RevealBox | null = null): FakeBox {
-    const box: FakeBox = {
-      parentElement: parent, scrollHeight: 1000 + room, clientHeight: 1000, scrollTop: 0, overflowY: 'auto', scrolled: [],
-      scrollBy: ({ top }) => { box.scrolled.push(top ?? 0) },
-    }
-    return box
-  }
-  const plain = (parent: RevealBox | null): FakeBox => ({ parentElement: parent, overflowY: 'visible', scrolled: [] })
-  const styleOf = (el: RevealBox) => ({ overflowY: (el as FakeBox).overflowY ?? 'visible' })
-
-  it('화면 아래 끝이라 상자 자리가 모자라면 카드가 든 스크롤 칸을 모자란 만큼 내린다', () => {
-    // 왜: 상자를 늘 카드 아래에 두면서 다 보이게 하는 길(d-history 혼자 정한 것 q) — 위로 뒤집으면 윗줄 카드 것으로 보였고(m1126), 겹치면 카드를 가린다(오너 12/01).
-    const page = scroller(500)
-    const list = scroller(50, page)
-    const card = { parentElement: plain(list), dispatchEvent: () => true }
-    revealBelow(card, 120, styleOf)
-    // 가까운 스크롤 칸이 끝까지(50) 내리고, 모자란 70 은 바깥 스크롤 칸이 내린다.
-    expect(list.scrolled).toEqual([50])
-    expect(page.scrolled).toEqual([70])
-  })
-
-  it('Director 노드 캔버스에서는 상자 자리가 모자라면 캔버스를 그만큼 위로 민다', () => {
-    // 왜: 노드 캔버스는 스크롤 칸이 아니다 — 캔버스가 상자 알림을 받아 화면을 옮기면 바깥 스크롤 칸은 건드리지 않는다(d-history 혼자 정한 것 q).
-    const page = scroller(500)
-    let event: CustomEvent<{ px: number }> | null = null
-    const card = { parentElement: page, dispatchEvent: (e: Event) => { event = e as CustomEvent<{ px: number }>; e.preventDefault(); return false } }
-    revealBelow(card, 120, styleOf)
-    expect(event!.type).toBe(REVEAL_EVENT)
-    expect(event!.detail.px).toBe(120)
-    expect(page.scrolled).toEqual([])
-    expect(revealPan({ x: 10, y: 20, zoom: 0.5 }, 120)).toEqual({ x: 10, y: -100, zoom: 0.5 })
+    expect(pastImageVersions(one)).toEqual([])
+    const strip = historyStrip(pastImageVersions(one), currentImageVersion(one))
+    expect(strip.shown.map((v) => `v${v.n}`)).toEqual(['v1'])
+    expect(strip.more).toBe(0)
+    // 버전 기록이 없는 옛 그림(한 번도 다시 만들지 않음)도 지금 그림 v1 한 칸이다.
+    const legacy = { url: 'https://media.test/old.png', status: 'completed', errorMessage: null, generatedAt: 5 } as StoryboardImage
+    expect(historyStrip(pastImageVersions(legacy), currentImageVersion(legacy)).shown.map((v) => [v.n, v.thumbUrl])).toEqual([[1, 'https://media.test/old.png']])
+    // 상자에는 "지금" 표시가 붙은 칸 하나뿐이고 +N 은 없다.
+    const oneCard = strip.shown.map((v) => ({ id: v.id, label: `v${v.n}`, thumbUrl: v.thumbUrl, current: true }))
+    const out = renderToStaticMarkup(createElement(VersionStrip, { cards: oneCard, more: strip.more, onOpen: () => {}, onMore: () => {} }))
+    expect(out.match(/data-testid="version-strip-card"/g)).toHaveLength(1)
+    expect(out).toContain('aria-current="true"')
+    expect(out).toContain('>Current<')
+    expect(out).not.toContain('data-testid="version-strip-more"')
   })
 })
 

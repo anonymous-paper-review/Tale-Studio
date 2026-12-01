@@ -26,6 +26,7 @@ import { type CharacterAsset, type CharacterViewKey } from '@/types/asset'
 import { groupSeriesAssets } from '@/features/series/artist-series'
 import { useSeriesInfo } from '@/features/series/use-series-info'
 import { ArtistHistoryHover } from '@/features/artist-room/artist-history-hover'
+import { HistoryPreviewCover } from '@/components/version-history/version-history-hover'
 
 import { cn } from '@/lib/utils'
 import { createWheelNotchStepper } from '@/lib/wheel-notch'
@@ -201,7 +202,8 @@ export function CharacterPanel({
       </>
     )
 
-    // 지난 그림 줄(오너 2026-11-26 A4) — 카드에 마우스를 올리면 아래에 보이는 모습 시트의 지난 그림이 5개까지. 누르면 상세가 그 그림을 먼저 보인다.
+    // 기록 상자(오너 2026-11-26 A4 · 2026-12-02) — 카드에 마우스를 올리면 아래에 보이는 모습 시트의 지금 그림 + 지난 그림이 5칸까지(지금 그림뿐이어도 한 칸).
+    //   누르면 상세가 그 그림을 먼저 보이고, 지난 칸에 마우스를 올린 동안은 카드 그림 자리가 그 그림을 미리 보인다(HistoryPreviewCover).
     return (
       <ArtistHistoryHover
         key={char.characterId}
@@ -358,6 +360,8 @@ export function CharacterPanel({
               )}
               {/* 판 배지(v3 A5) — 이 그림을 그린 때의 작품 스타일 버전. 그리는 중 · 그림이 없으면 없다. */}
               <VersionBadge n={isViewGenerating('main') ? null : versionOf(appearance?.sheetUrl, appearance?.viewCandidates?.main)} />
+              {/* 미리 보기(오너 2026-12-02) — 지난 칸에 마우스를 올린 동안 그 그림과 "미리보기" 꼬리표가 이 그림 자리(판 배지까지)를 덮는다. */}
+              <HistoryPreviewCover nameless />
               <RegenCardMark mark={regenMark} />
             </button>
           </TooltipTrigger>

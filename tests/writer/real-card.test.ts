@@ -11,6 +11,7 @@ vi.mock('@/lib/i18n', async () => {
 vi.mock('@/components/lumi/lumi', () => ({ Lumi: () => null }))
 
 import { RealShotCard, type RealShotCardProps } from '@/features/storyboard/real-shot-card'
+import { HistoryPreviewContext, type VersionStripCard } from '@/components/version-history/version-history-hover'
 import { storyboardCardPicture } from '@/lib/storyboard/real-board'
 import type { RoughStoryboardImage, Shot } from '@/types'
 
@@ -37,7 +38,8 @@ const shot = {
   roughStoryboard: rough,
 } as unknown as Shot
 
-function card(patch: Partial<RealShotCardProps> = {}): string {
+/** preview = 기록 상자에서 지금 마우스를 올린 지난 칸(없으면 미리 보는 판이 없다). */
+function card(patch: Partial<RealShotCardProps> = {}, preview: VersionStripCard | null = null): string {
   const props: RealShotCardProps = {
     shot,
     label: '씬 1 · 샷 2',
@@ -56,7 +58,7 @@ function card(patch: Partial<RealShotCardProps> = {}): string {
     onOpen: () => {},
     ...patch,
   }
-  return renderToStaticMarkup(createElement(RealShotCard, props))
+  return renderToStaticMarkup(createElement(HistoryPreviewContext.Provider, { value: preview }, createElement(RealShotCard, props)))
 }
 
 describe('Storyboard 실사 카드', () => {
@@ -84,6 +86,25 @@ describe('Storyboard 실사 카드', () => {
     expect(html).toContain('https://x/real-start.png')
     expect(html).not.toContain('https://x/rough-start.png')
     expect(html).not.toContain('>콘티<')
+  })
+
+  // 왜: 오너 12/02 "히스토리 카드에 마우스 올리면 해당 내용들이 메인 카드에 보이게 해줘 (프리뷰 느낌으로)" — 판마다 다른 것은 그림이라
+  //   그림 자리만 그 판으로 바꾸고 꼬리표로 알린다. 샷 글 · 대사 · 칩은 판과 상관없어 그대로다(d1202 혼자 정한 것 a).
+  it('기록 상자의 지난 칸에 마우스를 올린 동안 카드의 그림 자리는 그 판의 그림과 "v2 미리보기" 꼬리표를 보이고, 샷 글 · 대사 · 칩은 그대로다', () => {
+    const html = card({ picture: storyboardCardPicture(rough, real) }, { id: 'job-2', label: 'v2', thumbUrl: 'https://x/v2-start.png' })
+    expect(html).toContain('data-testid="history-preview"')
+    expect(html).toContain('src="https://x/v2-start.png"')
+    expect(html).toContain('>v2 미리보기<')
+    // 그림 자리 안에 놓인다 — 지금 그림 뒤, 샷 글 앞.
+    const at = html.indexOf('data-testid="history-preview"')
+    expect(at).toBeGreaterThan(html.indexOf('https://x/real-start.png'))
+    expect(at).toBeLessThan(html.indexOf('정류장에서 돌아본다'))
+    expect(html).toContain('거기 누구야?')
+    expect(html).toContain('>MS<')
+    // 미리 보는 판이 없으면 지금 그림 그대로다.
+    const plain = card({ picture: storyboardCardPicture(rough, real) })
+    expect(plain).not.toContain('data-testid="history-preview"')
+    expect(plain).toContain('https://x/real-start.png')
   })
 
   // 왜(혼자 정한 것 f): 콘티 그림이 없으면 실사도 못 만든다 — 빈 칸이 고장처럼 보이지 않게 어디서 그리는지 알린다.

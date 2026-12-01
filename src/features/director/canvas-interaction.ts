@@ -122,17 +122,6 @@ export function connectEndAction(
   return stack ? { kind: 'select', nodeId: stack.cardId } : { kind: 'add' }
 }
 
-/**
- * 기록 상자가 화면 아래로 px 만큼 모자랄 때 노드 캔버스 화면(viewport)을 그만큼 위로 민다(오너 2026-12-01 "무조건 카드 아래").
- * 배율 · 가로 자리는 그대로다. 약속: tests/director/version-history.test.ts
- */
-export function revealPan(
-  viewport: { x: number; y: number; zoom: number },
-  px: number,
-): { x: number; y: number; zoom: number } {
-  return { x: viewport.x, y: viewport.y - px, zoom: viewport.zoom }
-}
-
 /** 노드 보기 단축키가 할 일(page.tsx 의 keydown 이 그대로 실행한다). */
 export type CanvasKeyAction =
   | { kind: 'none' }

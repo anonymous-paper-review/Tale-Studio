@@ -238,7 +238,7 @@ export function RealBoardView() {
     if (draggedRef.current) return
     setDetailShotId(shotId)
   }
-  // 지난 판 줄에서 누른 판으로 상세를 연다(S3) — 상세가 그 판을 먼저 보이고 [채택]을 단다.
+  // 기록 상자에서 누른 판으로 상세를 연다(S3) — 상세가 그 판을 먼저 보이고 [채택]을 단다.
   const openDetailVersion = (shotId: string, versionId: string) => useBoardUiStore.getState().openShotVersion(shotId, versionId)
   const toggleScene = (sceneId: string) =>
     setCollapsedScenes((prev) => {
@@ -410,7 +410,8 @@ export function RealBoardView() {
                         const label = sceneShotName(locale, sceneIdx + 1, shotNoById.get(shot.shotId) ?? shotIdx + 1)
                         const wait = waitOf(shot.shotId)
                         const picture = storyboardCardPicture(shot.roughStoryboard, images[shot.shotId])
-                        // 기록 상자(S3 · 오너 12/01) — 실사가 있는 카드만(Director 와 같은 판 기록), 지금 판 + 지난 판 5칸까지. 콘티(러프)는 판 기록이 없다.
+                        // 기록 상자(S3 · 오너 12/01 · 12/02) — 실사가 있는 카드만(Director 와 같은 판 기록), 지금 판 + 지난 판 5칸까지. 한 번도 다시 만들지 않았으면
+                        //   지금 판 한 칸. 콘티(러프)는 판 기록이 없어 뜨지 않는다. 지난 칸에 마우스를 올리면 카드 그림 칸이 그 판을 미리 보인다(real-shot-card).
                         const current = picture.kind === 'real' ? currentImageVersion(images[shot.shotId] as StoryboardImage | null, { arrowMiddleThumb: true }) : null
                         const history = picture.kind === 'real' ? historyStrip(pastImageVersions(images[shot.shotId] as StoryboardImage | null, { arrowMiddleThumb: true }), current) : null
                         return (
@@ -450,7 +451,7 @@ export function RealBoardView() {
               </section>
             )
           })}
-          {/* 마지막 줄 카드의 기록 상자도 카드 아래에 다 보이게 보드 끝에 상자가 들어갈 빈 자리(검토 rev-director 3). */}
+          {/* 보드를 끝까지 내리면 마지막 줄 카드의 기록 상자도 카드 아래에 다 보이게, 보드 끝에 상자가 들어갈 빈 자리(검토 rev-director 3). */}
           <HistoryBoxRoom />
         </div>
       </ScrollArea>

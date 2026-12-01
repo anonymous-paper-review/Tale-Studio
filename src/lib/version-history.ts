@@ -1,7 +1,8 @@
-// 기록 상자(오너 2026-11-26 A4 · S3 · D2 · 2026-12-01) — 카드에 마우스를 올리면 카드 바로 아래에 뜨는 판 작은 칸의 규칙.
-//   Artist(인물 · 배경 칸) · Storyboard(실사 샷) · Director(이미지 판 · Take)가 같이 쓰는 순수 규칙이다. 화면은 components/version-history.
+// 기록 상자(오너 2026-11-26 A4 · S3 · D2 · 2026-12-01 · 2026-12-02) — 카드에 마우스를 올리면 카드 바로 아래에 뜨는 판 작은 칸의 규칙.
+//   Artist(인물 · 배경 · 소품 칸) · Storyboard(실사 샷) · Director(이미지 판 · Take)가 같이 쓰는 순수 규칙이다. 화면은 components/version-history.
 //   5칸 = 지금 판(카드에 보이는 판, 맨 앞) + 지난 판 가장 새 것부터 4개(오너 12/01 "지금 버전도 5개의 리스트에 포함"). 넘치는 수는 more 로 센다 — 모든 판은 상세에 있다.
-//   지난 판이 없으면(지금 판뿐) 빈 상자이고, 화면은 상자를 띄우지 않는다. 판 기록은 이미 저장된 것만 읽는다(새 저장 칸 없음):
+//   한 번도 다시 만들지 않아 지금 판뿐이면 지금 판 한 칸이다(오너 12/02 "이런 카드들도 히스토리 뜨게 — 현재 버전만 나오게").
+//   그림 · 영상이 아직 없어 보일 판이 하나도 없으면 빈 상자이고, 화면은 상자를 띄우지 않는다. 판 기록은 이미 저장된 것만 읽는다(새 저장 칸 없음):
 //   이미지 = shots.storyboard_image.versions, 영상 = 그 샷의 Take, Artist = 칸마다 남은 후보(고른 것 + 최근 5장).
 //   약속: tests/director/version-history.test.ts
 import { currentStoryboardVersion, storyboardImageVersions } from '@/lib/director/storyboard-image-versions'
@@ -14,9 +15,8 @@ import type { StoryboardImage } from '@/types/director'
 export const HISTORY_STRIP_SIZE = 5
 
 /** 상자에 보일 것 — 지금 판(주면 맨 앞)과 지난 판 가장 새 것부터, 모두 5칸까지. 그리고 칸 밖 지난 판 수.
- *  지난 판이 없으면 지금 판이 있어도 빈 상자다(한 칸짜리 상자는 기록이 아니다 — 화면은 띄우지 않는다). */
+ *  지난 판이 없어도 지금 판이 있으면 지금 판 한 칸이다(오너 12/02). 지금 판도 지난 판도 없으면 빈 상자 — 화면은 띄우지 않는다. */
 export function historyStrip<T>(pastNewestFirst: readonly T[], current?: T | null): { shown: T[]; more: number } {
-  if (pastNewestFirst.length === 0) return { shown: [], more: 0 }
   const room = current ? HISTORY_STRIP_SIZE - 1 : HISTORY_STRIP_SIZE
   return {
     shown: [...(current ? [current] : []), ...pastNewestFirst.slice(0, room)],
@@ -24,11 +24,13 @@ export function historyStrip<T>(pastNewestFirst: readonly T[], current?: T | nul
   }
 }
 
-/** 지난 이미지 판 하나 — 작은 카드에는 시작 그림을 보인다. */
+/** 이미지 판 하나 — 작은 칸에는 시작 그림을 보인다. */
 export interface PastImageVersion {
   id: string
   n: number
   thumbUrl: string
+  /** 카드가 이 판을 미리 보일 때의 그림(오너 12/02) — 그 판이 지금 판일 때 카드가 보이는 시작 그림. 칸 그림과 다를 수 있다(Storyboard 화살표 판은 칸에 가운데 장). */
+  previewUrl: string
   upload: boolean
   /** 화면에서 멈춘 작업이 뒤늦게 끝난 그림 — 기록에만 있던 판. */
   stopped: boolean
@@ -38,10 +40,12 @@ type ImageVersionRow = ReturnType<typeof storyboardImageVersions>[number]
 
 /** 판 하나를 작은 칸 값으로 — arrowMiddleThumb(Storyboard 만, 검토 rev-realarrow 1): 화살표를 고친 판(arrows-…)은 시작 장이 밑 판과 같아 가운데 장을 쓴다. */
 function imageVersionItem(version: ImageVersionRow, opts?: { arrowMiddleThumb?: boolean }): PastImageVersion {
+  const start = version.frames?.start ?? version.url
   return {
     id: version.id,
     n: version.n,
-    thumbUrl: (opts?.arrowMiddleThumb && isArrowVersionId(version.id) ? version.frames?.direction : null) ?? version.frames?.start ?? version.url,
+    thumbUrl: (opts?.arrowMiddleThumb && isArrowVersionId(version.id) ? version.frames?.direction : null) ?? start,
+    previewUrl: start,
     upload: version.source === 'upload',
     stopped: version.cancelled === true,
   }
@@ -56,7 +60,7 @@ export function pastImageVersions(image: StoryboardImage | null | undefined, opt
     .map((version) => imageVersionItem(version, opts))
 }
 
-/** 지금 이미지 판(카드에 보이는 판) — 상자 맨 앞 칸. 판 기록에서 지금 판을 모르면 null(상자는 지난 판만 보인다). */
+/** 지금 이미지 판(카드에 보이는 판) — 상자 맨 앞 칸. 판 기록에서 지금 판을 모르면(그림이 아직 없음 등) null — 지난 판이 있으면 그것만 보이고, 없으면 상자가 뜨지 않는다. */
 export function currentImageVersion(image: StoryboardImage | null | undefined, opts?: { arrowMiddleThumb?: boolean }): PastImageVersion | null {
   const current = currentStoryboardVersion(image)
   return current ? imageVersionItem(current, opts) : null
@@ -107,6 +111,14 @@ export function pastTakes(takes: readonly TakeHistoryInput[], cardTakeId: string
       thumbUrl: take.thumbnailUrl ?? null,
       stopped: take.cancelledAt != null,
     }))
+}
+
+/** Take 기록 상자에 보일 것 — 지금 Take(맨 앞) + 다 만든 지난 Take. 지난 Take 가 없고 지금 Take 에 영상이 아직 없으면(처음 만드는 중 ·
+ *  실패한 첫 Take · 아직 만들지 않음) 보일 판이 없어 빈 상자다 — 빈 칸 하나짜리 상자는 고장처럼 보인다(d1202 혼자 정한 것 d).
+ *  지난 Take 가 있으면 지금 Take 는 영상이 없어도 맨 앞 칸에 둔다(카드가 그 Take 라는 표시, 지금처럼). */
+export function takeHistoryStrip<T extends HistoryTake>(pastNewestFirst: readonly T[], current: T | null | undefined): { shown: T[]; more: number } {
+  if (pastNewestFirst.length === 0 && !(current && (current.videoUrl || current.thumbUrl))) return { shown: [], more: 0 }
+  return historyStrip(pastNewestFirst, current)
 }
 
 /** Artist 칸(인물 모습 시트 · 배경 모습)의 지난 그림 — 카드에 보이는 그림(고른 것)을 뺀 후보, 가장 새로 그린 것부터.

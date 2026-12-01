@@ -25,8 +25,8 @@ import {
   selectLatestShotAttempt,
   type VideoTakeSelectionRecord,
 } from '@/lib/director-video-take-selection'
-import { VersionHistoryHover, HistoryBoxRoom, imageVersionCards, type VersionStripCard } from '@/components/version-history/version-history-hover'
-import { currentImageVersion, historyStrip, pastImageVersions, pastTakes, takeHistoryItem, type TakeHistoryInput } from '@/lib/version-history'
+import { VersionHistoryHover, HistoryBoxRoom, HistoryPreviewCover, imageVersionCards, type VersionStripCard } from '@/components/version-history/version-history-hover'
+import { currentImageVersion, historyStrip, pastImageVersions, pastTakes, takeHistoryItem, takeHistoryStrip, type TakeHistoryInput } from '@/lib/version-history'
 import {
   getChildShots,
   effectivePrompt,
@@ -509,8 +509,9 @@ function ShotCell({
       ? t('{seconds}s', { seconds: Math.round(data.durationSeconds) })
       : null
 
-  // 기록 상자(오너 2026-11-26 D2 · 2026-12-01, 시안 없음) — 카드에 마우스를 올리면 아래에 지금 판 + 지난 판이 5칸까지: 카드가 영상을 틀면
-  //   Take(지금 = 카드가 트는 Take), 그림이면 이미지 판. 러프 보기는 판 기록이 없다. 누르면 그 판의 상세가 열리고 상세의 [채택]이 그 판을 최종으로.
+  // 기록 상자(오너 2026-11-26 D2 · 2026-12-01 · 2026-12-02, 시안 없음) — 카드에 마우스를 올리면 아래에 지금 판 + 지난 판이 5칸까지: 카드가 영상을 틀면
+  //   Take(지금 = 카드가 트는 Take), 그림이면 이미지 판. 한 번도 다시 만들지 않았으면 지금 판 한 칸. 그림도 영상도 없으면 뜨지 않고, 러프 보기는 판 기록이 없다.
+  //   누르면 그 판의 상세가 열리고 상세의 [채택]이 그 판을 최종으로. 지난 칸에 마우스를 올린 동안은 그림 칸이 그 판을 미리 보인다(HistoryPreviewCover).
   const takeInput = (r: GridVideoTakeRecord): TakeHistoryInput => ({
     id: r.node.id,
     takeNumber: r.take_number,
@@ -522,7 +523,7 @@ function ShotCell({
   })
   const currentTake = mediaMode === 'real' && cardTake ? takeHistoryItem(takeInput(cardTake)) : null
   const historyTakes = currentTake && cardTake
-    ? historyStrip(pastTakes(takeRecords.map(takeInput), cardTake.node.id), currentTake)
+    ? takeHistoryStrip(pastTakes(takeRecords.map(takeInput), cardTake.node.id), currentTake)
     : null
   const currentImage = mediaMode === 'real' && !historyTakes ? currentImageVersion(img) : null
   const historyImages = mediaMode === 'real' && !historyTakes ? historyStrip(pastImageVersions(img), currentImage) : null
@@ -667,6 +668,10 @@ function ShotCell({
             <ImageIcon className="size-8 text-subtle-foreground" />
           </div>
         )}
+
+        {/* 미리 보기(오너 2026-12-02) — 기록 상자의 지난 칸에 마우스를 올린 동안 그 판(이미지 판의 시작 장 · Take 의 첫 장면)과 꼬리표가 이 그림 칸을 덮는다.
+            아래에 그리는 고름 상자 · ⤢ 상세 · 꼬리표 · 상태 꼬리는 그 위에 그대로 남는다. */}
+        <HistoryPreviewCover />
 
         {/* 단계 배지(#e2) — 좌상단 상시 표시(아이콘+문구). 배지를 호버하면 그 아래로 액션 목록이
             펼쳐진다(#e4 2026-08-11) — 우하단 스택에서 이사. 글자만, 폭 통일(w-28).

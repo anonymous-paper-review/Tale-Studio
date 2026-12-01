@@ -1,4 +1,4 @@
-// Director 스토리보드 카드 · 노드형 샷 노드 · 노드형 영상 카드는 같은 기록 상자 부품으로 감싸여, 마우스를 올리면 그 아래에 지금 판과 지난 판이 뜨고 누르면 그 판의 상세가 열린다 (오너 2026-11-26 D2 · 2026-12-01)
+// Director 스토리보드 카드 · 노드형 샷 노드 · 노드형 영상 카드는 같은 기록 상자 부품으로 감싸여, 마우스를 올리면 그 아래에 지금 판과 지난 판이 뜨고(지금 판뿐이어도 한 칸) 누르면 그 판의 상세가 열리며, 그림 자리가 미리 보는 판을 보인다 (오너 2026-11-26 D2 · 2026-12-01 · 2026-12-02)
 import { readFileSync } from 'node:fs'
 import { isValidElement, type ReactElement, type ReactNode } from 'react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
@@ -47,7 +47,7 @@ vi.mock('@/lib/generation-queue', async (original) => ({
 
 import { ShotNode } from '@/features/director/canvas-nodes/ShotNode'
 import { VideoNode } from '@/features/director/canvas-nodes/VideoNode'
-import { HistoryBoxRoom, VersionStrip } from '@/components/version-history/version-history-hover'
+import { HistoryBoxRoom, HistoryPreviewCover, VersionStrip } from '@/components/version-history/version-history-hover'
 import { BaseNode } from '@/features/director/canvas-nodes/BaseNode'
 import { collapseVideoCards } from '@/lib/director/video-card-stack'
 import { StoryboardGridView } from '@/features/director/canvas-views/StoryboardGridView'
@@ -84,6 +84,27 @@ function renderCard(id: string): Element[] {
   const cell = board.find((el) => named('ShotCell')(el) && (el.props.node as { id: string }).id === id)
   expect(cell, 'shot card').toBeTruthy()
   return call(cell!)
+}
+/** 요소 나무에서 match 에 맞는 요소를 담은 부모 요소를 찾는다(없으면 null). */
+function parentOf(root: ReactNode, match: (el: Element) => boolean, parent: Element | null = null): Element | null {
+  if (Array.isArray(root)) {
+    for (const child of root) {
+      const hit = parentOf(child, match, parent)
+      if (hit) return hit
+    }
+    return null
+  }
+  if (!isValidElement<Record<string, unknown>>(root)) return null
+  if (match(root)) return parent
+  return parentOf(root.props.children as ReactNode, match, root)
+}
+/** 그림 자리 — 미리 보기 덮개를 담은 칸과, 그 칸의 자식 요소들(차례대로). */
+function previewSlot(tree: Element[]): { slot: Element; kids: Element[]; at: number } {
+  const hover = hoverOf(tree)
+  const slot = parentOf(hover.props.children as ReactNode, (el) => el.type === HistoryPreviewCover)
+  expect(slot, 'picture slot').toBeTruthy()
+  const kids = (Array.isArray(slot!.props.children) ? (slot!.props.children as ReactNode[]).flat() : [slot!.props.children]).filter((kid): kid is Element => isValidElement(kid))
+  return { slot: slot!, kids, at: kids.findIndex((kid) => kid.type === HistoryPreviewCover) }
 }
 const hoverOf = (tree: Element[]) => tree.find(named('VersionHistoryHover'))!
 const labels = (hover: Element) => (hover.props.cards as Array<{ label: string }>).map((card) => card.label)
@@ -180,7 +201,66 @@ describe('같이 정한 것', () => {
   })
 })
 
+describe('같이 정한 것 (오너 2026-12-02)', () => {
+  it('한 번도 다시 만들지 않은 샷 노드 · 스토리보드 카드에 마우스를 올리면 기록 상자에 지금 판 한 칸만 보인다', () => {
+    // 왜: 오너 12/02 "한 번도 재생성이 안 된 카드도 … 히스토리 뜨게 해줘 (현재 버전만 나오게)" — 판이 하나뿐인 샷은 마우스를 올려도 아무 일이 없어 고장처럼 보였다.
+    director.getState().updateNodeData<'shot'>(shotId, { storyboardImage: made(1) })
+    for (const hover of [hoverOf(renderShotNode(shotId)), hoverOf(renderCard(shotId))]) {
+      expect(labels(hover)).toEqual(['v1'])
+      expect(currents(hover)).toEqual([true])
+      expect(hover.props.more).toBe(0)
+    }
+  })
+
+  it('Take 가 하나뿐인 영상 카드 · 영상 스토리보드 카드에 마우스를 올리면 기록 상자에 그 Take 한 칸만 보인다', () => {
+    // 왜: 오너 12/02 "현재 버전만 나오게" — 영상을 한 번만 만든 샷도 같은 상자가 뜬다(누르면 영상 상세).
+    const t1 = done(shotId, 1)
+    for (const hover of [hoverOf(renderVideoNode(t1)), hoverOf(renderCard(shotId))]) {
+      expect(labels(hover)).toEqual(['Take 1'])
+      expect(currents(hover)).toEqual([true])
+      expect(hover.props.more).toBe(0)
+    }
+    ;(hoverOf(renderVideoNode(t1)).props.onMore as () => void)()
+    expect(director.getState()).toMatchObject({ detailNodeId: t1, detailTab: 'video' })
+  })
+
+  it('Director 카드의 그림 자리에는 미리 보기 자리가 있다 — 스토리보드 카드 · 샷 노드 · 영상 카드', () => {
+    // 왜: 오너 12/02 "히스토리 카드에 마우스 올리면 해당 내용들이 메인 카드에 보이게" — 미리 보는 판은 카드 전체가 아니라 그림 · 영상 자리에 뜬다(d1202 혼자 정한 것 a).
+    const t1 = done(shotId, 1)
+    for (const [where, tree] of Object.entries({ card: renderCard(shotId), video: renderVideoNode(t1), shot: renderShotNode(shotId) })) {
+      const { slot } = previewSlot(tree)
+      expect(slot.type, where).toBe('div')
+      // 그림 자리: 덮개가 그 안에 놓이도록 기준(relative)이고 둥근 모서리 밖을 잘라 낸다.
+      expect(String(slot.props.className), where).toMatch(/\brelative\b/)
+      expect(String(slot.props.className), where).toMatch(/\boverflow-hidden\b/)
+      expect(tree.filter((el) => el.type === HistoryPreviewCover), where).toHaveLength(1)
+    }
+  })
+})
+
 describe('혼자 정한 것', () => {
+  it('처음 만드는 중이거나 실패해 영상이 없는 첫 Take 뿐인 영상 카드는 기록 상자가 뜨지 않는다', () => {
+    // 왜: 영상이 아직 없는 Take 한 칸뿐인 상자는 빈 칸이라 고장처럼 보인다(d1202 혼자 정한 것 d) — 첫 영상이 나오면 그때부터 뜬다.
+    const first = director.getState().addVideoTake(shotId)!
+    director.getState().updateNodeData<'video'>(first, { takeNumber: 1, status: 'generating', lastAttemptStatus: 'generating', videoUrl: null, createdAt: '2026-11-26T01:00:00Z' })
+    expect(hoverOf(renderVideoNode(first)).props.cards).toEqual([])
+    director.getState().updateNodeData<'video'>(first, { status: 'failed', lastAttemptStatus: 'failed' })
+    expect(hoverOf(renderVideoNode(first)).props.cards).toEqual([])
+    director.getState().updateNodeData<'video'>(first, { status: 'completed', lastAttemptStatus: 'completed', videoUrl: 'https://media.test/take-1.mp4' })
+    expect(labels(hoverOf(renderVideoNode(first)))).toEqual(['Take 1'])
+  })
+
+  it('미리 보는 동안에도 스토리보드 카드의 상세 단추 · 샷 노드의 "실사" 꼬리표는 그림 위에 그대로 남는다', () => {
+    // 왜: 미리 보기는 그림만 바꾼다 — 그림 위 단추 · 꼬리표까지 덮으면 카드의 글 · 칩 · 단추가 그대로라는 약속이 깨진다(d1202 혼자 정한 것 a). 뒤에 그린 것이 위에 놓인다.
+    const card = previewSlot(renderCard(shotId))
+    const details = card.kids.findIndex((kid) => kid.type === 'button' && kid.props['aria-label'] === 'Open details')
+    expect(card.at).toBeGreaterThan(-1)
+    expect(details).toBeGreaterThan(card.at)
+    const shot = previewSlot(renderShotNode(shotId))
+    const liveTag = shot.kids.findIndex((kid) => kid.type === 'span' && kid.props.children === 'Live-action')
+    expect(liveTag).toBeGreaterThan(shot.at)
+  })
+
   it('스토리보드 보기 목록 끝에 기록 상자가 들어갈 빈 자리를 두어, 맨 끝까지 내린 마지막 줄 카드의 상자도 카드 아래에 다 보인다', () => {
     // 왜: 목록을 끝까지 내렸거나 샷이 적으면 마지막 줄 카드의 상자가 화면 아래로 잘렸다(검토 rev-director 3).
     hooks.cursor = 0

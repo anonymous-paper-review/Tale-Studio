@@ -1,4 +1,4 @@
-// Storyboard 실사 카드에 마우스를 올리면 카드 아래에 지금 판과 지난 판(가장 새 것부터)이 5칸까지 뜨고, 누르면 샷 상세가 그 판을 먼저 보이며, [채택]이 Director 와 같은 길로 그 판을 지금 그림으로 만든다 (오너 2026-11-26 S3 · 2026-12-01)
+// Storyboard 실사 카드에 마우스를 올리면 카드 아래에 지금 판과 지난 판(가장 새 것부터)이 5칸까지 뜨고(지금 판뿐이어도 한 칸), 누르면 샷 상세가 그 판을 먼저 보이며, [채택]이 Director 와 같은 길로 그 판을 지금 그림으로 만든다 (오너 2026-11-26 S3 · 2026-12-01 · 2026-12-02)
 import { isValidElement, type ReactElement, type ReactNode } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { StateCreator } from 'zustand/vanilla'
@@ -136,6 +136,21 @@ describe('같이 정한 것', () => {
     expect(labels(real)).toEqual(['v7', 'v6', 'v5', 'v4', 'v3'])
     expect(real.props.more).toBe(2)
     expect(hoverOf(tree, 'a').props.cards).toEqual([])
+  })
+
+  it('한 번도 다시 만들지 않은 Storyboard 실사 카드에 마우스를 올리면 기록 상자에 지금 판 한 칸만 보인다', () => {
+    // 왜: 오너 12/02 "한 번도 재생성이 안 된 카드도 … 히스토리 뜨게 해줘 (현재 버전만 나오게)" — 실사를 한 번만 만든 카드는 마우스를 올려도 아무 일이 없었다.
+    data.images = { ...data.images, images: { a: realWith(1), b: { url: 'https://x/old-s.png', status: 'completed', errorMessage: null, generatedAt: 3 } } }
+    const tree = renderBoard()
+    for (const shotId of ['a', 'b']) {
+      const hover = hoverOf(tree, shotId)
+      expect(labels(hover)).toEqual(['v1'])
+      expect((hover.props.cards as Array<{ current?: boolean }>)[0]!.current).toBe(true)
+      expect(hover.props.more).toBe(0)
+    }
+    // 지금 칸 · 카드 누르기와 같은 길 — 지난 판 없이 상세를 연다.
+    ;(hoverOf(tree, 'a').props.onMore as () => void)()
+    expect(useBoardUiStore.getState()).toMatchObject({ shotEditId: 'a', shotEditVersionId: null })
   })
 
   it('줄의 지난 판을 누르면 샷 상세가 그 판을 먼저 보이게 열리고, 카드를 그냥 누르거나 대사 탭에서 열면 지난 판 없이 열린다', () => {

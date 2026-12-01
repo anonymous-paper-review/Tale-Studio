@@ -34,8 +34,8 @@ import { useShotState } from '@/features/director/hooks/use-shot-states'
 import { dimmedByStatusFilter, takeCountsAsVideo, takeIsRunning, videoTakeFrame, videoTakeTail } from '@/lib/director/shot-state'
 import { StateTailLine } from '@/features/director/shot-status'
 import { videoOverrideChips } from '@/features/director/shot-detail/video-mode'
-import { VersionHistoryHover, type VersionStripCard } from '@/components/version-history/version-history-hover'
-import { historyStrip, type HistoryTake } from '@/lib/version-history'
+import { VersionHistoryHover, HistoryPreviewCover, type VersionStripCard } from '@/components/version-history/version-history-hover'
+import { takeHistoryStrip, type HistoryTake } from '@/lib/version-history'
 import { remakeFailedAfter, videoCardHistory } from '@/lib/director/video-card-stack'
 
 /** 영상 노드 틀의 높이 상한(세로·정사각 포맷) — 테이크 간격(VIDEO_OFFSET_Y 260px) 안에서 겹치지 않게. */
@@ -136,6 +136,7 @@ function VideoNodeImpl({ id, data, selected }: NodeProps<DirectorNode>) {
   const queueProjectId = useDirectorCanvasStore((s) => (s.projectId && s.projectId !== 'default' ? s.projectId : null))
   const activeJobs = useActiveGenerationJobs(queueProjectId)
   // 노드 보기 영상 카드 하나(오너 2026-12-01) — 이 카드에 마우스를 올리면 그 샷의 Take 기록(이 Take = 지금 + 다 만든 지난 Take)이 아래에 뜬다.
+  //   지난 Take 칸에 마우스를 올린 동안은 영상 칸이 그 Take 의 첫 장면을 미리 보인다(오너 2026-12-02, HistoryPreviewCover — 저절로 틀지 않는다).
   //   글자 하나로 골라(값이 같으면 다시 그리지 않는다) 노드를 끌 때마다 모든 영상 카드가 다시 그려지지 않게 한다.
   const openShotDetail = useDirectorCanvasStore((s) => s.openShotDetail)
   const historyKey = useDirectorCanvasStore((s) => JSON.stringify(videoCardHistory(s.nodes, id)))
@@ -186,9 +187,10 @@ function VideoNodeImpl({ id, data, selected }: NodeProps<DirectorNode>) {
   //   만드는 방식은 사람이 읽는 이름으로, 기본 방식 · 이어서 출처는 칩 없이(통합 확인 n-qa 고장 3 — videoOverrideChips).
   const overrideChips = data.parentShotNodeId === null ? [] : videoOverrideChips(data.override)
 
-  // Take 기록 상자 — 지금 Take 를 맨 앞, 다 만든 지난 Take 를 가장 새 것부터(모두 5칸까지). 지난 Take 가 없으면 뜨지 않는다.
+  // Take 기록 상자 — 지금 Take 를 맨 앞, 다 만든 지난 Take 를 가장 새 것부터(모두 5칸까지). Take 가 하나뿐이어도 그 Take 한 칸으로 뜬다(오너 12/02).
+  //   처음 만드는 중 · 실패해 영상이 없는 첫 Take 뿐이면 보일 판이 없어 뜨지 않는다(takeHistoryStrip).
   const takeHistory = JSON.parse(historyKey) as { current: HistoryTake; past: HistoryTake[] } | null
-  const historyStripNow = takeHistory ? historyStrip(takeHistory.past, takeHistory.current) : null
+  const historyStripNow = takeHistory ? takeHistoryStrip(takeHistory.past, takeHistory.current) : null
   const historyCards: VersionStripCard[] = (historyStripNow?.shown ?? []).map((take) => ({
     id: take.id,
     label: t('Take {n}', { n: take.takeNumber }),
@@ -434,6 +436,9 @@ function VideoNodeImpl({ id, data, selected }: NodeProps<DirectorNode>) {
                 : t('Can be made once there is an image')}
           </span>
         )}
+
+        {/* 미리 보기(오너 2026-12-02) — 기록 상자의 지난 Take 칸에 마우스를 올린 동안 그 Take 의 첫 장면(멈춘 그림)과 꼬리표가 이 영상 칸을 덮는다. */}
+        <HistoryPreviewCover />
 
         <GeneratingOverlay
           active={generating}

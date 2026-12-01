@@ -14,6 +14,7 @@ import { lookChipClass } from '@/features/artist/card-parts'
 import { PropAppearanceCreateDialog } from '@/features/artist/prop-appearance-create-dialog'
 import { PropViewDialog, usePropStyleId } from '@/features/artist/prop-view-dialog'
 import { ArtistHistoryHover } from '@/features/artist-room/artist-history-hover'
+import { HistoryPreviewCover } from '@/components/version-history/version-history-hover'
 import { propSlotKey } from '@/lib/artist/props'
 import { failureBadge } from '@/lib/artist/failure-badge'
 import { propImageStale } from '@/lib/artist/prop-image'
@@ -124,7 +125,8 @@ export function PropPanel({
       e.stopPropagation()
       void useArtistStore.getState().generateProp(prop.propId, 'ui', variant ? { appearanceKey: variant.appearanceKey } : undefined)
     }
-    // 지난 그림 줄(m1126 A4) — 카드에 마우스를 올리면 아래에 고른 모습의 지난 그림이 5개까지. 누르면 그림 창이 그 그림을 먼저 보인다.
+    // 기록 상자(m1126 A4 · 오너 2026-12-02) — 카드에 마우스를 올리면 아래에 고른 모습의 지금 그림 + 지난 그림이 5칸까지(지금 그림뿐이어도 한 칸).
+    //   누르면 그림 창이 그 그림을 먼저 보이고, 지난 칸에 마우스를 올린 동안은 카드 그림 자리가 그 그림을 미리 보인다(HistoryPreviewCover).
     return (
       <ArtistHistoryHover
         key={prop.propId}
@@ -213,6 +215,8 @@ export function PropPanel({
           className="relative block w-full overflow-hidden rounded-[14px] focus:outline-none focus-visible:ring-2 focus-visible:ring-ring hover-red-beam"
         >
           <ImagePlaceholder label={t('Prop')} aspectRatio="video" imageUrl={shownImage} generating={generating} hideCaption />
+          {/* 미리 보기(오너 2026-12-02) — 지난 칸에 마우스를 올린 동안 그 그림과 "미리보기" 꼬리표가 이 그림 자리를 덮는다. */}
+          <HistoryPreviewCover nameless />
         </button>
 
         {/* 그리기 · 다시 그리기(무료) — 실패했거나 바뀌었으면 다시 그리기, 그림이 없으면 그리기. 그리는 중에는 숨긴다(두 번 그리지 않게).

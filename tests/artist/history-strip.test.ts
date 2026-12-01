@@ -1,4 +1,4 @@
-// Artist 인물 · 배경 · 소품 카드의 기록 상자는 지금 그림을 맨 앞에 두고 그린 때로 이름을 달며, 다른 작품 스타일 판에서 그린 그림은 흐리게 보인다 (오너 2026-11-26 A4 · 2026-12-01)
+// Artist 인물 · 배경 · 소품 카드의 기록 상자는 지금 그림을 맨 앞에 두고(지금 그림뿐이어도 한 칸) 그린 때로 이름을 달며, 다른 작품 스타일 판에서 그린 그림은 흐리게 보인다 (오너 2026-11-26 A4 · 2026-12-01 · 2026-12-02)
 import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
@@ -59,6 +59,25 @@ describe('Artist 지난 그림 줄', () => {
     expect(out).toContain('>+2<')
     useLocaleStore.setState({ locale: 'ko' })
     expect(render(candidates, 'https://media.test/now.png')).toContain('>3시간 전<')
+  })
+
+  it('한 번도 다시 그리지 않은 카드(지금 그림뿐)의 기록 상자에는 지금 그림 한 칸만 보인다', () => {
+    // 왜: 오너 12/02 "한 번도 재생성이 안 된 카드도 … 히스토리 뜨게 해줘 (현재 버전만 나오게)" — 처음 그린 그림만 있는 인물 · 배경 · 소품 카드는 마우스를 올려도 아무 일이 없었다.
+    const out = render([cand('now', 2, true)], 'https://media.test/now.png')
+    expect([...out.matchAll(/data-id="([a-z]+)"/g)].map((m) => m[1])).toEqual(['now'])
+    expect(cardTag(out, 'now')).toContain('aria-current="true"')
+    expect(out).toContain('>2h ago<')
+    expect(out).not.toContain('data-testid="version-strip-more"')
+    // 남은 후보가 없는 그림(시트를 따로 만든 경우)도 지금 그림 한 칸이다.
+    const sheet = render([], 'https://media.test/sheet.png')
+    expect([...sheet.matchAll(/data-id="([a-z]+)"/g)].map((m) => m[1])).toEqual(['current'])
+  })
+
+  it('그림이 아직 없는 카드는 보일 그림이 없어 기록 상자가 뜨지 않는다', () => {
+    // 왜: 빈 칸 하나짜리 상자는 고장처럼 보인다(d1202 혼자 정한 것 d) — 처음 그리는 중이거나 아직 그리지 않은 카드.
+    const out = render([], null)
+    expect(out).not.toContain('data-testid="version-strip-card"')
+    expect(out).not.toContain('data-testid="version-strip-more"')
   })
 
   it('카드 그림이 남은 후보에 없으면(시트를 따로 만든 경우) 지금 칸은 이름 없이 "지금" 표시만 보인다', () => {

@@ -1,4 +1,4 @@
-// Artist 인물 · 배경 카드에 마우스를 올리면 카드 아래에 지난 그림 줄이 뜨고, 누르면 상세가 그 그림을 먼저 보이며, 상세의 [채택]이 그 그림을 카드 그림(최종)으로 만든다 (오너 2026-11-26 A4)
+// Artist 인물 · 배경 카드에 마우스를 올리면 카드 아래에 지난 그림 줄이 뜨고, 누르면 상세가 그 그림을 먼저 보이며, 상세의 [채택]이 그 그림을 카드 그림(최종)으로 만든다. 줄의 그림에 마우스를 올린 동안은 카드의 그림 자리가 그 그림을 미리 보인다 (오너 2026-11-26 A4 · 2026-12-02)
 import { isValidElement, type ReactElement, type ReactNode } from 'react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { StateCreator } from 'zustand/vanilla'
@@ -41,7 +41,7 @@ import { WorldPanel } from '@/features/artist/world-panel'
 import { CharacterViewDialog } from '@/features/artist/character-view-dialog'
 import { WorldViewDialog } from '@/features/artist/world-view-dialog'
 import { ArtistHistoryHover } from '@/features/artist-room/artist-history-hover'
-import { VersionHistoryHover } from '@/components/version-history/version-history-hover'
+import { HistoryPreviewCover, VersionHistoryHover } from '@/components/version-history/version-history-hover'
 import { useArtistStore } from '@/stores/artist-store'
 import { useArtistVersionStore } from '@/stores/artist-version-store'
 import { useLocaleStore } from '@/stores/locale-store'
@@ -55,6 +55,19 @@ function elements(node: ReactNode): Element[] {
   return [node, ...elements(node.props.children as ReactNode)]
 }
 const named = (name: string) => (node: Element) => typeof node.type === 'function' && node.type.name === name
+/** 요소 나무에서 match 에 맞는 요소를 담은 부모 요소를 찾는다(없으면 null). */
+function parentOf(root: ReactNode, match: (el: Element) => boolean, parent: Element | null = null): Element | null {
+  if (Array.isArray(root)) {
+    for (const child of root) {
+      const hit = parentOf(child, match, parent)
+      if (hit) return hit
+    }
+    return null
+  }
+  if (!isValidElement<Record<string, unknown>>(root)) return null
+  if (match(root)) return parent
+  return parentOf(root.props.children as ReactNode, match, root)
+}
 const render = (component: (props: Record<string, unknown>) => ReactNode, props: Record<string, unknown>) => {
   hooks.cursor = 0
   return elements(component(props))
@@ -153,6 +166,22 @@ describe('같이 정한 것', () => {
 })
 
 describe('혼자 정한 것', () => {
+  it('인물 · 배경 카드의 그림 자리에는 미리 보기 자리가 있고, Artist 그림은 이름 없이 "미리보기"로만 알린다', () => {
+    // 왜: 오너 12/02 "히스토리 카드에 마우스 올리면 해당 내용들이 메인 카드에 보이게 해줘" — 미리 보는 그림은 카드 전체가 아니라 그림 자리(누르면 상세가 열리는 그림 단추)에 뜬다.
+    //   Artist 칸에는 판 번호가 없어 이름이 그린 때("3시간 전")라 꼬리표에 넣지 않는다(d1202 혼자 정한 것 a).
+    for (const panel of [CharacterPanel, WorldPanel]) {
+      const tree = render(panel as never, { columns: 2 })
+      const hover = tree.find(named('ArtistHistoryHover'))!
+      const slot = parentOf(hover.props.children as ReactNode, (el) => el.type === HistoryPreviewCover)
+      expect(slot?.type).toBe('button')
+      expect(String(slot!.props.className)).toMatch(/\brelative\b/)
+      expect(String(slot!.props.className)).toMatch(/\boverflow-hidden\b/)
+      const covers = tree.filter((el) => el.type === HistoryPreviewCover)
+      expect(covers).toHaveLength(1)
+      expect(covers[0]!.props.nameless).toBe(true)
+    }
+  })
+
   it('[지금 그림 보기]를 누르면 채택하지 않고 지금 그림으로 돌아간다', () => {
     // 왜: 보기만 하고 나갈 길(Director 상세와 같은 혼자 정한 것 h).
     const props = { charId: 'minho', appearanceKey: 'current', view: 'main', viewCandidateId: 'old1', onClose: () => {} }

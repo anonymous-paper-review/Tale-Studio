@@ -129,7 +129,6 @@ import {
   canvasKeyAction,
   connectEndAction,
   connectRouteForTargetHandle,
-  revealPan,
 } from '@/features/director/canvas-interaction'
 import {
   collapseVideoCards,
@@ -140,7 +139,6 @@ import {
   videoCardStacks,
   visibleCanvasEdges,
 } from '@/lib/director/video-card-stack'
-import { REVEAL_EVENT } from '@/components/version-history/version-history-hover'
 import { useT } from '@/lib/i18n'
 import { useContentLocale } from '@/lib/i18n/content'
 import { useBoardNodeNames } from '@/features/director/hooks/use-board-node-names'
@@ -851,26 +849,9 @@ function CanvasInner() {
     })
   }, [nodes, edges])
 
-  // 기록 상자가 화면 아래로 모자라면(오너 2026-12-01 "무조건 카드 아래") 카드가 이 알림을 올려 보낸다 — 캔버스를 그만큼 위로 민다.
-  const canvasRef = useRef<HTMLDivElement | null>(null)
-  useEffect(() => {
-    const canvas = canvasRef.current
-    if (!canvas) return
-    const onReveal = (event: Event) => {
-      const px = (event as CustomEvent<{ px?: number }>).detail?.px
-      if (typeof px !== 'number' || px <= 0) return
-      event.preventDefault()
-      // 한 번에 옮긴다 — 움직이는 동안 마우스가 카드를 벗어나면 상자가 닫힌다(기록 상자 revealBelow 와 같은 까닭).
-      void applyViewport(revealPan(getViewport(), px))
-    }
-    canvas.addEventListener(REVEAL_EVENT, onReveal)
-    return () => canvas.removeEventListener(REVEAL_EVENT, onReveal)
-  }, [applyViewport, getViewport])
-
   return (
     // B-D1 fix: wrapper div에 onDoubleClick 등록해 ReactFlow 내부 처리와 독립적으로 캐처
     <div
-      ref={canvasRef}
       className="relative h-full w-full"
       onDoubleClick={onPaneDoubleClick}
     >

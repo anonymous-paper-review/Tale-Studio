@@ -39,7 +39,7 @@ import { MoveFirstButton } from '@/features/director/move-first-button'
 import { NodeWaitCard } from '@/components/feedback/node-wait'
 import { STAGE_PERSONA } from '@/lib/lumi'
 import { useWriterStore } from '@/stores/writer-store'
-import { VersionHistoryHover, imageVersionCards } from '@/components/version-history/version-history-hover'
+import { VersionHistoryHover, HistoryPreviewCover, imageVersionCards } from '@/components/version-history/version-history-hover'
 import { currentImageVersion, historyStrip, pastImageVersions } from '@/lib/version-history'
 
 /** 노드 뷰 미디어 틀의 높이 상한 — 샷 행 간격(SHOT_OFFSET_Y 560px)의 절반 아래로 둬 아래 샷과 겹치지 않는다. */
@@ -125,8 +125,9 @@ function ShotNodeImpl({ id, data, selected }: NodeProps<DirectorNode>) {
   //   보낸 작업이 아직 목록에 없으면(막 보냄) 단추 없이 카드만. 응답을 놓친 확인 중에는 덮지 않는다(꼬리가 그 글을 말한다).
   const drawing = isGenerating && (generation.phase === 'generating' || generation.phase === 'submitting')
   const imageStop = drawing && writerShotId ? shotStopTarget(activeJobs, writerShotId, 'image') : null
-  // 기록 상자(오너 2026-11-26 D2 · 2026-12-01, 시안 없음) — 노드에 마우스를 올리면 노드 아래에 지금 판 + 지난 이미지 판이 5칸까지. 누르면 왼쪽
-  //   상세가 그 판을 먼저 보이고 [채택]이 그 판을 지금 그림으로 만든다. 러프만 있으면 판 기록이 없다. 영상 카드는 VideoNode 가 Take 기록을 띄운다.
+  // 기록 상자(오너 2026-11-26 D2 · 2026-12-01 · 2026-12-02, 시안 없음) — 노드에 마우스를 올리면 노드 아래에 지금 판 + 지난 이미지 판이 5칸까지
+  //   (한 번도 다시 만들지 않았으면 지금 판 한 칸). 누르면 왼쪽 상세가 그 판을 먼저 보이고 [채택]이 그 판을 지금 그림으로 만든다.
+  //   지난 칸에 마우스를 올린 동안은 그림 칸이 그 판을 미리 보인다(HistoryPreviewCover). 러프만 있으면 판 기록이 없다. 영상 카드는 VideoNode 가 Take 기록을 띄운다.
   const currentVersion = realImage ? currentImageVersion(data.storyboardImage) : null
   const history = realImage ? historyStrip(pastImageVersions(data.storyboardImage), currentVersion) : null
   const historyCards = imageVersionCards(history?.shown ?? [], t, currentVersion?.id)
@@ -210,6 +211,8 @@ function ShotNodeImpl({ id, data, selected }: NodeProps<DirectorNode>) {
               className="h-full w-full object-cover"
             />
           )}
+          {/* 미리 보기(오너 2026-12-02) — 기록 상자의 지난 칸에 마우스를 올린 동안 그 판의 시작 장과 꼬리표가 이 그림 칸을 덮는다. 아래 "실사" · "러프 바뀜" 꼬리표는 그 위에 남는다. */}
+          <HistoryPreviewCover />
           <span className="pointer-events-none absolute left-1.5 top-1.5 rounded-[6px] bg-black/45 px-1.5 py-px text-[10px] font-semibold text-foreground">
             {/* 시안 D1 노드형 "러프" — 스토리보드의 [러프 | 실사] 토글과 같은 말(리드 답 5b). */}
             {realImage ? t('Live-action') : t('Rough')}
@@ -322,7 +325,7 @@ function ShotNodeImpl({ id, data, selected }: NodeProps<DirectorNode>) {
       </NodeToolbar>
 
       {/* 기록 상자는 노드 전체를 감싸 노드 아래에 뜬다(오너 12/01 "무조건 카드 아래" — 그림만 감싸면 노드 아래쪽 꼬리를 덮었다).
-          실사 그림이 있는 노드만 감싼다(러프만 있으면 판 기록이 없다) — 판이 늘어도 노드를 다시 그리지 않게 그림이 있으면 늘 감싼다. */}
+          실사 그림이 있는 노드만 감싼다(러프만 있으면 판 기록이 없어 뜨지 않는다) — 판이 늘어도 노드를 다시 그리지 않게 그림이 있으면 늘 감싼다. */}
       {realImage ? (
         <VersionHistoryHover
           cards={historyCards}

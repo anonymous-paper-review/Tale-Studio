@@ -1,4 +1,4 @@
-// Artist 소품 카드에 마우스를 올리면 고른 모습의 지난 그림 줄이 뜨고, 누르면 소품 상세가 그 그림을 먼저 보이며, [채택]이 그 칸의 카드 그림을 그 그림으로 바꾼다 (오너 2026-11-26 A4 · 리드 승인 소품 기록 표)
+// Artist 소품 카드에 마우스를 올리면 고른 모습의 지난 그림 줄이 뜨고, 누르면 소품 상세가 그 그림을 먼저 보이며, [채택]이 그 칸의 카드 그림을 그 그림으로 바꾼다. 줄의 그림에 마우스를 올린 동안은 카드의 그림 자리가 그 그림을 미리 보인다 (오너 2026-11-26 A4 · 리드 승인 소품 기록 표 · 2026-12-02)
 import { isValidElement, type ReactElement, type ReactNode } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { StateCreator } from 'zustand/vanilla'
@@ -38,6 +38,7 @@ vi.mock('zustand', async () => {
 
 import { PropPanel } from '@/features/artist/prop-panel'
 import { PropViewDialog } from '@/features/artist/prop-view-dialog'
+import { HistoryPreviewCover } from '@/components/version-history/version-history-hover'
 import { useArtistStore } from '@/stores/artist-store'
 import { useArtistVersionStore } from '@/stores/artist-version-store'
 import { useLocaleStore } from '@/stores/locale-store'
@@ -52,6 +53,19 @@ function elements(node: ReactNode): Element[] {
   return [node, ...elements(node.props.children as ReactNode)]
 }
 const named = (name: string) => (node: Element) => typeof node.type === 'function' && node.type.name === name
+/** 요소 나무에서 match 에 맞는 요소를 담은 부모 요소를 찾는다(없으면 null). */
+function parentOf(root: ReactNode, match: (el: Element) => boolean, parent: Element | null = null): Element | null {
+  if (Array.isArray(root)) {
+    for (const child of root) {
+      const hit = parentOf(child, match, parent)
+      if (hit) return hit
+    }
+    return null
+  }
+  if (!isValidElement<Record<string, unknown>>(root)) return null
+  if (match(root)) return parent
+  return parentOf(root.props.children as ReactNode, match, root)
+}
 const render = (component: (props: Record<string, unknown>) => ReactNode, props: Record<string, unknown>) => {
   hooks.cursor = 0
   return elements(component(props))
@@ -134,6 +148,19 @@ describe('같이 정한 것', () => {
 })
 
 describe('혼자 정한 것', () => {
+  it('소품 카드의 그림 자리에도 미리 보기 자리가 있고, 이름 없이 "미리보기"로만 알린다', () => {
+    // 왜: 오너 12/02 "히스토리 카드에 마우스 올리면 해당 내용들이 메인 카드에 보이게 해줘" — 소품도 인물 · 배경과 같은 상자 · 같은 미리 보기다(d1202 혼자 정한 것 a).
+    const tree = render(PropPanel as never, { columns: 2 })
+    const hover = tree.find(named('ArtistHistoryHover'))!
+    const slot = parentOf(hover.props.children as ReactNode, (el) => el.type === HistoryPreviewCover)
+    expect(slot?.type).toBe('button')
+    expect(String(slot!.props.className)).toMatch(/\brelative\b/)
+    expect(String(slot!.props.className)).toMatch(/\boverflow-hidden\b/)
+    const covers = tree.filter((el) => el.type === HistoryPreviewCover)
+    expect(covers).toHaveLength(1)
+    expect(covers[0]!.props.nameless).toBe(true)
+  })
+
   it('그 칸을 다시 그리는 중이면 소품 상세의 [채택]이 꺼지고 까닭이 보이며, 눌러도 고르지 않는다', async () => {
     // 왜: 다시 그리는 중에 채택하면 끝난 새 그림이 그 채택을 덮는다 — Director · Storyboard 상세와 같은 규칙(검토 rev-director 11/26).
     useArtistStore.setState({ selectedPropAppearances: { obj_ring: 'broken' }, generatingProps: ['obj_ring\u0000broken'] } as never)
