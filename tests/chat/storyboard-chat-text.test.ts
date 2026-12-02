@@ -115,6 +115,25 @@ describe('Storyboard 채팅은 실사 고치기만 한다', () => {
     expect(json.reply).toContain('ghost')
   })
 
+  // 왜(리드 2026-12-02 — Director 채팅 · 단추와 같은 규칙): Storyboard 로 넘어오면 콘티가 잠겨(Writer 잠금) 이야기를 적을 곳이 없다 — 이야기 없이 더한 샷은 러프를 그릴 수 없는 채로 남는다.
+  //   이야기가 빈 샷 더하기는 화면에 넘기지 않고, 무슨 일이 일어나는지 알려 달라고 한다(Director 채팅과 같은 말). 이야기가 있는 샷 더하기는 그대로 넘긴다. 이야기 · 샷 안내는 붙이지 않는다(고친 것이 아니다).
+  it('Storyboard 채팅 답의 샷 더하기에 이야기가 비어 있으면 그 샷은 화면에 넘기지 않고 무슨 일이 일어나는지 알려 달라고 하며, 이야기가 있는 샷 더하기는 그대로 넘긴다', async () => {
+    const storyless = { type: 'addShot', sceneId: 'sc_01', afterShotId: 'sh_01_01', tempId: 'H1' }
+    const blank = { type: 'addShot', sceneId: 'sc_01', afterShotId: 'sh_01_02', actionDescription: '   ', tempId: 'H2' }
+    const told = { type: 'addShot', sceneId: 'sc_01', afterShotId: 'sh_01_01', actionDescription: '미나가 창밖을 본다.', tempId: 'H3' }
+    mocks.chat.mockResolvedValue(fenced('샷을 넣을게요.', [storyless, blank, told]))
+    const { json } = await ask({ storyboardImages: true })
+    expect(json.updates).toEqual([{ type: 'addShot', sceneId: 'sc_01', afterShotId: 'sh_01_01', actionDescription: '미나가 창밖을 본다.', tempId: 'H3' }])
+    expect(json.reply).toContain('이야기가 없어서 샷을 더하지 않았어요. 이 샷에서 무슨 일이 일어나는지 알려 주세요.')
+    expect(json.reply).not.toContain(STORY_NOTICE)
+  })
+
+  // 왜(리드 2026-12-02): 모델이 이야기 없이 샷을 더하려 하면 위처럼 버려진다 — 처음부터 무슨 일이 일어나는지 모르는 샷은 더하지 말고 먼저 물어보게 한다.
+  it('Storyboard 채팅 AI 안내는 무슨 일이 일어나는지 모르는 샷은 더하지 말고 먼저 물어보라고 한다', async () => {
+    await ask({ storyboardImages: true })
+    expect(systemOf()).toMatch(/Never add a shot without an actionDescription\. If the user did not say what happens in the new shot, ask what happens in it instead of adding it\./)
+  })
+
   // 왜(혼자 정한 것 — Storyboard 채팅은 씬을 더하지 않는다): 같은 답에서 새 씬을 만들고 그 씬에 샷을 넣으려 하면, 씬은 버리는데 샷만 들어가 씬 없는 샷이 생긴다 —
   //   그 샷도 버리고 이야기 · 샷 안내를 붙인다.
   it('Storyboard 채팅 답이 새 씬과 그 씬에 넣을 샷을 함께 내면 둘 다 화면에 넘기지 않고 이야기 · 샷 안내를 붙인다', async () => {
