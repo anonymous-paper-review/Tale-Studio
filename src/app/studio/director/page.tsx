@@ -968,7 +968,8 @@ function CanvasInner() {
       {nodes.length === 0 && (
         <div className="pointer-events-none absolute inset-0 flex items-center justify-center">
           <div className="text-center text-label text-muted-foreground">
-            {t('Scenes come in automatically once you create them in Writer.')}
+            {/* Director 는 Storyboard 다음이라 이 안내가 보일 때는 늘 Writer 콘티가 잠겨 있다(오너 2026-12-02) — Writer 에서 만들라고 하지 않는다. */}
+            {t('Scenes from Storyboard come in here automatically.')}
             <div className="mt-1 text-meta text-subtle-foreground">
               {t('Or double-click the canvas to create a Scene directly.')}
             </div>

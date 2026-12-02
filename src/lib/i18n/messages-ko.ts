@@ -1425,7 +1425,8 @@ export const KO: Record<string, string> = {
   'Auto-arrange': '자동 정렬',
   "Adds a standalone prompt node. Connect its right handle to a Shot's T input to sync the Shot prompt.": '분리된 프롬프트 노드를 추가합니다. 우측 핸들을 샷의 T 입력에 연결하면 샷 프롬프트가 동기됩니다.',
   'Prompt node': '프롬프트 노드',
-  'Scenes come in automatically once you create them in Writer.': 'Writer에서 씬을 먼저 만들면 자동으로 들어와요.',
+  // Director 빈 캔버스(오너 2026-12-02 Writer 잠금) — Storyboard 가 열리면 Writer 에서 씬을 만들 수 없다(예전 "Writer에서 씬을 먼저 만들면 자동으로 들어와요.").
+  'Scenes from Storyboard come in here automatically.': 'Storyboard의 씬이 여기에 저절로 들어와요.',
   'Or double-click the canvas to create a Scene directly.': '또는 캔버스를 더블클릭해서 직접 씬을 만들 수 있어요.',
   'Start shooting real images/videos based on the rough storyboard, characters, and world.': '콘티와 등장인물, 월드를 바탕으로 실제 이미지/영상으로 촬영을 시작하세요.',
   // v3 D1 Director 노드 캔버스(2026-11-03) — 툴바 제목 숫자 · 확대 알약 · 입력 구멍 라벨
