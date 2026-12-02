@@ -249,10 +249,41 @@ describe('Storyboard 가 열린 프로젝트의 콘티 보드', () => {
     expect(textAll(renderBoard('conti'))).toContain('패널 생성')
   })
 
+  // 왜(w-chat 알림 뒤 점검): 이야기가 빈 샷 카드는 "스토리(액션)를 입력하면 생성할 수 있어요"라고 한다 — 잠긴 콘티에는 이야기를 적을 곳이 없어 거짓 초대다
+  //   (리드 결정 (a): 이야기 빈 샷만 잠금 예외는 두지 않는다). 사실대로 그릴 수 없다고만 한다.
+  it('Storyboard 가 열린 프로젝트의 콘티 보드는 이야기가 빈 샷에 이야기를 적으라고 하지 않고 그릴 수 없다고 한다', () => {
+    _setGenerationQueueSnapshotForTests({ projectId: 'p-locked-empty', jobs: [] })
+    useProjectStore.setState({ projectId: 'p-locked-empty', currentStage: 'conti', reachedStage: 'writer' })
+    useWriterStore.setState({
+      sceneManifest: { scenes: [scene], characters: [], locations: [] },
+      shots: [drawnShot('sh_01_01', 0), { ...drawnShot('sh_01_02', 1), actionDescription: '', roughStoryboard: undefined }],
+      loadProject: vi.fn(async () => {}),
+      error: null,
+    })
+    useGlobalChatStore.setState({ offerSuggestion, messages: [], messagesLoadedProjectId: 'p-locked-empty' })
+    route.path = '/studio/conti'
+    const text = textAll(renderBoard('conti'))
+    expect(text).toContain('이야기가 없는 샷이라 그릴 수 없어요.')
+    expect(text).not.toContain('스토리(액션)를 입력하면 생성할 수 있어요')
+    // 정상 경로 고정 — 잠기지 않은 콘티는 지금처럼 이야기를 적으면 그릴 수 있다고 한다.
+    useProjectStore.setState({ reachedStage: 'artist' })
+    expect(textAll(renderBoard('conti'))).toContain('스토리(액션)를 입력하면 생성할 수 있어요')
+  })
+
   // 왜: 콘티 채팅 첫 안내는 "고칠 씬 · 샷을 말해 주세요"라고 한다 — 잠긴 콘티에서는 거짓 초대다.
   it('Storyboard 가 열린 프로젝트의 콘티 보드는 고칠 씬 · 샷을 말해 달라는 첫 안내를 채팅에 남기지 않는다', () => {
     openConti('p-locked-brief', 'conti', 'writer')
     expect(offerSuggestion).not.toHaveBeenCalledWith(expect.objectContaining({ id: 'conti-brief:p-locked-brief' }))
+  })
+
+  // 왜(리드 2026-12-02 "Storyboard 보드의 [+ 샷 추가]는 그대로 — 같은 부품이면 단계로만 갈라라"): 오너는 Storyboard 에서 샷을 더하기를 원한다 —
+  //   잠금은 콘티 화면에만 걸리고, 같은 보드를 Storyboard 주소에 붙이면 Storyboard 가 열려 있어도 잠그지 않는다.
+  it('Storyboard 주소에 붙은 보드는 Storyboard 가 열려 있어도 잠그지 않는다 — 잠금은 콘티 화면에만 걸린다', () => {
+    openConti('p-storyboard-open', 'writer', 'writer', '/studio/writer')
+    const tree = renderBoard('writer')
+    expect(headerOf(tree)?.props.locked).toBeFalsy()
+    expect(headerOf(tree)?.props.tools).toBeTruthy()
+    expect(shotDialogOf(tree)?.props.readOnly).toBeFalsy()
   })
 
   // 왜: 정상 경로 고정 — Storyboard 가 아직 열리지 않은 콘티는 지금처럼 더하고 고친다.

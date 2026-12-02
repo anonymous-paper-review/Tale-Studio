@@ -754,6 +754,8 @@ export const KO: Record<string, string> = {
   Retry: '다시 시도',
   'Generate panel': '패널 생성',
   'Enter a story (action) to enable generation': '스토리(액션)를 입력하면 생성할 수 있어요',
+  // Storyboard 가 열려 잠긴 콘티의 이야기 빈 샷 카드(오너 2026-12-02 Writer 잠금) — 이야기를 적을 곳이 없어 적으라고 하지 않는다.
+  "This shot has no story, so it can't be drawn.": '이야기가 없는 샷이라 그릴 수 없어요.',
   // 더한 샷 바로 그리기(2026-11-02 오너 "더할 때마다 자동")
   'Draws as soon as a slot frees up': '자리가 나면 바로 그려요',
   'Stopped after repeated failures. Press Retry to draw it.': '여러 번 실패해 멈췄어요. 다시 시도를 눌러 그려 주세요.',

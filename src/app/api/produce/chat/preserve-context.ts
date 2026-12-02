@@ -64,16 +64,26 @@ export function imageCardFillDirective(cardFill: unknown): string | null {
  * (producer-store 가드 + 바꾸는 제안이면 모델 답 대신 "바꾸지 않았다"를 남긴다).
  * 화면 이름은 지금 이름이다(리드 2026-11-14 D): Writer 는 산문 화면, 씬 · 샷은 Storyboard 화면 — "handed over to Writer"는 옛 말이라 "Producer 가 잠겼다"로 새어 나갔다.
  */
-export function lockedProducerDirective(producerLocked: unknown): string | null {
+export function lockedProducerDirective(producerLocked: unknown, contiLocked?: unknown): string | null {
   if (producerLocked !== true) return null
+  // Storyboard 가 열린 프로젝트(contiLocked — 화면이 보낸 표시, lib/stage-gate contiLockedAt)는 콘티도 보기만 된다(오너 2026-12-02 "storyboard 넘어오면
+  //   writer에서 수정 못 하게") — 씬 · 샷 · 대사를 콘티에서 고친다고 하지 않고, 대사는 Storyboard · Director 에서 고친다고 말한다. 표시가 없으면 지금 말 그대로.
+  const afterStoryboard = contiLocked === true
   return [
     '[Locked Producer]',
     'The user confirmed the prose on the Writer screen, so the prose and the materials behind it (story, settings, cast cards, background cards, art style) are confirmed and locked. They cannot change in this project.',
     'Answer questions about them, summarize or explain them, but do not emit extractedSettings, choices or proposals that change them.',
     'If the user asks for a change, say plainly that the prose is confirmed and locked, that a new project is needed to write a different story,',
     // O1(오너 2026-11-26): 확정하면 씬 · 샷은 Writer 화면의 콘티에서 나누고 고친다 — Storyboard 는 Artist 다음의 실사 화면이다.
-    'and that scenes, shots and dialogue can still be edited on the rough storyboard of the Writer screen, character and background pictures on the Artist screen,',
-    'and the Storyboard screen opens after Artist.',
+    ...(afterStoryboard
+      ? [
+          'and that the Storyboard screen has already opened, so the rough storyboard is confirmed too and can only be viewed.',
+          'Say that dialogue can still be edited on the Storyboard and Director screens, shots can be added there, and character and background pictures on the Artist screen.',
+        ]
+      : [
+          'and that scenes, shots and dialogue can still be edited on the rough storyboard of the Writer screen, character and background pictures on the Artist screen,',
+          'and the Storyboard screen opens after Artist.',
+        ]),
     // 2026-10-27 디자이너 QA 1차 #04: 산문 밖에서(예전 Artist 채팅) 만들어진 인물 카드는 지우기 단추로 지울 수 있다 — "새 프로젝트가 필요해요"와 어긋나지 않게.
     'One exception: a character card that was made outside the prose (for example by the old Artist chat) and is not used by any scene or shot',
     'can be deleted with the trash button on that card in Artist. Say so if the user wants to remove such a card. You cannot delete it from this chat.',
