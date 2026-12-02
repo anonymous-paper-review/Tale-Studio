@@ -1485,7 +1485,8 @@ export function RoughStoryboardView({ stage, artistFill = false }: { stage?: Boa
                                 </Button>
                               ) : (
                                 <p className="text-caption text-muted-foreground">
-                                  {t('Enter a story (action) to enable generation')}
+                                  {/* 잠긴 콘티(Storyboard 가 열림)에는 이야기를 적을 곳이 없다 — 적으라고 하지 않고 그릴 수 없다고만 한다(리드 결정 (a), 잠금 예외 없음). */}
+                                  {locked ? t("This shot has no story, so it can't be drawn.") : t('Enter a story (action) to enable generation')}
                                 </p>
                               )}
                             </div>
