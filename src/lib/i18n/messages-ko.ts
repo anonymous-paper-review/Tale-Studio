@@ -3763,7 +3763,8 @@ export const KO: Record<string, string> = {
   '{shot} has no rough storyboard. Draw it in Writer, then ask again.': '{shot}은(는) 콘티 그림이 없어요. Writer 콘티에서 그린 뒤 다시 부탁해 주세요.',
   "Couldn't redraw {shot}. Please ask again.": '{shot}을(를) 다시 그리지 못했어요. 다시 부탁해 주세요.',
   // Storyboard 채팅은 이야기 · 샷은 바꾸지 않고 대사만 대사 도구로 고친다(오너 2026-11-27 N3 · Q1) — 새 영상부터 한 줄은 DIALOGUE_EDIT_NOTE(Director 와 같은 한 줄).
-  "Storyboard doesn't change the story or shots. Edit them in Writer's rough storyboard.": 'Storyboard에서는 이야기 · 샷을 바꾸지 않아요. Writer 콘티에서 고쳐요.',
+  // Storyboard 로 넘어오면 Writer 콘티도 보기만 된다(2026-12-02 Writer 잠금) — 콘티로 보내지 않고 확정됐다고만 한다. 샷 더하기 · 대사는 Storyboard 에서 한다.
+  "Storyboard doesn't change the story of existing shots or scenes. They were confirmed when the project moved on to Storyboard.": 'Storyboard에서는 기존 샷 · 씬의 이야기를 바꾸지 않아요. Storyboard로 넘어오면서 확정됐어요.',
   // Storyboard 채팅 모델이 대사 고침을 대사 도구 대신 답의 JSON 으로 내 떨궜을 때(검토 rev-flow-2-4 낮음 4).
   "This dialogue change wasn't saved. Please ask again.": '이번 대사 고침은 저장하지 않았어요. 다시 부탁해 주세요.',
   // 보드 진행 줄 · 화면 설명 · 첫 진입 안내.

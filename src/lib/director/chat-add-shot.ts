@@ -232,6 +232,16 @@ function placeLines(events: readonly PlaceEvent[], locale: AppLocale): string[] 
 }
 
 /**
+ * Storyboard 채팅이 더한 샷의 번호 줄 — Director 채팅과 같은 줄 · 같은 셈(오너 2026-12-02 "director와 storyboard에서도 샷 추가 가능하게 해줘").
+ * shotIdsBefore = 더하기 전 Writer 샷 id. 그 뒤 보드에 새로 생긴 샷을 보드 순서로 센다. 약속: tests/chat/storyboard-add-shot.test.ts
+ */
+export function addedShotNumberLines(shotIdsBefore: ReadonlySet<string>, locale: AppLocale): string[] {
+  const writer = useWriterStore.getState()
+  const added = boardShots(writer.sceneManifest, writer.shots).map((entry) => entry.shot.shotId).filter((shotId) => !shotIdsBefore.has(shotId))
+  return added.length > 0 ? placeLines(added.map((shotId) => ({ added: shotId })), locale) : []
+}
+
+/**
  * 답의 샷 만들기 중 Storyboard 씬에 넣는 것을 먼저 저장한다(차례대로 — 앞의 더하기가 민 번호를 다음 자리가 본다).
  * 나머지 고침(캔버스 샷 만들기 포함)은 그대로 돌려줘 applyUpdates 가 지금처럼 적용한다.
  * notify: 넣은 뒤 늦게 알게 되는 것(러프를 서버가 건너뜀)을 채팅에 한 줄로 알린다.

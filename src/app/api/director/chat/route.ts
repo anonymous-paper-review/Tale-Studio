@@ -28,11 +28,12 @@ import { parseDialogueLanguage, type DialogueLanguage } from '@/lib/writer/pipel
 
 // Director 채팅의 대사 고치기(오너 2026-11-27 3차 "대사 수정 기능을 채팅창에서도") — 콘티 · Storyboard 채팅과 같은 앱 도구(대사 자원)로만 고친다.
 //   앱 도구를 켠 요청에만 싣는다. 대사는 영상 고치기의 바꿀 점과 섞지 않는다(리드 3차). 고친 대사는 새로 만드는 영상(Take)부터 들어간다.
+//   도구가 대사만 고친다는 말이 샷 더하기(addShot)까지 막는 말로 읽히지 않게 적는다(오너 2026-12-02 "director … 샷 추가 가능하게 해줘"). 약속: tests/director/chat-add-shot-guide.test.ts
 const DIRECTOR_DIALOGUE_TOOL_GUIDE = `
 <dialogue_tool>
 - A storyboard shot's dialogue (spoken lines and narration) is changed only with the app tools: read_project with resource "dialogue", then edit_project with that shot's complete dialogueLines. Keep every unchanged line with all of its fields; characterId null means narration; use only character IDs that appear in the read rows. You can change a line's text or its speaker, add lines and remove lines (removing a line waits for the user's approval).
 - Dialogue rows use the storyboard shot ids and boardLabel, not the canvas node ids. Find the shot the user names through boardLabel. A shot added on the Director canvas has no dialogue row: say that its dialogue can't be changed in this chat.
-- Never put a dialogue change in updateShot, or in the "change" of generateVideos or generateImage. The tools here change only dialogue, never a shot's story, prompt or the shots themselves.
+- Never put a dialogue change in updateShot, or in the "change" of generateVideos or generateImage. The tools here change only dialogue, never a shot's story or prompt. Adding a shot is not a tool call: use the addShot update (see <add_shot_rule>).
 - After a saved dialogue edit, the app itself adds one line saying that the changed dialogue goes into videos made from now on and that Takes already made keep their dialogue. Never write that yourself — not even in other words — even if earlier replies in this conversation did. Do not remake videos unless the user asks.
 </dialogue_tool>`
 
@@ -140,6 +141,7 @@ Destructive — opens confirmation modal (NOT immediate):
 - "story": what happens in the new shot, one or two sentences in the conversation language. The storyboard card shows it.
 - "characters": the ids of the people seen on screen in the new shot, taken from the cast line of that scene in the node tree. Leave out voices heard off-screen and objects. Give [] when no person is seen.
 - Never state the new shot's number and never say where it lands on the board: the app counts it and tells the user.
+- addShot carries no dialogue. When the user also wants a line in the new shot, add the shot and say that they can ask for the line once the new shot appears (it then has a dialogue row). Never promise to add it later yourself.
 </add_shot_rule>
 
 <video_request_rule>

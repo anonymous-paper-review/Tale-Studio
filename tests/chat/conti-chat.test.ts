@@ -88,7 +88,9 @@ describe('콘티 채팅', () => {
 
   // 왜(오너 2026-11-27 N3 "Storyboard 채팅은 실사 고치기만, 글은 콘티로 안내"): Storyboard 채팅은 고치기 도구 호출을 실행하지 않는다 —
   //   글이 바뀌지 않았으니 [러프 다시 그리기]도 묻지 않는다(러프 다시 그리기 제안은 콘티 채팅의 일 — 위 시험).
-  it('Storyboard 채팅은 샷 타입을 바꿔 달라는 말에 고치기를 실행하지 않아 [러프 다시 그리기]를 띄우지 않는다 — 글은 콘티에서 고친다', async () => {
+  //   (2026-12-02 이름 바꿈 · 오너 Writer 잠금 "storyboard 넘어오면 writer에서 수정 못 하게" — 기대 그대로, 꼬리만 지금 사실로.
+  //    옛 이름 'Storyboard 채팅은 샷 타입을 바꿔 달라는 말에 고치기를 실행하지 않아 [러프 다시 그리기]를 띄우지 않는다 — 글은 콘티에서 고친다')
+  it('Storyboard 채팅은 샷 타입을 바꿔 달라는 말에 고치기를 실행하지 않아 [러프 다시 그리기]를 띄우지 않는다 — 기존 샷 글은 Storyboard 로 넘어오면서 확정이다', async () => {
     project.setState({ currentStage: 'writer', reachedStage: 'writer' })
     modelEditsShot('sh_01_01', { shotType: 'CU' })
     await chat.getState().sendMessage('씬1 샷1을 클로즈업으로 바꿔줘')
