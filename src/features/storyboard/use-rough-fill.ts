@@ -5,8 +5,10 @@
 //      이 화면에서 한 번 맡긴 샷은 저절로 다시 맡기지 않는다 — 자리 부족 · 반복 실패로 멈춘 샷은 화면에 다시 들어올 때 다시 맡긴다(예전 보드의 진입 1회와 같은 결).
 //      화면을 떠나거나 프로젝트가 바뀌면 다음 묶음을 보내지 않는다.
 //   2) 콘티 그림 작업이 큐에서 빠지면(이어 그리기 밖 — 콘티 화면 · 다른 탭에서 그린 것도) 샷을 다시 읽어 카드가 새 콘티 그림을 보인다(예전 보드와 같다).
-//   약속: tests/writer/real-rough-fill.test.ts · tests/writer/real-board-view.test.ts
-import { useEffect, useRef } from 'react'
+//   3) 더한 샷(보드 [+ 샷 추가] · 채팅)은 저장이 끝난 뒤 다시 맡는다(오너 2026-12-02 "storyboard에서도 샷 추가") — 샷은 저장 전에 화면에 먼저 들어가,
+//      그 순간 보낸 이어 그리기는 서버가 아직 그 샷을 못 보고 건너뛸 수 있다(중간에 넣어 뒤 번호를 미는 동안 특히). 이미 그렸거나 그리는 중이면 빠진 샷이 아니라 보내지 않는다.
+//   약속: tests/writer/real-rough-fill.test.ts · tests/writer/real-board-view.test.ts · tests/writer/storyboard-add-shot.test.ts
+import { useEffect, useRef, useState } from 'react'
 import type { ActiveJob } from '@/lib/generation-queue'
 import { computeSettledJobs, reportUiReflected } from '@/lib/generation-ui-reflected'
 import type { AppLocale } from '@/lib/locale'
@@ -15,7 +17,7 @@ import { ROUGH_IMAGE_JOB_KINDS } from '@/lib/storyboard/real-board'
 import { fillMissingRoughs, missingContiShotIds, roughFillStart } from '@/lib/storyboard/rough-fill'
 import { useRoughFillStore } from '@/lib/storyboard/rough-fill-store'
 import { useWriterStatus } from '@/lib/writer/use-writer-status'
-import { useWriterStore } from '@/stores/writer-store'
+import { onShotAdded, useWriterStore } from '@/stores/writer-store'
 import type { Shot } from '@/types'
 
 export function useStoryboardRoughFill(input: {
@@ -61,9 +63,21 @@ export function useStoryboardRoughFill(input: {
     }
   }, [projectId])
 
-  // 1) 들어올 때 · 새로 빠진 샷이 생길 때 시작한다. 맡긴 샷은 이 화면(마운트) 동안 다시 맡기지 않는다.
+  // 1) 들어올 때 · 새로 빠진 샷이 생길 때 시작한다. 맡긴 샷은 이 화면(마운트) 동안 다시 맡기지 않는다 — 3) 저장이 끝난 더한 샷만 다시 맡는다.
   const missingKey = missingContiShotIds(input.shots, input.roughDrawing).join(',')
   const triedRef = useRef<{ projectId: string | null; ids: Set<string> }>({ projectId: null, ids: new Set() })
+  const [savedTick, setSavedTick] = useState(0)
+  useEffect(() => {
+    if (!projectId) return
+    return onShotAdded((event) => {
+      if (event.projectId !== projectId) return
+      void event.saved.then((ok) => {
+        if (!ok || liveRef.current !== projectId || triedRef.current.projectId !== projectId) return
+        triedRef.current.ids.delete(event.shotId)
+        setSavedTick((tick) => tick + 1)
+      })
+    })
+  }, [projectId])
   useEffect(() => {
     if (!projectId) return
     if (triedRef.current.projectId !== projectId) triedRef.current = { projectId, ids: new Set() }
@@ -72,5 +86,5 @@ export function useStoryboardRoughFill(input: {
     if (start.length === 0) return
     for (const shotId of start) tried.add(shotId)
     void fillMissingRoughs(projectId, { locale, isAborted: () => liveRef.current !== projectId })
-  }, [projectId, missingKey, fillRunning, writerRunning, locale])
+  }, [projectId, missingKey, fillRunning, writerRunning, locale, savedTick])
 }

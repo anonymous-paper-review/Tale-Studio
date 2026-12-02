@@ -25,6 +25,7 @@ import { currentImageVersion, historyStrip, pastImageVersions } from '@/lib/vers
 import type { StoryboardImage } from '@/types/director'
 import { RealShotDialog } from '@/features/storyboard/real-shot-dialog'
 import { StoryboardHeader } from '@/features/storyboard/storyboard-header'
+import { StoryboardAddShot } from '@/features/storyboard/add-shot'
 import { useStoryboardRoughFill } from '@/features/storyboard/use-rough-fill'
 import { useModifierHeld } from '@/hooks/use-modifier-held'
 import { sceneName, sceneShotName } from '@/lib/board-names'
@@ -271,6 +272,8 @@ export function RealBoardView() {
   const header = (
     <StoryboardHeader
       description={t('Storyboard: press Start to turn the rough sketches into real images. To change a card, tell the chat.')}
+      // [+ 샷 추가](오너 2026-12-02) — Storyboard 가 열리면 콘티가 잠겨 여기서 더한다. 씬 · 샷이 있을 때만(더할 씬이 있어야 한다).
+      tabTools={hasShots ? <StoryboardAddShot /> : null}
       tools={hasShots ? <StoryboardZoomControls zoomLevel={zoomLevel} onZoomLevelChange={setZoomLevel} /> : null}
     />
   )

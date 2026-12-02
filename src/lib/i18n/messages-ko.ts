@@ -714,6 +714,8 @@ export const KO: Record<string, string> = {
   'Appearing:': '등장:',
   None: '없음',
   '(inherited from the scene, adjustable after adding)': '(씬에서 상속, 추가 후 조정 가능)',
+  // Storyboard 보드의 샷 더하기 창(오너 2026-12-02) — Writer 가 잠겨 더한 뒤 등장인물을 고칠 곳이 없다.
+  '(inherited from the scene)': '(씬에서 상속)',
   'E.g. day, night, dusk': '예: 낮, 밤, 황혼',
   'A location has been selected.': '추가할 위치가 선택됐어요.',
   'Choose where to add it on the left.': '왼쪽에서 추가할 위치를 골라주세요.',
@@ -754,6 +756,9 @@ export const KO: Record<string, string> = {
   Retry: '다시 시도',
   'Generate panel': '패널 생성',
   'Enter a story (action) to enable generation': '스토리(액션)를 입력하면 생성할 수 있어요',
+  // Storyboard 보드의 [+ 샷 추가](오너 2026-12-02) — Writer 콘티가 잠겨 이야기를 나중에 적을 곳이 없어 스토리를 적어야 더한다.
+  'Adding the shot draws its rough from the story right away. Write the story first to add it.': '샷을 더하면 스토리로 러프를 바로 그려요. 스토리를 적어야 더할 수 있어요.',
+  'Write the story on the right to add it.': '오른쪽에 스토리를 적으면 더할 수 있어요.',
   // Storyboard 가 열려 잠긴 콘티의 이야기 빈 샷 카드(오너 2026-12-02 Writer 잠금) — 이야기를 적을 곳이 없어 적으라고 하지 않는다.
   "This shot has no story, so it can't be drawn.": '이야기가 없는 샷이라 그릴 수 없어요.',
   // 더한 샷 바로 그리기(2026-11-02 오너 "더할 때마다 자동")
