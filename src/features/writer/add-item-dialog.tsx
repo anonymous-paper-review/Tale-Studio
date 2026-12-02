@@ -45,6 +45,7 @@ import { toast } from 'sonner'
 import { SHOT_TYPES, SHOT_TYPE_DESCRIPTIONS } from '@/features/writer/shot-type-info'
 import { boardShots } from '@/lib/writer/board-summary'
 import { addItemReady } from '@/lib/writer/add-item-ready'
+import { inheritedShotCast } from '@/lib/writer/scene-people'
 import type { GenerationMethod, LightingConfig, ShotType } from '@/types'
 import { useT } from '@/lib/i18n'
 import { sceneName, shotName } from '@/lib/board-names'
@@ -277,14 +278,11 @@ export function AddItemDialog({
     setLocked((prev) => (prev && gapKey(prev) === gapKey(gap) ? null : gap))
   }
 
-  // shot 모드에서 잠긴 갭의 씬 → 상속 등장인물 미리보기.
+  // shot 모드에서 잠긴 갭의 씬 → 상속 등장인물 미리보기 — 저장(writer-store addShot)과 같은 함수로 보인다:
+  //   씬 등장 목록 중 사람만 이름으로(섞인 소품은 빼고), 인물 표가 비면 씬 등장 목록 그대로(w1202 통합 확인 — 창은 소품 id 까지 보였다).
   const lockedShotSceneChars = useMemo(() => {
     if (!locked || locked.kind !== 'shot') return null
-    const scene = scenes.find((s) => s.sceneId === locked.sceneId)
-    if (!scene) return null
-    return scene.charactersPresent.map(
-      (id) => characters.find((c) => c.characterId === id)?.name ?? id,
-    )
+    return inheritedShotCast({ scenes, characters }, locked.sceneId)?.map((member) => member.name) ?? null
   }, [locked, scenes, characters])
 
   const ready = addItemReady({ placed: locked != null, submitting, mode, requireStory, story: actionText })

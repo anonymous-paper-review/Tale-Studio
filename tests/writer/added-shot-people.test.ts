@@ -33,6 +33,7 @@ vi.mock('@/lib/supabase/client', () => ({
 import { useProjectStore as project } from '@/stores/project-store'
 import { useWriterStore as writer } from '@/stores/writer-store'
 import { addedShotSizeBetween } from '@/lib/writer/add-shot-defaults'
+import { inheritedShotCast } from '@/lib/writer/scene-people'
 import { fillAddedShot, type AddedShotRow } from '@/lib/writer/pipeline/stage/added_shot'
 
 const scene = (sceneId: string, sortOrder: number, charactersPresent: string[]): Scene => ({
@@ -65,6 +66,14 @@ describe('더한 샷이 물려받는 인물 — 사람만', () => {
   it('인물을 따로 고르지 않고 더한 샷은 씬 등장 목록 중 인물 표에 있는 사람만 인물 칸 · 모습 스냅샷에 물려받는다 — 소품은 빠진다', async () => {
     await writer.getState().addShot('sc_02', { afterShotId: 'sh_02_01', fields: { shotType: 'MS', actionDescription: '서윤이 우산을 쓴 채 바라본다' } })
     expect(db.inserts[0]).toEqual(expect.objectContaining({ characters: ['seoyun', 'doshik'], character_appearance_keys: { seoyun: 'current', doshik: 'current' } }))
+  })
+
+  // 왜(통합 확인 w-qa 찾은 것 1): 샷 더하기 창의 등장 줄과 저장이 다른 규칙이라, 창은 소품 id 까지 보이는데 저장은 사람만 했다 — 한 함수로 맞춘다.
+  it('더한 샷이 물려받는 인물(창에 보이는 등장 줄 · 저장되는 인물 칸)은 한 함수로 정한다 — 인물 표가 있으면 사람만 이름과 함께, 비면 씬 등장 목록 그대로', () => {
+    const manifest = { scenes: [scene('sc_01', 0, CAST)], characters: PEOPLE }
+    expect(inheritedShotCast(manifest, 'sc_01')).toEqual([{ id: 'seoyun', name: '서윤' }, { id: 'doshik', name: '도식' }])
+    expect(inheritedShotCast({ ...manifest, characters: [] }, 'sc_01')).toEqual(CAST.map((id) => ({ id, name: id })))
+    expect(inheritedShotCast(manifest, 'sc_99')).toBeNull()
   })
 
   // 왜: 인물 표가 비어 있으면 누가 사람인지 가를 자료가 없다 — 지금처럼 씬 등장 목록을 물려받는다(Director 채팅 길과 같은 규칙).
