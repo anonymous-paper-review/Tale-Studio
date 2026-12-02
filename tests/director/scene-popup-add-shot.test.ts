@@ -127,7 +127,8 @@ describe('Director 씬 팝업의 [+ 샷](결정 13)', () => {
   it('[+ 샷]으로 만든 샷의 인물은 그 씬 등장 목록 중 사람만 물려받는다 — 소품은 빼고', async () => {
     writer.setState({ sceneManifest: { ...manifest, scenes: [scene('sc_01', 0), { ...scene('sc_02', 1), charactersPresent: ['park_su_min', 'phone'] }], characters: [{ characterId: 'park_su_min', name: '박수민' }] } as never })
     await addSceneShotFromDirector(nodeIds.sc_02, 'ko', STORY)
-    expect(db.inserts[0]).toEqual(expect.objectContaining({ characters: ['park_su_min'] }))
+    // (w1202 A — w-addshot 과 합침: 모습 스냅샷도 사람만 — 소품 id 가 섞이면 실사 일괄 전체가 409 로 멈췄다.)
+    expect(db.inserts[0]).toEqual(expect.objectContaining({ characters: ['park_su_min'], character_appearance_keys: { park_su_min: 'current' } }))
   })
 
   // 왜(오너 2026-12-02 Writer 잠금 · 리드 결정): 보드 씬의 [+ 샷]은 바로 더하지 않고 "이 샷에서 무슨 일이 일어나나요?" 창을 연다 — [샷 추가]를 누르면 그 이야기로 더하고 창을 닫는다.

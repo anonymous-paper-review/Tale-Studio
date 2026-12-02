@@ -23,6 +23,8 @@ import { isDemoSession } from '@/lib/demo/context'
 import { notifyIfQuotaExceeded } from '@/lib/generation-quota-toast'
 import type { AddedShotEvent, AddedShotOrigin } from '@/lib/writer/added-shot-draws'
 import { requestAddedShotFill } from '@/lib/writer/added-shot-fill-client'
+import { addedShotSizeBetween } from '@/lib/writer/add-shot-defaults'
+import { inheritedShotPeople } from '@/lib/writer/scene-people'
 // store 액션은 훅을 못 쓴다 — translate() + 현재 locale 직접 조회로 useT() 없이 번역(#i18n-s5-batch3).
 import { translate } from '@/lib/i18n'
 import { useLocaleStore } from '@/stores/locale-store'
@@ -440,14 +442,21 @@ export const useWriterStore = create<WriterState>((set, get) => ({
 
     // 새 샷 기본 등장인물 = 씬 등장인물 상속. 빈 배열이면 rough-storyboard db_fallback 이
     //   "인물 없는 빈 풍경(empty landscape)"으로 그려 사용자가 의도한 인물 샷이 안 나온다(2026-06-24).
-    const scene = get().sceneManifest?.scenes.find((s) => s.sceneId === sceneId)
+    //   상속은 사람만(w1202 A) — 씬 등장 목록에 섞인 소품 id 를 받으면 채우기가 자리를 못 잡고 실사 일괄 전체가 409 로 멈췄다.
+    //   인물 표가 비어 가를 수 없으면 지금처럼 등장 목록 그대로(lib/writer/scene-people).
+    const manifest = get().sceneManifest
+    const scene = manifest?.scenes.find((s) => s.sceneId === sceneId)
     const f = opts?.fields
+    // 크기를 주지 않았으면(단추 · Director 채팅) 같은 씬 바로 앞 · 뒤 샷과 다른 크기로(w1202 B4, 파이프라인 크기 문법) — 사람이 준 크기는 그대로.
+    const sceneOrder = prevShots.filter((s) => s.sceneId === sceneId).sort((a, b) => (a.sortOrder ?? 0) - (b.sortOrder ?? 0))
+    const prevInScene = sceneOrder.filter((s) => (s.sortOrder ?? 0) < newOrder).at(-1)
+    const nextInScene = sceneOrder.find((s) => (s.sortOrder ?? 0) >= newOrder)
     const newShot: Shot = {
       shotId,
       sceneId,
-      shotType: f?.shotType ?? 'MS',
+      shotType: f?.shotType ?? addedShotSizeBetween(prevInScene?.shotType, nextInScene?.shotType),
       actionDescription: f?.actionDescription ?? '',
-      characters: f?.characters ?? scene?.charactersPresent ?? [],
+      characters: f?.characters ?? inheritedShotPeople(manifest, sceneId) ?? scene?.charactersPresent ?? [],
       durationSeconds: f?.durationSeconds ?? 5,
       generationMethod: f?.generationMethod ?? 'T2V',
       dialogueLines: f?.dialogueLines ?? [],

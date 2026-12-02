@@ -1,4 +1,4 @@
-// 러프 길이 더한 샷이 있을 때만 그리기 직전에 빈 칸을 다시 채우고, 그 칸(자리 · 자세)으로 러프 지시문을 쓰는지 러프 라우트를 직접 불러 검사한다(오너 2026-11-27 N2)
+// 러프 길이 더한 샷이 있을 때만 그리기 직전에 빈 칸을 다시 채우고(한 샷 설계 포함), 그 칸(자리 · 자세 · 끝 장 움직임)으로 러프 지시문을 쓰는지 러프 라우트를 직접 불러 검사한다(오너 2026-11-27 N2)
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { SceneStage } from '@/lib/writer/types/pipeline'
 
@@ -10,6 +10,7 @@ const mocks = vi.hoisted(() => ({
   events: vi.fn(),
   refill: vi.fn(),
   shots: [] as Array<Record<string, unknown>>,
+  characters: [] as Array<Record<string, unknown>>,
 }))
 vi.mock('@/lib/supabase/admin', () => ({ supabaseAdmin: { from: mocks.from, rpc: mocks.rpc } }))
 vi.mock('@/lib/demo/guard-server', () => ({ demoWriteBlock: () => null }))
@@ -83,6 +84,7 @@ function query(table: string) {
       projects: [{ workspace_id: 'workspace', settings: { format: 'horizontal_16:9' } }],
       shots: mocks.shots,
       scenes: [{ scene_id: 'sc_01', location: 'cafe', time_of_day: 'night', mood: '', stage: STAGE }],
+      characters: mocks.characters,
       generation_jobs: [],
     }
     const data = rows[table] ?? []
@@ -93,6 +95,7 @@ function query(table: string) {
 
 beforeEach(() => {
   vi.clearAllMocks()
+  mocks.characters = []
   mocks.from.mockImplementation(query)
   mocks.rpc.mockImplementation(async (_name: string, args: { p_shot_ids: string[] }) => ({ data: [{ job_id: 'job-1', shot_ids: args.p_shot_ids, state: 'reserved' }], error: null }))
   mocks.getJob.mockImplementation(async (id: string) => ({ id, project_id: PROJECT, request_id: `reserved:${id}`, status: 'queued', fal_key_id: 'key' }))
@@ -128,5 +131,26 @@ describe('러프를 그릴 때 다시 채우기 — 러프 길', () => {
       expect(prompt).toContain(`figure ${i + 1} (${c.character_id}) ${describePlacement(c.start)}`)
     }
     expect(prompt).toContain('figure 1 is mina and figure 2 is jun')
+  })
+
+  // 왜: w1202 B — 러프 길이 더한 샷을 다시 채울 때 한 샷 설계(글 모델)를 켠다. 인물 표를 넘겨 소품 id 를 사람으로 세지 않고(A2),
+  //   설계한 끝 장 움직임(돌아섬)을 러프 끝 장에 싣는다 — 채운 더한 샷의 끝 장은 "시작과 거의 같은 멈춘 그림"이었다. 영상 칸은 쓰지 않는다.
+  it('러프 길은 더한 샷을 다시 채울 때 한 샷 설계를 켜고 인물 표를 넘기며, 설계한 끝 장 움직임으로 그린다', async () => {
+    const out = {
+      camera: { subject: ['mina', 'jun'], from_direction: 'S' as const, height: 'eye' as const, lens_mm: 50, over_shoulder_of: null, pov_of: null },
+      start: [], end: [], framing: { rule: 'center' as const, layers: { background: 'cafe window' }, focal_point: 'the table' }, depth_of_field: 'medium' as const,
+      props: [], first_frame: 'Mina and Jun at the table.', motion: 'Jun stands up and turns away.',
+    }
+    const designed = fillAddedShot({ shot: ADDED, sceneShots: [PIPELINE, ADDED], stage: STAGE, format: 'horizontal_16:9', design: { version: 1, key: 'k', model: 'gemini/test', out } })!.static_spec
+    mocks.refill.mockImplementation(async () => new Map([['sh_01_02', { static_spec: designed, character_appearance_keys: { mina: 'current', jun: 'current' }, changed: true }]]))
+    mocks.shots = [{ ...ADDED }]
+    mocks.characters = [{ character_id: 'mina', name: 'Mina' }, { character_id: 'jun', name: 'Jun' }]
+    const res = await POST(request(['sh_01_02']))
+    expect(res.status).toBe(200)
+    const [, , preloaded, opts] = mocks.refill.mock.calls[0] as [string, string[], { people?: string[] }, { design?: { timeoutMs: number } }]
+    expect(opts?.design?.timeoutMs).toBeGreaterThan(0)
+    expect(preloaded.people).toEqual(['mina', 'jun'])
+    const prompt = String((mocks.submit.mock.calls.at(-1)?.[0] as { prompt?: string }).prompt)
+    expect(prompt).toContain('Jun stands up and turns away.')
   })
 })

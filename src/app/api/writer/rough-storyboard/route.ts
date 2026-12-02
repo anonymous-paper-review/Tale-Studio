@@ -46,11 +46,14 @@ import { deriveEnBatch } from '@/lib/writer/i18n/derive-en'
 import { ensureEntityNamesEn, ensureStageLandmarkLabelsEn, sceneLocationLabelsEn } from '@/lib/writer/i18n/entity-names'
 import { recordWriterObservabilityEvent } from '@/lib/writer/debug-events'
 import { refillAddedShots } from '@/lib/writer/pipeline/util/added_shot_persist'
+import { addedDesignRoughSpec } from '@/lib/writer/pipeline/stage/added_fill_mark'
 import type { AddedShotRow } from '@/lib/writer/pipeline/stage/added_shot'
 
 
 export const runtime = 'nodejs'
 export const maxDuration = 60
+/** 더한 샷 한 샷 설계(w1202 B)의 마감 — 답을 기다린 뒤에도 번역 · 제출이 maxDuration(60초) 안에 끝나게. 넘기면 지금 채우기로 그린다. */
+const ADDED_SHOT_DESIGN_TIMEOUT_MS = 30_000
 
 // 최근 queued 조회는 빠른 화면 안내용이다. 실제 중복 접수는 시간 제한 없이 예약 RPC가 막는다.
 
@@ -413,11 +416,15 @@ export async function POST(req: Request) {
     if (addedTargets.length) {
       try {
         const rawFormat = (project.settings as { format?: unknown } | null)?.format
+        // 한 샷 설계(w1202 B): 이야기가 있는 더한 샷은 같은 씬 앞뒤 샷 · 무대를 읽고 글 모델로 그 샷만 설계한다(답이 없으면 지금 채우기).
+        //   인물 표를 넘겨 인물 칸에 섞인 소품 id 를 사람으로 세지 않는다(w1202 A2). 마감은 이 요청 시간(maxDuration) 안.
         const refilled = await refillAddedShots(projectId, addedTargets.map((s) => s.shot_id as string), {
           rows: (shots ?? []) as unknown as AddedShotRow[],
           stageByScene: new Map((scenes ?? []).map((sc) => [sc.scene_id as string, sc.stage as unknown])),
           format: typeof rawFormat === 'string' ? rawFormat : null,
-        })
+          people: (chars ?? []).map((c) => c.character_id as string),
+          names: new Map((chars ?? []).map((c) => [c.character_id as string, ((c.name as string | null) || (c.character_id as string))])),
+        }, { design: { timeoutMs: ADDED_SHOT_DESIGN_TIMEOUT_MS } })
         for (const s of addedTargets) {
           const next = refilled.get(s.shot_id as string)
           if (next) s.static_spec = next.static_spec
@@ -466,11 +473,8 @@ export async function POST(req: Request) {
       //   고치면 반영되는 곳도 여기다. state 는 파이프라인의 작업 사본이다(실측: 컬럼에 쓴 배치가 무시돼
       //   옛 위치 문장으로 러프가 나갔다).
       if (colStatic && isRichStaticSpec(colStatic) && colStatic.screen_layout) {
-        resolvedSpecByShotId.set(sid, {
-          staticSpec: colStatic,
-          dynamicSpec:
-            (s.dynamic_spec as RoughStoryboardSpec['dynamicSpec'] | null) ?? undefined,
-        })
+        // 한 샷 설계로 채운 더한 샷은 영상 칸 없이도 설계한 움직임을 끝 장 재료로 싣는다(w1202 B) — 그 밖의 샷은 지금 그대로.
+        resolvedSpecByShotId.set(sid, addedDesignRoughSpec(colStatic, s.dynamic_spec as RoughStoryboardSpec['dynamicSpec'] | null))
         continue
       }
       const spec = resolveShotDesign(specByShotId, {
