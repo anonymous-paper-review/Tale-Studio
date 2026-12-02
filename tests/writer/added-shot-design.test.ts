@@ -1,4 +1,4 @@
-// 나중에 더한 샷 하나를 같은 씬 앞뒤 샷 · 씬 무대를 읽고 글 모델로 설계하는지(오너 2026-12-02 "주변 shot 참조 등등 필요한 부분만" · w1202 B) 검사한다
+// 나중에 더한 샷 하나를 같은 씬 앞뒤 샷 · 씬 무대를 읽고 글 모델로 설계하는지(오너 2026-12-02 "주변 shot 참조 등등 필요한 부분만") 검사한다
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { CompassDir, SceneStage, StagePosture } from '@/lib/writer/types/pipeline'
 

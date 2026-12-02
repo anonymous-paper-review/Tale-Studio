@@ -1,4 +1,4 @@
-// Storyboard 작업 공간이 대사 칸에 단계를 정해 넘겨, 콘티 대사 탭에서 바로 와도 Storyboard 대사 탭이 잠긴 모습으로 깜빡이지 않는지 검사한다(검토 rev-w-lock 낮음 4)
+// Storyboard 작업 공간이 대사 칸에 단계를 정해 넘겨, 콘티 대사 탭에서 바로 와도 Storyboard 대사 탭이 잠긴 모습으로 깜빡이지 않는지 검사한다
 import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { describe, expect, it, vi } from 'vitest'

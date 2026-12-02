@@ -1,4 +1,4 @@
-// Director 러프 보기의 [연출 편집] 말풍선이 Writer 잠금 뒤의 사실(그 창이 하는 일)만 말하고 Writer 탭 카드를 가리키지 않는지 검사한다(검토 rev-w-lock 낮음 7)
+// Director 러프 보기의 [연출 편집] 말풍선이 Writer 잠금 뒤의 사실(그 창이 하는 일)만 말하고 Writer 탭 카드를 가리키지 않는지 검사한다
 import { readFileSync } from 'node:fs'
 import { describe, expect, it } from 'vitest'
 import { translate } from '@/lib/i18n/translate'

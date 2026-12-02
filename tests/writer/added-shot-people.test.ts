@@ -1,4 +1,4 @@
-// 샷을 더할 때 씬 등장 목록에서 사람만 물려받고, 크기를 안 정했으면 앞뒤 샷과 다른 크기로 넣으며, 채우기는 인물 칸의 소품을 사람으로 세지 않는지(w1202 A · B4) 검사한다
+// 샷을 더할 때 씬 등장 목록에서 사람만 물려받고, 크기를 안 정했으면 앞뒤 샷과 다른 크기로 넣으며, 채우기는 인물 칸의 소품을 사람으로 세지 않는지 검사한다
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Scene, Shot } from '@/types'
 import type { SceneStage } from '@/lib/writer/types/pipeline'

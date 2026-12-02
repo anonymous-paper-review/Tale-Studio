@@ -1,4 +1,4 @@
-// 실사 일괄 그리기가 인물 칸 · 모습 스냅샷에 소품 id 가 섞인 샷 때문에 통째로 멈추지 않는지(w1202 A — 운영에도 있던 409 영어 토스트) 검사한다
+// 실사 일괄 그리기가 인물 칸 · 모습 스냅샷에 소품 id 가 섞인 샷 때문에 통째로 멈추지 않는지(운영에도 있던 고장) 검사한다
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 const mocks = vi.hoisted(() => ({
