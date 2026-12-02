@@ -83,14 +83,7 @@ ${shortBlock}[출력 형식 - JSON]
 
 acts의 proportion 합은 1.0이어야 함.`;
 
-  const raw = await generateJson<NarrativeStructure>(userPrompt, axisConfig, {
-    systemInstruction,
-    temperature: 0.6,
-    webSearch: true, // #p4-websearch: 스토리 축 — 오마쥬/실존 레퍼런스 접지
-    // #p4-json-guard: 산출 스키마가 타입 전집합이라 생성 강제까지 켠다(schemas.ts 참조).
-    schema: NarrativeStructureSchema,
-    enforceSchema: true,
-  });
+  const raw = await askStructure(userPrompt, systemInstruction, axisConfig);
 
   await logger.saveLlmCall('narrativeStructure', {
     prompt: userPrompt,
@@ -105,4 +98,56 @@ acts의 proportion 합은 1.0이어야 함.`;
   await logger.saveStage('03_s1_narrativeStructure.json', result);
   await logger.markStage('narrativeStructure', 'completed', result !== raw ? { folded_acts: `${raw.acts.length}→${result.acts.length}` } : undefined);
   return result;
+}
+
+/**
+ * 구조안 하나를 받는다(2026-12-02, tests/writer/structure-list-answer.test.ts).
+ *   웹 검색을 켠 Gemini 는 답 모양을 강제할 수 없어 가끔 구조안을 여러 개 목록으로 준다 — 11/23 운영에서 한 이야기가
+ *   8번 연속 목록으로 와 산문 초안이 6번 실패했다(안은 셋 다 멀쩡했다).
+ *   1) 하나면 그대로, 목록이면 모양이 맞는 첫 안을 쓴다(다른 단계의 목록 받기와 같은 방식 — dialogue · c_application_2).
+ *   2) 맞는 안이 없으면 같은 곳에 다시 묻지 않고 Claude 에 한 번 더 묻는다 — 답 모양을 강제할 수 있다. 이 이야기는 웹 검색이 빠진다.
+ *   3) 그것도 틀리면 실패로 알린다(#p4-json-guard — 틀린 모양으로 조용히 넘어가지 않는다).
+ */
+// 모델 이름은 claude.ts 의 기본값을 따른다(C 축 기본과 같다) — 여기서 따로 적지 않는다.
+const STRUCTURE_FALLBACK: LlmAxisConfig = { provider: 'claude' };
+
+async function askStructure(userPrompt: string, systemInstruction: string, axisConfig: LlmAxisConfig): Promise<NarrativeStructure> {
+  const strictOpts = {
+    systemInstruction,
+    temperature: 0.6,
+    // #p4-json-guard: 산출 스키마가 타입 전집합이라 생성 강제까지 켠다(schemas.ts 참조).
+    schema: NarrativeStructureSchema,
+    enforceSchema: true,
+  };
+  // Claude 는 답 모양을 강제하므로 종전 그대로 묻는다 — 틀리면 dispatch 가 실패로 알린다.
+  if (axisConfig.provider === 'claude') {
+    return generateJson<NarrativeStructure>(userPrompt, axisConfig, { ...strictOpts, webSearch: true });
+  }
+  // 모양 검사는 여기서 한다 — 목록 답을 받아 주려면 dispatch 의 검사보다 먼저 봐야 한다.
+  const raw = await generateJson<unknown>(userPrompt, axisConfig, {
+    systemInstruction,
+    temperature: 0.6,
+    webSearch: true, // #p4-websearch: 스토리 축 — 오마쥬/실존 레퍼런스 접지
+  });
+  const picked = pickStructure(raw);
+  if (picked) return picked;
+  const issues = describeIssues(raw);
+  console.warn(`[s1] 구조안 모양이 맞지 않음 (${describeAxisConfig(axisConfig)}): ${issues} → Claude 로 한 번 더 묻는다`);
+  return generateJson<NarrativeStructure>(userPrompt, STRUCTURE_FALLBACK, { ...strictOpts, webSearch: false, maxTokens: 8192 });
+}
+
+/** 하나면 그 안, 목록이면 모양이 맞는 첫 안. 맞는 안이 없으면 null. */
+export function pickStructure(raw: unknown): NarrativeStructure | null {
+  const candidates = Array.isArray(raw) ? raw : [raw];
+  for (const candidate of candidates) {
+    if (NarrativeStructureSchema.safeParse(candidate).success) return candidate as NarrativeStructure;
+  }
+  return null;
+}
+
+function describeIssues(raw: unknown): string {
+  const first = Array.isArray(raw) ? `목록 ${raw.length}개` : typeof raw;
+  const v = NarrativeStructureSchema.safeParse(Array.isArray(raw) ? raw[0] : raw);
+  const issues = v.success ? '' : v.error.issues.slice(0, 3).map((i) => `${i.path.join('.') || '(root)'}: ${i.message}`).join(' | ');
+  return `${first}${issues ? ` · ${issues}` : ''}`;
 }
