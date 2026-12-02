@@ -382,7 +382,7 @@ describe('Director 채팅으로 만든 새 샷의 크기 · 대사 · 이야기(
     expect(db.inserts).toEqual([expect.objectContaining({ shot_id: 'sh_02_04', shot_type: 'CU', dialogue_lines: [{ characterId: 'park_su_min', text: '여보세요?' }] })])
   })
 
-  // 왜(혼자 정한 것 · 검토 rev-w-chat 낮음 2 후속): Director 에서 만든 씬의 샷은 캔버스 샷이라 대사 칸이 없다 — 대사를 실어 와도 말없이 버려져
+  // 왜(혼자 정한 것): Director 에서 만든 씬의 샷은 캔버스 샷이라 대사 칸이 없다 — 대사를 실어 와도 말없이 버려져
   //   "대사도 넣었어요"라는 답만 남았다. 샷은 지금처럼 캔버스에 만들고, 대사는 넣지 못했다고 한 줄 알린다.
   it('Director 에서 만든 씬에 대사 있는 샷을 만들어 달라면 샷은 지금처럼 캔버스에 만들고, 그 대사는 넣지 못했다고 알린다', async () => {
     const own = director.getState().addSceneNode({ x: 900, y: 0 }, 'My scene')

@@ -130,7 +130,7 @@ describe('Storyboard 채팅은 실사 고치기만 한다', () => {
     expect(json.reply).not.toContain(STORY_NOTICE)
   })
 
-  // 왜(검토 rev-w-chat 낮음 1): 앞 · 뒤를 둘 다 주거나 씬을 빼 검사를 못 넘은 샷 더하기는 말없이 사라지고 모델 답 "넣었어요"만 남았다 —
+  // 왜: 앞 · 뒤를 둘 다 주거나 씬을 빼 검사를 못 넘은 샷 더하기는 말없이 사라지고 모델 답 "넣었어요"만 남았다 —
   //   Director 채팅처럼 넣을 자리를 못 찾아 넣지 않았다고 알린다(같은 말). 이야기 · 샷 안내는 붙이지 않는다(고친 것을 버린 것이 아니다).
   it('Storyboard 채팅 답의 샷 더하기가 자리 검사를 못 넘으면(앞 · 뒤 둘 다 · 씬 없음) 그 샷은 넘기지 않고, 넣을 자리를 못 찾아 넣지 않았다고 알린다', async () => {
     const both = { type: 'addShot', sceneId: 'sc_01', beforeShotId: 'sh_01_02', afterShotId: 'sh_01_01', actionDescription: '미나가 앉는다.' }
@@ -142,7 +142,7 @@ describe('Storyboard 채팅은 실사 고치기만 한다', () => {
     expect(json.reply).not.toContain(STORY_NOTICE)
   })
 
-  // 왜(검토 rev-w-chat 낮음 3): 모델이 글이 빈 대사 줄을 내면 새 샷에 빈 대사 줄이 저장됐다 — 새 샷 대사에서만 뺀다(콘티 공용 검사는 그대로).
+  // 왜: 모델이 글이 빈 대사 줄을 내면 새 샷에 빈 대사 줄이 저장됐다 — 새 샷 대사에서만 뺀다(콘티 공용 검사는 그대로).
   //   남는 줄이 없으면 대사 칸을 싣지 않는다.
   it('Storyboard 채팅 답의 샷 더하기에서 글이 빈 대사 줄은 빼고, 남는 줄이 없으면 대사 칸을 싣지 않는다', async () => {
     const some = { type: 'addShot', sceneId: 'sc_01', afterShotId: 'sh_01_01', actionDescription: '미나가 말한다.', dialogueLines: [{ characterId: 'mina', text: '' }, { characterId: 'mina', text: '가자.' }, { characterId: null, text: '  ' }], tempId: 'H1' }
@@ -155,7 +155,7 @@ describe('Storyboard 채팅은 실사 고치기만 한다', () => {
     ])
   })
 
-  // 왜(검토 rev-w-chat 낮음 7): 이야기 없는 샷(H1)과 그 뒤에 이어 붙인 샷(afterShotId 'H1')을 같이 내면 H1 만 빼고 H2 를 넘겨, 화면이 'H1' 자리를 못 찾았다 —
+  // 왜: 이야기 없는 샷(H1)과 그 뒤에 이어 붙인 샷(afterShotId 'H1')을 같이 내면 H1 만 빼고 H2 를 넘겨, 화면이 'H1' 자리를 못 찾았다 —
   //   답 전체가 내부 이름 'H1' 이 보이는 실행 결과로 바뀌고 "이야기가 없어서…" 안내도 사라졌다. 뺀 샷의 임시 이름에 이어 붙인 샷도 같은 까닭으로 빼고 그 안내로 알린다.
   //   자리를 못 찾아 뺀 샷에 이어 붙인 샷도 같다. 안내 줄은 답과 따로도 돌려준다(화면이 답을 실행 결과로 바꿔도 남기게).
   it('Storyboard 채팅 답에서 이야기가 없거나 자리를 못 찾아 뺀 샷에 이어 붙인 샷도 같은 까닭으로 빼고 그 안내로 알리며, 사람에게 임시 이름을 보이지 않는다', async () => {
@@ -176,7 +176,7 @@ describe('Storyboard 채팅은 실사 고치기만 한다', () => {
     expect(second.reply).not.toMatch(/U1|U2/)
   })
 
-  // 왜(검토 rev-w-chat 낮음 8): 이야기 없는 샷이 하나뿐인 답도 안내가 붙어야 한다 — 앞 시험들은 둘 이상을 내서, 조건을 "1개 넘게"로 잘못 바꿔도 못 잡았다.
+  // 왜: 이야기 없는 샷이 하나뿐인 답도 안내가 붙어야 한다 — 앞 시험들은 둘 이상을 내서, 조건을 "1개 넘게"로 잘못 바꿔도 못 잡았다.
   it('Storyboard 채팅 답에 이야기 없는 샷 더하기가 하나뿐이어도 그 샷은 넘기지 않고 무슨 일이 일어나는지 알려 달라고 한다', async () => {
     mocks.chat.mockResolvedValue(fenced('샷을 넣었어요.', [{ type: 'addShot', sceneId: 'sc_01', afterShotId: 'sh_01_01' }]))
     const { json } = await ask({ storyboardImages: true })

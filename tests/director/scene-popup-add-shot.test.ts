@@ -144,7 +144,7 @@ describe('Director 씬 팝업의 [+ 샷](결정 13)', () => {
     expect(useDirectorShotStoryStore.getState().sceneNodeId).toBeNull()
   })
 
-  // 왜(검토 rev-w-chat 낮음 4): 이야기 창 상태가 프로젝트를 넘어 남아, 다른 프로젝트 Director 를 열면 그 프로젝트에 없는 씬의 창이 저절로 떴다([샷 추가]를 눌러도 아무 일도 없음).
+  // 왜: 이야기 창 상태가 프로젝트를 넘어 남아, 다른 프로젝트 Director 를 열면 그 프로젝트에 없는 씬의 창이 저절로 떴다([샷 추가]를 눌러도 아무 일도 없음).
   it('Director 프로젝트가 바뀌면 열린 이야기 창을 닫는다', async () => {
     await openSceneShotAdd(nodeIds.sc_01)
     expect(useDirectorShotStoryStore.getState().sceneNodeId).toBe(nodeIds.sc_01)
@@ -152,7 +152,7 @@ describe('Director 씬 팝업의 [+ 샷](결정 13)', () => {
     expect(useDirectorShotStoryStore.getState().sceneNodeId).toBeNull()
   })
 
-  // 왜(검토 rev-w-chat 낮음 4): 저장하는 사이(약 1초) 프로젝트가 바뀌면 샷은 원래 프로젝트에 맞게 저장되지만, 번호 알림을 바뀐 프로젝트 보드로 세어 엉뚱한 "넣었어요"가 뜰 수 있었다 —
+  // 왜: 저장하는 사이(약 1초) 프로젝트가 바뀌면 샷은 원래 프로젝트에 맞게 저장되지만, 번호 알림을 바뀐 프로젝트 보드로 세어 엉뚱한 "넣었어요"가 뜰 수 있었다 —
   //   그때는 새 프로젝트 캔버스에 카드를 만들지 않고 번호도 알리지 않는다.
   it('이야기 창의 샷 저장 중에 Director 프로젝트가 바뀌면 바뀐 프로젝트 캔버스에 카드를 만들거나 번호를 알리지 않는다', async () => {
     let release = () => {}
