@@ -71,6 +71,7 @@ export function InstallPrompt() {
       visitDays: visits,
       dismissedAt: readJson<number | null>(DISMISSED_KEY, null),
       now,
+      previewDeploy: process.env.NEXT_PUBLIC_VERCEL_ENV === 'preview',
     })
     setKind(decided)
 

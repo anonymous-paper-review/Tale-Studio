@@ -44,13 +44,15 @@ export interface InstallPromptInput {
   /** [나중에]를 누른 때(ms). 없으면 null */
   dismissedAt: number | null
   now: number
+  /** Vercel 미리보기 주소인가 — 그러면 첫 방문에도 띄운다(오너 확인용, 2026-12-02). */
+  previewDeploy?: boolean
 }
 
 export function decideInstallPrompt(input: InstallPromptInput): InstallPromptKind | null {
   if (input.platform === 'desktop') return null
   if (input.standalone) return null
   if (input.dismissedAt !== null && input.now - input.dismissedAt < INSTALL_SNOOZE_MS) return null
-  if (new Set(input.visitDays).size < 2) return null
+  if (!input.previewDeploy && new Set(input.visitDays).size < 2) return null
   return input.platform
 }
 

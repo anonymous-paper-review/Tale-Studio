@@ -106,4 +106,12 @@ describe('홈 화면에 추가 권유 · 혼자 정한 것', () => {
     const middleware = readFileSync('src/middleware.ts', 'utf8')
     expect(middleware).toMatch(/pathname === '\/manifest\.webmanifest'/)
   })
+
+  it('미리보기 주소에서는 첫 방문에도 권유 창을 띄워 바로 확인할 수 있다', () => {
+    // 왜: 오너가 미리보기 주소로 휴대폰에서 확인할 때 다음 날까지 기다리지 않게(2026-12-02). 실제 사이트는 그대로 두 번째 날부터.
+    expect(decideInstallPrompt({ ...base, visitDays: ['2026-12-02'], previewDeploy: true })).toBe('android')
+    expect(decideInstallPrompt({ ...base, visitDays: ['2026-12-02'], previewDeploy: false })).toBeNull()
+    const component = readFileSync('src/components/install/install-prompt.tsx', 'utf8')
+    expect(component).toMatch(/previewDeploy: process\.env\.NEXT_PUBLIC_VERCEL_ENV === 'preview'/)
+  })
 })
