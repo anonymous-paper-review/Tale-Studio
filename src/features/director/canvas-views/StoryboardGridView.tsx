@@ -440,7 +440,8 @@ function ShotCell({
             key: 'previz-arrows',
             label: t('Edit directing'),
             title: writerShotId
-              ? t('Directing arrow editor, the same popup as the Writer tab card')
+              // 그 창이 하는 일만 말한다 — Storyboard 가 열리면 Writer 카드는 보기만 되는 창이라 "Writer 탭 카드와 같은 팝업"은 거짓이다(검토 rev-w-lock 낮음 7).
+              ? t('Draw or erase arrows on the directing frame, or redraw one frame at a time.')
               : t("This node isn't linked to a Writer shot"),
             primary: false,
             disabled: !writerShotId,
