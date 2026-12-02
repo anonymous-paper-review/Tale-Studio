@@ -184,7 +184,7 @@ afterEach(() => {
 describe('더한 샷 한 샷 설계 — 부르기', () => {
   // 왜: 오너 2026-12-02 "나중에 추가한 샷이 주변 shot 들과 너무 안 맞는다" — 채우기는 앞(뒤) 샷 하나의 자리를 베껴 이야기와 반대인 그림이 났다(나란히 → 양 끝).
   //   파이프라인처럼 그 샷을 설계하되 그 샷 하나만 — 모델은 파이프라인 V 축과 같은 모델이고, 부른 기록은 다른 서버 부름과 같은 llm_calls 길로 남는다.
-  it('이야기가 있는 더한 샷은 러프를 그리기 전에 글 모델을 한 번 불러 그 샷 하나만 설계하고, 부른 기록은 llm_calls 길로 남긴다', async () => {
+  it('이야기가 있는 더한 샷은 러프를 그리기 전에 글 모델을 한 번 불러 그 샷 하나만 설계하고, 부른 기록을 다른 글 모델 기록과 같은 곳에 남긴다', async () => {
     seed(addedShot('sh_01_09', STORY))
     const out = await refillAddedShots(PROJECT, ['sh_01_09'], undefined, DESIGN)
     expect(llm.calls).toHaveLength(1)
