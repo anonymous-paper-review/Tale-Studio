@@ -188,7 +188,8 @@ function parseAgenticResponse(
   text: string,
   allowedCharacterIds: ReadonlySet<string> | undefined,
   locale: AppLocale,
-  /** Storyboard 단계 채팅(m1126 O7 · 2026-11-27 N3 · Q1) — 답의 JSON 에서는 실사 그림 요청(generateImage) · 되묻기만 받고 글 고치기는 떨군다(대사는 대사 도구로). */
+  /** Storyboard 단계 채팅(m1126 O7 · 2026-11-27 N3 · Q1 · 2026-12-02 샷 더하기) — 답의 JSON 에서는 샷 더하기 · 실사 그림 요청(generateImage) · 되묻기만 받고
+   *  기존 씬 · 샷 고치기는 떨군다(대사는 대사 도구로). */
   storyboardStage = false,
 ): {
   reply: string
@@ -213,8 +214,9 @@ function parseAgenticResponse(
     'writer/chat',
     (raw) => {
       if (!storyboardStage) return withStoryboardImageUpdates(validateWriterUpdates(raw, allowedCharacterIds, dropped), [])
-      // 떨굴 글 고치기에서 빠진 인물은 알리지 않는다 — 그 고치기 자체를 하지 않는다(대사는 대사 도구로 고치고, 그 검사가 인물을 거른다).
-      const picked = storyboardOnlyUpdates(validateWriterUpdates(raw, allowedCharacterIds, []), pickStoryboardImageUpdates(raw))
+      // 샷 더하기는 콘티와 같은 검사로 넘기고 빠진 인물은 콘티처럼 알린다(오너 2026-12-02 "storyboard에서도 샷 추가"). 떨굴 글 고치기에서 빠진 인물은 알리지 않는다 —
+      //   그 고치기 자체를 하지 않는다(대사는 대사 도구로 고치고, 그 검사가 인물을 거른다).
+      const picked = storyboardOnlyUpdates(raw, allowedCharacterIds, dropped, pickStoryboardImageUpdates(raw))
       droppedTextEdits = picked.droppedTextEdits
       droppedDialogueShotIds = picked.droppedDialogueShotIds
       droppedStory = picked.droppedStory

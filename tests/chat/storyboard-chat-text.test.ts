@@ -1,4 +1,4 @@
-// Storyboard 채팅은 실사 그림을 다시 그리고 대사(글 · 말하는 사람 · 줄 더하기 · 빼기)만 대사 도구로 고치며 이야기 · 샷 글은 고치지 않고 Writer 콘티로 안내하는지, 콘티 채팅은 지금처럼 글을 고치는지 채팅 서버로 검사한다 (오너 2026-11-27 N3 · Q1 "대사 수정 기능을 채팅창에서도" · 리드 결정 "도구 하나로")
+// Storyboard 채팅은 실사 그림을 다시 그리고 샷 더하기와 대사(글 · 말하는 사람 · 줄 더하기 · 빼기 — 대사 도구) 고치기만 하며 기존 이야기 · 샷 글은 고치지 않고 Writer 콘티로 안내하는지, 콘티 채팅은 지금처럼 글을 고치는지 채팅 서버로 검사한다 (오너 2026-11-27 N3 · Q1 "대사 수정 기능을 채팅창에서도" · 리드 결정 "도구 하나로" · 2026-12-02 "storyboard에서도 샷 추가 가능하게 해줘")
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 const mocks = vi.hoisted(() => ({ chat: vi.fn(), settings: {} as Record<string, unknown> }))
@@ -62,10 +62,13 @@ describe('Storyboard 채팅은 실사 고치기만 한다', () => {
   // 왜(오너 N3 "추천대로" — 이야기 · 샷은 콘티 · Q1 "대사 수정 기능을 채팅창에서도" · 리드 "도구 하나로"): 콘티가 이야기 · 샷을 맡는다. Storyboard AI 가 씬 · 샷 고치기 동작을 알고 있으면
   //   Storyboard 에서 이야기 · 샷이 바뀌어 콘티와 두 곳에서 같은 글을 고치게 된다. 대사만은 여기서도 Director 채팅과 같은 대사 도구로 고친다(답의 JSON 으로는 고치지 않는다).
   //   (2026-11-27 이름 바꿈 · 오너 Q1 — 옛 이름 'Storyboard 채팅 AI 안내에는 씬 · 샷 · 대사 고치기 동작이 없고, 글을 고쳐 달라면 Writer 콘티(대사는 대사 탭에서도)로 안내하라고 한다')
-  it('Storyboard 채팅 AI 안내에는 씬 · 샷 고치기 동작이 없고 대사는 대사 도구(dialogue 자원)로만 고치라고 하며, 이야기 · 샷을 고쳐 달라면 Writer 콘티로 안내하라고 한다', async () => {
+  //   2026-12-02 오너 "storyboard에서도 샷 추가 가능하게 해줘. (채팅창에서 막고 있어)" — 샷 더하기(addShot)만 연다. 씬 고치기 · 기존 샷 고치기 · 지우기는 그대로 없다.
+  //   (2026-12-02 이름 바꿈 — 옛 이름 'Storyboard 채팅 AI 안내에는 씬 · 샷 고치기 동작이 없고 대사는 대사 도구(dialogue 자원)로만 고치라고 하며, 이야기 · 샷을 고쳐 달라면 Writer 콘티로 안내하라고 한다')
+  it('Storyboard 채팅 AI 안내에는 샷 더하기 동작만 있고 씬 고치기 · 기존 샷 고치기 · 지우기 동작은 없으며, 대사는 대사 도구(dialogue 자원)로만 고치라고 하고, 이야기 · 샷을 고쳐 달라면 Writer 콘티로 안내하라고 한다', async () => {
     await ask({ storyboardImages: true })
     const system = systemOf()
-    for (const action of ['addScene', 'addShot', 'updateScene', 'updateShot', 'deleteShot', 'deleteScene', 'updateDialogue']) expect(system).not.toContain(`"type":"${action}"`)
+    for (const action of ['addScene', 'updateScene', 'updateShot', 'deleteShot', 'deleteScene', 'updateDialogue']) expect(system).not.toContain(`"type":"${action}"`)
+    expect(system).toContain('"type":"addShot"')
     expect(system).toContain('<live-action-images>')
     expect(system).toContain('<dialogue-tool>')
     expect(system).toMatch(/read_project with resource "dialogue", then edit_project/)
@@ -78,17 +81,59 @@ describe('Storyboard 채팅은 실사 고치기만 한다', () => {
   //   대사는 대사 도구로만 고친다. 사람이 사실을 알게 답 끝에 고정 안내를 붙인다(혼자 정한 것 c).
   //   안내는 이야기 · 샷만 아니라고 한다 — 같은 답이 대사 도구로 대사를 고치거나 그림을 다시 그리면 "아무것도 고치지 않았다"는 틀린 말이다(검토 rev-flow 리드 4).
   //   (2026-11-27 이름 바꿈 · 오너 Q1 — 옛 이름 'Storyboard 채팅 답에 글 고치기가 섞여 와도 서버는 그림 요청만 화면에 넘기고, 글은 Storyboard 에서 바꾸지 않는다는 안내를 답 끝에 붙인다')
-  it('Storyboard 채팅 답에 글 고치기(JSON)가 섞여 와도 서버는 그림 요청만 화면에 넘기고, 이야기 · 샷은 Storyboard 에서 바꾸지 않는다는 안내를 답 끝에 붙인다', async () => {
+  //   2026-12-02 오너 "storyboard에서도 샷 추가 가능하게 해줘" — 섞여 온 샷 더하기는 이제 넘긴다(기대 [그림] → [샷 더하기, 그림]). 기존 샷 고치기는 그대로 버린다.
+  //   (2026-12-02 이름 바꿈 — 옛 이름 'Storyboard 채팅 답에 글 고치기(JSON)가 섞여 와도 서버는 그림 요청만 화면에 넘기고, 이야기 · 샷은 Storyboard 에서 바꾸지 않는다는 안내를 답 끝에 붙인다')
+  it('Storyboard 채팅 답에 글 고치기(JSON)가 섞여 와도 서버는 샷 더하기와 그림 요청만 화면에 넘기고, 기존 이야기 · 샷은 Storyboard 에서 바꾸지 않는다는 안내를 답 끝에 붙인다', async () => {
     const mixed = { type: 'updateShot', id: 'sh_01_02', patch: { actionDescription: '새 이야기', shotType: 'CU', dialogueLines: [{ characterId: 'mina', text: '잘 가' }] } }
     const added = { type: 'addShot', sceneId: 'sc_01', shotType: 'MS', actionDescription: '새 샷' }
     mocks.chat.mockResolvedValue(fenced('샷 2 대사를 바꾸고 다시 그릴게요.', [mixed, added, TEXT_EDIT, IMAGE]))
     const { status, json } = await ask({ storyboardImages: true })
     expect(status).toBe(200)
-    expect(json.updates).toEqual([IMAGE])
+    expect(json.updates).toEqual([added, IMAGE])
     expect(json.reply).toContain('샷 2 대사를 바꾸고 다시 그릴게요.')
     expect(json.reply).toContain(STORY_NOTICE)
     expect(json.reply).toContain('Writer 콘티')
     expect(json.reply).not.toContain('아무것도')
+  })
+
+  // 왜(오너 2026-12-02 "storyboard에서도 샷 추가 가능하게 해줘. (채팅창에서 막고 있어)"): 서버가 샷 더하기를 버려 Storyboard 채팅은 샷을 더할 수 없었다 —
+  //   이제 콘티 채팅과 같은 검사(validateWriterUpdates)를 거친 샷 더하기는 자리(앞 · 뒤)와 새 샷 대사까지 화면에 넘긴다. 이야기 · 샷 안내는 붙이지 않는다(고친 것을 버리지 않았다).
+  //   목록에 없는 인물은 콘티 채팅처럼 빼고 알린다(같은 검사 · 같은 알림).
+  it('Storyboard 채팅 답의 JSON 샷 더하기는 자리 · 새 샷 대사와 함께 화면에 넘기고 이야기 · 샷 안내는 붙이지 않으며, 목록에 없는 인물은 빼고 콘티 채팅처럼 알린다', async () => {
+    const add = { type: 'addShot', sceneId: 'sc_01', afterShotId: 'sh_01_01', actionDescription: '미나가 창밖을 본다.', characters: ['mina', 'ghost'], dialogueLines: [{ characterId: 'mina', text: '이제 내려야지.' }], tempId: 'H1' }
+    mocks.chat.mockResolvedValue(fenced('샷 1 뒤에 창밖을 보는 샷을 넣을게요.', [add]))
+    const { json } = await ask({ storyboardImages: true })
+    expect(json.updates).toEqual([{ type: 'addShot', sceneId: 'sc_01', afterShotId: 'sh_01_01', actionDescription: '미나가 창밖을 본다.', characters: ['mina'], dialogueLines: [{ characterId: 'mina', text: '이제 내려야지.' }], tempId: 'H1' }])
+    expect(json.reply).toContain('샷 1 뒤에 창밖을 보는 샷을 넣을게요.')
+    expect(json.reply).not.toContain(STORY_NOTICE)
+    expect(json.reply).toContain('ghost')
+  })
+
+  // 왜(혼자 정한 것 — Storyboard 채팅은 씬을 더하지 않는다): 같은 답에서 새 씬을 만들고 그 씬에 샷을 넣으려 하면, 씬은 버리는데 샷만 들어가 씬 없는 샷이 생긴다 —
+  //   그 샷도 버리고 이야기 · 샷 안내를 붙인다.
+  it('Storyboard 채팅 답이 새 씬과 그 씬에 넣을 샷을 함께 내면 둘 다 화면에 넘기지 않고 이야기 · 샷 안내를 붙인다', async () => {
+    const newScene = { type: 'addScene', location: '승강장', timeOfDay: 'night', mood: 'quiet', narrativeSummary: '내린다', charactersPresent: ['mina'], tempId: 'S1' }
+    const intoNewScene = { type: 'addShot', sceneId: 'S1', actionDescription: '미나가 내린다.', tempId: 'H1' }
+    mocks.chat.mockResolvedValue(fenced('새 씬을 만들고 샷을 넣을게요.', [newScene, intoNewScene, IMAGE]))
+    const { json } = await ask({ storyboardImages: true })
+    expect(json.updates).toEqual([IMAGE])
+    expect(json.reply).toContain(STORY_NOTICE)
+  })
+
+  // 왜(혼자 정한 것 — 자리 규칙은 콘티 채팅 그대로 · 번호는 앱이 센다): 모델이 자리를 몰래 정하거나 번호를 세면 번호가 밀린 뒤 틀린다(Director 채팅 샷 만들기와 같은 규칙).
+  //   새 샷의 실사는 러프가 먼저라 같은 답에서 맡기지 않는다. 새 샷은 대사를 addShot 에 같이 실을 수 있고, 기존 샷 대사는 대사 도구로만 고친다.
+  it('Storyboard 채팅 AI 안내는 샷을 말한 자리에 더하는 규칙(앞 · 뒤 하나 · 같은 씬 · 못 찾으면 되묻기)을 주고, 새 샷 번호는 앱이 알린다며 모델이 말하지 말라고 하며, 새 샷 실사는 같은 답에서 맡기지 말라고 한다', async () => {
+    await ask({ storyboardImages: true })
+    const system = systemOf()
+    expect(system).toContain('<add-shot>')
+    expect(system).toMatch(/"beforeShotId"/)
+    expect(system).toMatch(/"afterShotId"/)
+    expect(system).toMatch(/Give only one of the two/)
+    expect(system).toMatch(/same scene as the new shot/)
+    expect(system).toMatch(/emit clarify alone; never add the shot somewhere else/)
+    expect(system).toMatch(/Never state the new shot's number/)
+    expect(system).toMatch(/Do not emit generateImage for the new shot/)
+    expect(system).toMatch(/An existing shot's dialogue .*is changed only with the app tools/)
   })
 
   // 왜(정상 경로 고정): 어느 샷을 다시 그릴지 모를 때 되묻는 것은 글 고치기가 아니다 — 질문은 그대로 넘기고 안내는 붙이지 않는다.

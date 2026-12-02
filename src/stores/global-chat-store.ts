@@ -77,7 +77,7 @@ import { useBoardUiStore } from '@/features/writer/board-ui-store'
 import { boardNodeNames } from '@/features/director/node-label'
 import { currentDirectorText, directorShotRefs, directorTextEditLines, remakeTakeCosts, shotLabelOf, shotListLabel, splitDirectorTextEdits, textBoundShotIds, type DirectorTextEdit } from '@/lib/director/lumi-chat-runs'
 import { answeredShotNumbers, askedBackShotNumbers, asksRemake, groundVideoRequest, namedShotNumbers, saysMakeIt, type VideoGrounding } from '@/lib/director/chat-video-targets'
-import { directorSceneCast, placeDirectorChatShots } from '@/lib/director/chat-add-shot'
+import { addedShotNumberLines, directorSceneCast, placeDirectorChatShots } from '@/lib/director/chat-add-shot'
 import { directorPendingContext, directorProgressLine, directorQuickChipOf, directorShotStatesNow, quickChipTargets, type DirectorQuickChip } from '@/lib/director/lumi-quick-chips'
 import { activeJobsSnapshot } from '@/lib/generation-queue'
 import { handoffToStage } from '@/lib/stage-nav'
@@ -4304,6 +4304,8 @@ export const useGlobalChatStore = create<GlobalChatState>((set, get) => ({
       const waitForLegacy = !dialogueTarget && toolsEnabled && ((requestedHandoff && requestsSupportedChatEdit(stage, trimmed)) || (isBoardStage(stage) && data.updates?.length) || (stage === 'artist' && (data.proposals?.length || data.locationProposals?.length)))
       // 답을 실행 결과로 바꿀 때 실제로 지우고 더한 것을 함께 알리는 한 줄("적용: 샷 2개 지움 · 샷 1개 더함", 리뷰 4차 후속 L2).
       let appliedStructureLine = ''
+      // Storyboard 채팅이 더한 샷의 번호 줄(Director 채팅과 같은 줄 — 오너 2026-12-02 "storyboard에서도 샷 추가"). 끝 답 아래에 붙인다.
+      let addedShotLines: string[] = []
       reply = guardChatToolReply(reply, toolOutcomes, contentLocale() === 'ko')
       // Director · Storyboard 채팅으로 대사를 고쳐 저장했으면 새로 만드는 영상부터 들어간다고 알린다(오너 3차 · Q1, 리드 "도구 하나로" — 한 줄 하나) — 모델 말에 맡기지 않는다.
       //   실행 결과(영수증) 아래에 붙인다 — 저장된 대사와 승인 기다리는 줄 빼기가 섞인 차례에 답이 영수증으로 바뀌어도 빠지지 않게(검토 rev-video-3 낮음 2).
@@ -4993,6 +4995,8 @@ export const useGlobalChatStore = create<GlobalChatState>((set, get) => ({
         const applyList = rawUpdates.filter((u) => u.type !== 'clarify' && !isStoryboardImageUpdate(u))
         // 저장을 해 본 차례 — 그 저장 결과가 이미 실행 결과에 있으니 건너뜀으로 한 줄 더 적지 않는다(보드 이름 "Shot 4" ≠ 푼 id, 리뷰 4차 후속).
         const savedPositions = new Set<number>()
+        // 더하기 전 샷 — 더한 샷의 번호를 보드에서 센다(Storyboard 채팅만, 콘티 채팅 답은 지금 그대로).
+        const shotsBeforeApply = stage === 'writer' ? new Set(useWriterStore.getState().shots.map((shot) => shot.shotId)) : null
         const result = await useWriterStore
           .getState()
           .applyChatUpdates(applyList, executeApp ? { executeEdit: (resource, id, patch, index) => {
@@ -5025,6 +5029,7 @@ export const useGlobalChatStore = create<GlobalChatState>((set, get) => ({
             recordJsonResult(resource, target, {}, { status: skipped.type === 'all' ? 'blocked' : 'invalid_input', message: skipped.reason })
           }
         }
+        if (shotsBeforeApply && result.appliedChanges.some((change) => change.type === 'addShot')) addedShotLines = addedShotNumberLines(shotsBeforeApply, contentLocale())
         // 실제로 지우고 더한 것은 한 줄로 센다 — 답이 결과로 바뀌면 못 한 것만 적혀 된 것을 말하지 않았다(L2).
         const appliedCount = (type: string) => result.appliedChanges.filter((change) => change.type === type).length
         const countText = (count: number, one: string, many: string) => (count === 1 ? translate(contentLocale(), one) : translate(contentLocale(), many, { count }))
@@ -5105,7 +5110,7 @@ export const useGlobalChatStore = create<GlobalChatState>((set, get) => ({
         const guarded = guardChatToolReply(replyBeforeReceipt, toolOutcomes, contentLocale() === 'ko')
         // 답이 실행 결과로 바뀌었으면(못 한 것이 있음) 실제로 지우고 더한 것도 한 줄로 덧붙인다(리뷰 4차 후속 L2).
         const replaced = !!appliedStructureLine && guarded === chatToolReceipt(toolOutcomes, contentLocale() === 'ko')
-        const finalReply = lockedReply ?? withDialogueNote(replaced ? `${guarded}\n${appliedStructureLine}` : guarded)
+        const finalReply = lockedReply ?? [withDialogueNote(replaced ? `${guarded}\n${appliedStructureLine}` : guarded), ...addedShotLines].join('\n\n')
         set(state => ({ loading: false, messages: state.messages.map(message => message.id === replyId ? { ...message, content: finalReply } : message) }))
         if (projectId) saveChatMessage(projectId, stage, 'model', finalReply)
         pendingReplyId = null

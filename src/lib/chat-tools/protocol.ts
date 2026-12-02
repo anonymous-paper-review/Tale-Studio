@@ -160,4 +160,4 @@ export function toolCallAllowedOnStage(stage: string, name: string, input?: unkn
 }
 
 /** Storyboard 에서 대사 밖을 고치는 도구 호출에 모델로 돌려줄 결과 글(모델이 읽는다 — 사람에게는 모델이 화면 언어로 전한다). */
-export const STORYBOARD_EDIT_REFUSAL = 'Storyboard changes only dialogue (edit_project with resource "dialogue"), so nothing was executed. The story, shots and scenes are edited on the rough storyboard of the Writer screen.'
+export const STORYBOARD_EDIT_REFUSAL = 'Storyboard changes only dialogue (edit_project with resource "dialogue"), so nothing was executed. A new shot is added with the addShot update, not with a tool. The story, shots and scenes are edited on the rough storyboard of the Writer screen.'
