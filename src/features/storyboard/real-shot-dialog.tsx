@@ -26,8 +26,8 @@ import { useActiveGenerationJobs } from '@/lib/generation-queue'
 import { useLocale, useT } from '@/lib/i18n'
 import { sendFixToChat } from '@/lib/storyboard/fix-in-chat'
 import { storyboardMentionLabels } from '@/lib/storyboard/mention'
-import { realDrawingShotIds, storyMissing, storyboardCardPicture, storyboardRoughDrawing } from '@/lib/storyboard/real-board'
-import { useRoughFillPending, useRoughFillStore } from '@/lib/storyboard/rough-fill-store'
+import { realDrawingShotIds, storyboardCardPicture, storyboardNoRoughReason, storyboardRoughDrawing } from '@/lib/storyboard/real-board'
+import { useRoughFillGaveUp, useRoughFillPending, useRoughFillStore } from '@/lib/storyboard/rough-fill-store'
 import { useStoryboardRealImages } from '@/lib/storyboard/real-images-store'
 import { adoptStoryboardVersion } from '@/lib/storyboard/adopt-version'
 import { currentStoryboardVersion, storyboardImageVersions } from '@/lib/director/storyboard-image-versions'
@@ -83,6 +83,8 @@ function RealShotDialogBody({ shotId, onClose, guard }: { shotId: string; onClos
   // Storyboard 이어 그리기 상태 — 콘티 그림을 그리는 중인지 가린다(아래 roughDrawing).
   const roughPending = useRoughFillPending(projectId)
   const fillRunning = useRoughFillStore((state) => state.running && state.projectId === projectId)
+  // 반복 실패로 멈춘 샷(이어 그리기 답) — 그리는 중으로 세지 않고, 저절로 그린다고도 하지 않는다(검토 rev-w-lock 중간 1).
+  const roughGaveUp = useRoughFillGaveUp(projectId)
 
   const entry = boardShots(sceneManifest, shots).find((item) => item.shot.shotId === shotId)
   if (!entry) return null
@@ -94,7 +96,8 @@ function RealShotDialogBody({ shotId, onClose, guard }: { shotId: string; onClos
   const cardDrawing = useBoardUiStore((state) => !!projectId && state.cardDrawing[shotId] === projectId)
   const drawing = realDrawingShotIds(activeJobs).has(shotId) || cardDrawing
   // 콘티 그림을 그리는 중인가 — 카드와 같은 판정(큐 + 이어 그리기가 보낸 샷 + 이어 그리기가 도는 동안의 빠진 샷, w-live 찾은 것 1).
-  const roughDrawing = storyboardRoughDrawing({ jobs: activeJobs, pending: Object.keys(roughPending), fillRunning, shots: [shot] }).has(shotId)
+  const roughDrawing = storyboardRoughDrawing({ jobs: activeJobs, pending: Object.keys(roughPending), fillRunning, shots: [shot], gaveUp: Object.keys(roughGaveUp) }).has(shotId)
+  const noRough = storyboardNoRoughReason(shot, !!roughGaveUp[shotId])
   const entityNames = manifestEntities(sceneManifest)
   const nameOf = new Map((sceneManifest?.characters ?? []).map((c) => [c.characterId, c.name]))
   const canSend = !!mentionLabel && !!change.trim() && !drawing
@@ -170,7 +173,7 @@ function RealShotDialogBody({ shotId, onClose, guard }: { shotId: string; onClos
               />
             </div>
           ) : picture.kind === 'none' ? (
-            // 그리러 Writer 로 보내지 않는다(Storyboard 가 열리면 콘티는 잠겨 있다, 리드 2026-12-02) — 그리는 중 · 저절로 그림 · 이야기 없음을 카드와 같은 말로.
+            // 그리러 Writer 로 보내지 않는다(Storyboard 가 열리면 콘티는 잠겨 있다, 리드 2026-12-02) — 그리는 중 · 저절로 그림 · 이야기 없음 · 반복 실패로 멈춤을 카드와 같은 말로.
             <div className="flex aspect-video flex-col items-center justify-center gap-1.5 rounded-[14px] bg-art-placeholder p-3 text-center">
               {roughDrawing ? <Loader2 className="size-6 animate-spin text-subtle-foreground" aria-hidden /> : <ImageOff className="size-6 text-subtle-foreground" aria-hidden />}
               <p className="text-caption font-medium text-muted-foreground" role={roughDrawing ? 'status' : undefined}>
@@ -178,7 +181,11 @@ function RealShotDialogBody({ shotId, onClose, guard }: { shotId: string; onClos
               </p>
               {roughDrawing ? null : (
                 <p className="text-micro text-subtle-foreground">
-                  {storyMissing(shot) ? t("This shot has no story, so it can't be drawn.") : t('Storyboard draws it automatically while this screen is open.')}
+                  {noRough === 'no_story'
+                    ? t("This shot has no story, so it can't be drawn.")
+                    : noRough === 'gave_up'
+                      ? t("Drawing stopped after repeated failures. Press Generate panel on this shot's card in Writer's rough storyboard.")
+                      : t('Storyboard draws it automatically while this screen is open.')}
                 </p>
               )}
             </div>

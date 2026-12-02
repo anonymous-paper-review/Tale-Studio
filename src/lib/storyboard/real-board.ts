@@ -5,7 +5,9 @@
 //   콘티 그림을 그리는 중인 샷(리드 2026-11-26 — Storyboard 가 빠진 콘티를 이어 그린다)은 [시작]이 빼고 이름을 알리며, 그 카드에만 기다림을 보인다.
 //   Storyboard 화면이 있으면 Writer 콘티는 잠겨 있다(오너 2026-12-02) — 콘티 그림이 없는 샷은 그리러 Writer 로 보내지 않고, 이 화면이 저절로 그린다 ·
 //   이야기가 빈 샷은 그릴 수 없다는 사실만 말한다(w-live 찾은 것 1, 리드 2026-12-02).
-//   약속: tests/writer/real-board.test.ts · tests/writer/storyboard-no-rough.test.ts
+//   서버가 반복 실패로 멈춘 샷(이어 그리기 답의 gave_up)은 그리는 중으로 세지 않고, 저절로 그린다고도 하지 않는다 —
+//   다시 그리는 곳은 Writer 콘티의 그 카드다(잠긴 콘티에서는 [패널 생성], 검토 rev-w-lock 중간 1).
+//   약속: tests/writer/real-board.test.ts · tests/writer/storyboard-no-rough.test.ts · tests/writer/storyboard-gave-up.test.ts
 import { activeShotIds, type ActiveJob } from '@/lib/generation-queue'
 import { translate } from '@/lib/i18n/translate'
 import type { AppLocale } from '@/lib/locale'
@@ -111,17 +113,29 @@ export function storyMissing(shot: { actionDescription?: string | null }): boole
   return typeof shot.actionDescription === 'string' && !shot.actionDescription.trim()
 }
 
-/** Storyboard 가 그 샷의 콘티 그림을 그리는 중인가 — 큐의 콘티 작업 · 이어 그리기가 보낸 샷, 그리고 이어 그리기가 도는 동안의 빠진 샷(그림 없음 · 이야기 있음).
- *  서버가 빠진 샷을 고르고 설계하는 동안(10초 남짓)은 작업이 아직 큐에 없다 — 그 사이 카드가 "그림이 없어요"만 보였다(w-live 찾은 것 1). */
+/** 콘티 그림이 없는 샷을 이 화면이 그리지 못하는 까닭 — 이야기가 빔 · 반복 실패로 멈춤(둘 다 서버가 건너뛴다, 서버와 같이 이야기를 먼저 본다).
+ *  둘 다 아니면 이 화면이 열려 있는 동안 저절로 그린다(auto). gaveUp = 이어 그리기 답이 그 샷을 반복 실패로 건너뛰었다. */
+export type StoryboardNoRoughReason = 'no_story' | 'gave_up' | 'auto'
+export function storyboardNoRoughReason(shot: { actionDescription?: string | null }, gaveUp: boolean): StoryboardNoRoughReason {
+  if (storyMissing(shot)) return 'no_story'
+  return gaveUp ? 'gave_up' : 'auto'
+}
+
+/** Storyboard 가 그 샷의 콘티 그림을 그리는 중인가 — 큐의 콘티 작업 · 이어 그리기가 보낸 샷, 그리고 이어 그리기가 도는 동안의 빠진 샷(그림 없음 · 이야기 있음 · 멈춘 샷 아님).
+ *  서버가 빠진 샷을 고르고 설계하는 동안(10초 남짓)은 작업이 아직 큐에 없다 — 그 사이 카드가 "그림이 없어요"만 보였다(w-live 찾은 것 1).
+ *  반복 실패로 멈춘 샷(gaveUp)은 서버가 건너뛰니 넣지 않는다 — 큐에 작업이 있으면(Writer 콘티에서 다시 그리는 중) 그대로 그리는 중이다(검토 rev-w-lock 중간 1).
+ *  이야기 칸을 모르는 샷은 이야기가 빈 샷 판정(storyMissing)처럼 이야기가 있는 것으로 본다(같은 검토 낮음 1). */
 export function storyboardRoughDrawing(input: {
   jobs: readonly ActiveJob[]
   pending: Iterable<string>
   fillRunning: boolean
   shots: readonly StoryboardBoardShot[]
+  gaveUp?: Iterable<string>
 }): Set<string> {
   const ids = roughDrawingShotIds(input.jobs, input.pending)
   if (input.fillRunning) {
-    for (const shot of input.shots) if (!shot.roughStoryboard && !!shot.actionDescription?.trim()) ids.add(shot.shotId)
+    const stopped = new Set(input.gaveUp ?? [])
+    for (const shot of input.shots) if (!shot.roughStoryboard && !storyMissing(shot) && !stopped.has(shot.shotId)) ids.add(shot.shotId)
   }
   return ids
 }
@@ -135,6 +149,8 @@ export interface StoryboardStartView {
   noConti: string[]
   /** 실사도 콘티 그림도 없고 이야기가 빈 샷(보드 순서) — 그릴 수 없어 뺀다. */
   noStory: string[]
+  /** 실사도 콘티 그림도 없고 반복 실패로 멈춘 샷(보드 순서) — 이 화면이 저절로 그리지 않는다(다시 그리는 곳은 Writer 콘티의 그 카드). */
+  gaveUp: string[]
   /** start = [시작] · stop = 일괄이 돌아 [멈추기] · stopping = 멈춘 판을 정리하는 중 · all-real = 실사가 다 있음 · nothing = 만들 수 있는 것이 없음(콘티 그림 없는 샷만 남음). */
   mode: 'start' | 'stop' | 'stopping' | 'all-real' | 'nothing'
   /** [다음: Director로 →]가 크림 단추인가 — [시작]이 보이면 [시작]이 크림이다(design §1 규칙 2 "크림은 화면에 하나"). */
@@ -148,11 +164,14 @@ export function storyboardStartView(input: {
   drawing: ReadonlySet<string>
   batch: RealBatchFlags
   roughDrawing?: ReadonlySet<string>
+  /** 이어 그리기 답이 반복 실패로 건너뛴 샷(rough-fill-store gaveUp). */
+  gaveUp?: ReadonlySet<string>
 }): StoryboardStartView {
   const targets: string[] = []
   const roughDrawing: string[] = []
   const noConti: string[] = []
   const noStory: string[] = []
+  const gaveUp: string[] = []
   let allReal = true
   for (const shot of input.shots) {
     if (realPanelOf(input.realOf(shot.shotId))) continue
@@ -162,7 +181,9 @@ export function storyboardStartView(input: {
       continue
     }
     if (!shot.roughStoryboard || !isRoughDrawn(shot.roughStoryboard)) {
-      if (storyMissing(shot)) noStory.push(shot.shotId)
+      const reason = storyboardNoRoughReason(shot, !!input.gaveUp?.has(shot.shotId))
+      if (reason === 'no_story') noStory.push(shot.shotId)
+      else if (reason === 'gave_up') gaveUp.push(shot.shotId)
       else noConti.push(shot.shotId)
       continue
     }
@@ -175,7 +196,7 @@ export function storyboardStartView(input: {
       : allReal
         ? 'all-real'
         : 'nothing'
-  return { targets, roughDrawing, noConti, noStory, mode, nextIsPrimary: mode !== 'start' }
+  return { targets, roughDrawing, noConti, noStory, gaveUp, mode, nextIsPrimary: mode !== 'start' }
 }
 
 export interface StoryboardRealProgress {
@@ -236,6 +257,20 @@ export function noStoryNotice(locale: AppLocale, names: readonly string[]): stri
   return names.length === 1
     ? translate(locale, "{shots} has no story, so it can't be drawn and is left out.", { shots })
     : translate(locale, "{shots} have no story, so they can't be drawn and are left out.", { shots })
+}
+
+/** [시작] 때 반복 실패로 멈춘 샷 알림 — 이 화면이 저절로 그리지 않으니 다시 그리는 곳(Writer 콘티의 그 카드 [패널 생성])을 알린다(검토 rev-w-lock 중간 1). 없으면 null.
+ *  잠긴 콘티에서 그 카드는 [패널 생성]을 보인다 — 사람이 누른 그리기라 서버의 반복 실패 멈춤을 넘는다. 이름 상한은 콘티 없음 알림과 같다. */
+export function roughGaveUpNotice(locale: AppLocale, names: readonly string[]): string | null {
+  if (names.length === 0) return null
+  const shots = names.slice(0, NO_CONTI_LABEL_LIMIT).join(', ')
+  const more = names.length - NO_CONTI_LABEL_LIMIT
+  if (more > 0) {
+    return translate(locale, "Drawing the rough storyboards for {shots} and {count} more stopped after repeated failures, so they are left out. Press Generate panel on their cards in Writer's rough storyboard.", { shots, count: more })
+  }
+  return names.length === 1
+    ? translate(locale, "Drawing the rough storyboard for {shots} stopped after repeated failures, so it is left out. Press Generate panel on its card in Writer's rough storyboard.", { shots })
+    : translate(locale, "Drawing the rough storyboards for {shots} stopped after repeated failures, so they are left out. Press Generate panel on their cards in Writer's rough storyboard.", { shots })
 }
 
 /** [시작] 때 콘티 그림을 그리는 중이라 빠지는 샷 알림(리드 2026-11-26, (f)와 같은 꼴) — 없으면 null. names = 보드 이름("샷 3"). */

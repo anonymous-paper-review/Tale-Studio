@@ -11,9 +11,9 @@ import { activeJobsSnapshot } from '@/lib/generation-queue'
 import { translate } from '@/lib/i18n/translate'
 import type { AppLocale } from '@/lib/locale'
 import type { StoryboardImageUpdate } from '@/lib/storyboard/chat-image-tool'
-import { noContiNotice, noStoryNotice, realDrawingShotIds, realPanelOf, roughDrawingNotice, storyMissing, storyboardRoughDrawing, storyboardStartView } from '@/lib/storyboard/real-board'
+import { noContiNotice, noStoryNotice, realDrawingShotIds, realPanelOf, roughDrawingNotice, roughGaveUpNotice, storyboardNoRoughReason, storyboardRoughDrawing, storyboardStartView } from '@/lib/storyboard/real-board'
 import { useStoryboardRealImages } from '@/lib/storyboard/real-images-store'
-import { roughFillPendingOf, useRoughFillStore } from '@/lib/storyboard/rough-fill-store'
+import { roughFillGaveUpOf, roughFillPendingOf, useRoughFillStore } from '@/lib/storyboard/rough-fill-store'
 import { redrawStoryboardImage } from '@/lib/storyboard/redraw-image'
 import { startStoryboardReal } from '@/lib/storyboard/start-real'
 import { boardShots } from '@/lib/writer/board-summary'
@@ -37,12 +37,15 @@ export async function runStoryboardImageUpdates(
   const drawing = realDrawingShotIds(jobs)
   // 콘티 그림을 그리는 샷(큐 + Storyboard 이어 그리기가 보낸 샷) — [시작]과 같이 빼고 알린다(리드 2026-11-26).
   //   이어 그리기가 서버에 고르게 보낸 동안의 빠진 샷도 그리는 중으로 센다(카드 · [시작]과 같은 판정, w-live 찾은 것 1).
+  //   반복 실패로 멈춘 샷(이어 그리기 답)은 그리는 중이 아니다 — 카드와 같이 멈춘 까닭과 다시 그리는 곳을 알린다(검토 rev-w-lock 중간 1).
   const fill = useRoughFillStore.getState()
+  const gaveUp = new Set(Object.keys(roughFillGaveUpOf(fill, projectId)))
   const roughDrawing = storyboardRoughDrawing({
     jobs,
     pending: Object.keys(roughFillPendingOf(fill, projectId)),
     fillRunning: fill.running && fill.projectId === projectId,
     shots: board.map((entry) => entry.shot),
+    gaveUp,
   })
   const director = useDirectorCanvasStore.getState()
   const nameOf = (shotId: string) => shotName(locale, board.find((entry) => entry.shot.shotId === shotId)?.shotNo ?? shotId)
@@ -55,9 +58,15 @@ export async function runStoryboardImageUpdates(
         drawing,
         batch: { busy: director.realBatchBusy, cancelled: director.realBatchCancelled, shotIds: director.realBatchShotIds },
         roughDrawing,
+        gaveUp,
       })
       // [시작]과 같은 알림 — 빠진 샷과 까닭을 채팅에 남긴다.
-      for (const notice of [noStoryNotice(locale, view.noStory.map(nameOf)), roughDrawingNotice(locale, view.roughDrawing.map(nameOf)), noContiNotice(locale, view.noConti.map(nameOf))]) {
+      for (const notice of [
+        noStoryNotice(locale, view.noStory.map(nameOf)),
+        roughGaveUpNotice(locale, view.gaveUp.map(nameOf)),
+        roughDrawingNotice(locale, view.roughDrawing.map(nameOf)),
+        noContiNotice(locale, view.noConti.map(nameOf)),
+      ]) {
         if (notice) notify(`⚠ ${notice}`)
       }
       if (view.targets.length > 0) await startStoryboardReal(projectId, view.targets)
@@ -79,11 +88,14 @@ export async function runStoryboardImageUpdates(
       continue
     }
     // 콘티 그림이 없으면 실사를 못 만든다 — 그리러 Writer 로 보내지 않는다(Storyboard 가 열리면 콘티는 잠겨 있다, 리드 2026-12-02).
-    //   이야기가 빈 샷은 그릴 수 없다고, 아니면 이 화면이 저절로 그리니 그려지면 다시 부탁하라고 한다.
+    //   이야기가 빈 샷은 그릴 수 없다고, 반복 실패로 멈춘 샷은 다시 그리는 곳(Writer 콘티의 그 카드)을, 아니면 이 화면이 저절로 그리니 그려지면 다시 부탁하라고 한다.
     if (!realPanelOf(images[entry.shot.shotId]) && !(entry.shot.roughStoryboard && isRoughDrawn(entry.shot.roughStoryboard))) {
-      notify(`⚠ ${storyMissing(entry.shot)
+      const reason = storyboardNoRoughReason(entry.shot, gaveUp.has(entry.shot.shotId))
+      notify(`⚠ ${reason === 'no_story'
         ? translate(locale, "{shot} has no story, so its rough storyboard can't be drawn.", { shot: name })
-        : translate(locale, '{shot} has no rough storyboard yet. Ask again once it is drawn.', { shot: name })}`)
+        : reason === 'gave_up'
+          ? translate(locale, "Drawing the rough storyboard for {shot} stopped after repeated failures. Press Generate panel on its card in Writer's rough storyboard.", { shot: name })
+          : translate(locale, '{shot} has no rough storyboard yet. Ask again once it is drawn.', { shot: name })}`)
       continue
     }
     const shotId = entry.shot.shotId
