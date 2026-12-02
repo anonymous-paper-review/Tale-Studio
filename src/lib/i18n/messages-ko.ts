@@ -882,7 +882,8 @@ export const KO: Record<string, string> = {
   'Batch live-action generation is running. Try again after it finishes.': '실사 일괄 생성 중이에요. 완료 후 다시 시도해 주세요.',
   'Failed to generate the image.': '이미지 생성에 실패했습니다.',
   'Regenerate previz': 'Previz 재생성',
-  'Directing arrow editor, the same popup as the Writer tab card': '연출 화살표 편집기예요. Writer 탭 카드와 같은 팝업이에요',
+  // Director 러프 보기 [연출 편집] 말풍선(검토 rev-w-lock 낮음 7) — 잠금 뒤 Writer 카드는 보기만 되는 창이라 그 창이 하는 일만 말한다(예전 "Writer 탭 카드와 같은 팝업").
+  'Draw or erase arrows on the directing frame, or redraw one frame at a time.': '연출 장에 화살표를 그리거나 지우고, 한 장씩 다시 그려요.',
   "This node isn't linked to a Writer shot": 'Writer 샷과 연결되지 않은 노드예요',
   'Create a new shooting image (the current one stays in the versions)': '촬영용 이미지를 새로 만들어요 (지금 이미지는 버전으로 남아요)',
   'Only generates the shooting image': '촬영용 이미지만 생성해요',

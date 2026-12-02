@@ -79,11 +79,25 @@ vi.mock('@/lib/generation-jobs-client', () => ({ pollGenerationJob: vi.fn(() => 
 vi.mock('@/lib/writer/debug-events-client', () => ({ recordWriterObservabilityEventClient: vi.fn() }))
 vi.mock('@/lib/shots-cache', () => ({ invalidateShots: vi.fn().mockResolvedValue(undefined), loadShotsResult: vi.fn() }))
 vi.mock('@/lib/generation-queue', async (original) => ({ ...(await original<typeof import('@/lib/generation-queue')>()), refreshGenerationQueue: vi.fn() }))
+// 더한 샷 그리기 장부 — 보드가 넘기는 그리기 함수를 받아 두고, 장부가 보일 상태는 시험이 정한다(장부 규칙은 tests/writer/added-shot-board 가 본다).
+const added = vi.hoisted(() => ({
+  views: new Map<string, unknown>(),
+  draw: null as null | ((shotId: string, options: { redraw: boolean }) => Promise<unknown>),
+}))
+vi.mock('@/features/writer/use-added-shot-draws', () => ({
+  useAddedShotDraws: (input: { draw: (shotId: string, options: { redraw: boolean }) => Promise<unknown> }) => {
+    added.draw = input.draw
+    return added.views
+  },
+}))
 vi.mock('sonner', () => ({ toast: { info: vi.fn(), error: vi.fn(), success: vi.fn(), warning: vi.fn() } }))
 
 import { RoughStoryboardView } from '@/features/writer/rough-storyboard-view'
 import { WriterHeader } from '@/features/writer/writer-header'
 import { StoryboardShotDialog } from '@/features/writer/storyboard-shot-dialog'
+import { AddedRedrawStatus } from '@/features/writer/added-redraw-status'
+import { useBoardUiStore } from '@/features/writer/board-ui-store'
+import { roughRedrawOfferHere } from '@/lib/writer/chat-rough-redraw'
 import { WriterWorkspace } from '@/features/writer/writer-workspace'
 import { _setGenerationQueueSnapshotForTests } from '@/lib/generation-queue'
 import { useArtistStore } from '@/stores/artist-store'
@@ -185,6 +199,8 @@ function openConti(projectId: string, previous: StageId, reached: StageId, path 
 }
 
 beforeEach(() => {
+  added.views = new Map()
+  added.draw = null
   hooks.slots = []
   hooks.mounted = []
   workspaceSlots = []
@@ -284,6 +300,42 @@ describe('Storyboard 가 열린 프로젝트의 콘티 보드', () => {
     expect(headerOf(tree)?.props.locked).toBeFalsy()
     expect(headerOf(tree)?.props.tools).toBeTruthy()
     expect(shotDialogOf(tree)?.props.readOnly).toBeFalsy()
+  })
+
+  // 왜(검토 rev-w-lock 낮음 2): 잠기기 전 콘티 채팅이 띄운 [러프 다시 그리기] 카드는 대화 상태로 되살아난다 — 잠긴 콘티로 돌아오면
+  //   눌러도 그리지 않는 죽은 단추로 남았다. 잠긴 콘티 보드는 다시 그리기를 받는 보드로 열리지 않아 카드가 보이지 않는다(채팅의 같은 판정).
+  it('잠긴 콘티에서는 잠기기 전에 남은 채팅 [러프 다시 그리기] 카드를 보이지 않는다', () => {
+    const card = (projectId: string) => ({ kind: 'roughRedraw', projectId, shotIds: ['sh_01_01'] })
+    openConti('p-locked-card', 'conti', 'writer')
+    expect(roughRedrawOfferHere(card('p-locked-card'), useBoardUiStore.getState().boardProjectId)).toBe(false)
+    unmount()
+    // 정상 경로 고정 — 잠기지 않은 콘티는 지금처럼 카드를 보이고 받는다.
+    openConti('p-open-card', 'artist', 'artist')
+    expect(roughRedrawOfferHere(card('p-open-card'), useBoardUiStore.getState().boardProjectId)).toBe(true)
+  })
+
+  // 왜(검토 rev-w-lock 낮음 3): 그려 둔 그림의 다시 그리기 줄의 [다시 시도]는 덮어 그린다(force) — 잠긴 콘티 그림이 바뀌면 Storyboard 실사에 "러프 바뀜"이 뜬다.
+  //   잠긴 콘티는 그림이 없는 샷 채우기만 남긴다(혼자 정한 것과 같은 줄).
+  it('잠긴 콘티는 그려 둔 그림을 다시 그리는 차례의 줄과 [다시 시도]를 보이지 않는다', () => {
+    added.views = new Map([['sh_01_02', { phase: 'stopped', redraw: true, redrawFailed: true }]])
+    openConti('p-locked-redraw-line', 'conti', 'writer')
+    expect(renderBoard('conti').some((node) => node.type === AddedRedrawStatus)).toBe(false)
+    unmount()
+    // 정상 경로 고정 — 잠기지 않은 콘티는 지금처럼 그 줄과 [다시 시도]를 보인다.
+    openConti('p-open-redraw-line', 'artist', 'artist')
+    expect(renderBoard('conti').some((node) => node.type === AddedRedrawStatus)).toBe(true)
+  })
+
+  // 왜(검토 rev-w-lock 낮음 3): 더한 샷 장부는 페이지에 하나라 화면을 옮겨도 남는다 — 잠기기 전에 기다리던 "한 번 더 그리기"(force)를
+  //   잠긴 콘티 보드가 다시 붙을 때 이어 보내면 그려 둔 그림을 덮어 그렸다. 잠긴 뒤에는 보내지 않고 내려놓는다. 그림 없는 샷 채우기는 그대로 보낸다.
+  it('잠긴 콘티는 장부에 남은 그려 둔 그림 다시 그리기를 보내지 않고 내려놓고, 그림이 없는 샷 채우기는 지금처럼 보낸다', async () => {
+    openConti('p-locked-ledger', 'conti', 'writer')
+    const roughCalls = () => (fetch as unknown as { mock: { calls: Array<[unknown]> } }).mock.calls.filter(([url]) => String(url).includes('/api/writer/rough-storyboard')).length
+    const before = roughCalls()
+    expect(await added.draw!('sh_01_02', { redraw: true })).toEqual({ kind: 'skipped' })
+    expect(roughCalls()).toBe(before)
+    await added.draw!('sh_01_02', { redraw: false })
+    expect(roughCalls()).toBe(before + 1)
   })
 
   // 왜: 정상 경로 고정 — Storyboard 가 아직 열리지 않은 콘티는 지금처럼 더하고 고친다.

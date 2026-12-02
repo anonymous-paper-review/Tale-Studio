@@ -675,6 +675,9 @@ export function RoughStoryboardView({ stage, artistFill = false }: { stage?: Boa
   //   대표 그림 주소가 정말 바뀌었을 때만 그려짐으로 넘긴다(최종 리뷰 L2).
   const drawAdded = useCallback<DrawAddedShot>(
     async (shotId, { redraw }) => {
+      // 잠긴 콘티(Storyboard 가 열림)는 그려 둔 그림을 덮어 그리지 않는다 — 화면을 옮겨도 남는 장부의 기다리던 다시 그리기도 내려놓는다
+      //   (그림 없는 샷 채우기만 남긴다, 검토 rev-w-lock 낮음 3). 건너뜀으로 돌려주면 장부가 그 차례를 끝낸다.
+      if (redraw && locked) return { kind: 'skipped' }
       const shotNow = () => useWriterStore.getState().shots.find((s) => s.shotId === shotId)
       const storyOf = () => shotNow()?.actionDescription ?? ''
       const pictureOf = () => shotNow()?.roughStoryboard?.url ?? ''
@@ -701,7 +704,7 @@ export function RoughStoryboardView({ stage, artistFill = false }: { stage?: Boa
       }
       return outcome
     },
-    [generate, locale],
+    [generate, locale, locked],
   )
   const activeJobsKey = activeJobs.map((job) => job.id).sort().join(',')
   const addedViews = useAddedShotDraws({ projectId, draw: drawAdded, activeJobsKey, shots })
@@ -792,11 +795,12 @@ export function RoughStoryboardView({ stage, artistFill = false }: { stage?: Boa
   // 채팅 고치기 뒤 [러프 다시 그리기](2026-10-31 QA) — 고친 샷들만 위 [남은 컷 다시 그리기]와 같은 길로 다시 그린다.
   //   보드가 이미 그리는 중이면 끝난 뒤에 받는다. 요청은 프로젝트에 묶여 있다 — 이 보드의 프로젝트 것만 그리고, 다른 프로젝트 것은 버린다.
   //   이 보드가 열려 있는 동안만 채팅이 묻고, 보드가 내려가거나 프로젝트가 바뀌면 남은 요청을 지운다(2026-11-01 리뷰 B1).
+  //   잠긴 콘티(Storyboard 가 열림)는 다시 그리기를 받는 보드로 열리지 않는다 — 잠기기 전에 남은 채팅 [러프 다시 그리기] 카드가 보이지 않는다(검토 rev-w-lock 낮음 2).
   useEffect(() => {
-    if (!projectId) return
+    if (!projectId || locked) return
     useBoardUiStore.getState().openBoard(projectId)
     return () => useBoardUiStore.getState().closeBoard(projectId)
-  }, [projectId])
+  }, [projectId, locked])
   const roughRedrawRequest = useBoardUiStore((s) => s.roughRedrawRequest)
   const cardDrawing = useBoardUiStore((s) => s.cardDrawing)
   useEffect(() => {
@@ -1417,7 +1421,8 @@ export function RoughStoryboardView({ stage, artistFill = false }: { stage?: Boa
                               />
                             </div>
                             {/* 그려 둔 그림을 고친 내용으로 다시 그리는 차례가 기다리거나 멈췄다 — 그림 아래에 알린다(최종 리뷰 L2). */}
-                            {job?.status === 'waiting' || job?.status === 'failed' ? (
+                            {/* 잠긴 콘티는 그려 둔 그림을 다시 그리지 않는다 — 그 차례의 줄과 [다시 시도](덮어 그리기)를 보이지 않는다(검토 rev-w-lock 낮음 3). */}
+                            {!locked && (job?.status === 'waiting' || job?.status === 'failed') ? (
                               <AddedRedrawStatus
                                 job={{ status: job.status, error: job.error }}
                                 onRetry={() => void generate([shot.shotId], true)}
