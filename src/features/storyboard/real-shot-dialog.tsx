@@ -85,6 +85,9 @@ function RealShotDialogBody({ shotId, onClose, guard }: { shotId: string; onClos
   const fillRunning = useRoughFillStore((state) => state.running && state.projectId === projectId)
   // 반복 실패로 멈춘 샷(이어 그리기 답) — 그리는 중으로 세지 않고, 저절로 그린다고도 하지 않는다(검토 rev-w-lock 중간 1).
   const roughGaveUp = useRoughFillGaveUp(projectId)
+  // 큐에 떠 있는 실사 작업 + 끝 장 작업이 큐에 오르기 전 틈(cardDrawing — 화살표 저장 뒤 · 물음 창 [다시 그리기], 검토 rev-realarrow 2).
+  //   훅은 아래 일찍 빠지는 자리보다 앞에 둔다 — 창이 열린 채 그 샷이 사라지면(저장 실패로 되돌림 등) 훅 수가 줄어 화면이 깨졌다.
+  const cardDrawing = useBoardUiStore((state) => !!projectId && state.cardDrawing[shotId] === projectId)
 
   const entry = boardShots(sceneManifest, shots).find((item) => item.shot.shotId === shotId)
   if (!entry) return null
@@ -92,8 +95,6 @@ function RealShotDialogBody({ shotId, onClose, guard }: { shotId: string; onClos
   const label = sceneShotName(locale, entry.sceneNo, entry.shotNo)
   const mentionLabel = storyboardMentionLabels(sceneManifest, shots, locale).shots.get(shotId)
   const picture = storyboardCardPicture(shot.roughStoryboard, images[shotId])
-  // 큐에 떠 있는 실사 작업 + 끝 장 작업이 큐에 오르기 전 틈(cardDrawing — 화살표 저장 뒤 · 물음 창 [다시 그리기], 검토 rev-realarrow 2).
-  const cardDrawing = useBoardUiStore((state) => !!projectId && state.cardDrawing[shotId] === projectId)
   const drawing = realDrawingShotIds(activeJobs).has(shotId) || cardDrawing
   // 콘티 그림을 그리는 중인가 — 카드와 같은 판정(큐 + 이어 그리기가 보낸 샷 + 이어 그리기가 도는 동안의 빠진 샷, w-live 찾은 것 1).
   const roughDrawing = storyboardRoughDrawing({ jobs: activeJobs, pending: Object.keys(roughPending), fillRunning, shots: [shot], gaveUp: Object.keys(roughGaveUp) }).has(shotId)

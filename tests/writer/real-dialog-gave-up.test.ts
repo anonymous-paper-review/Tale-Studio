@@ -1,4 +1,4 @@
-// Storyboard 샷 팝업이 반복 실패로 멈춘 샷을 그리는 중 · 저절로 그림이라 하지 않고 멈춘 까닭과 Writer 콘티 카드의 [패널 생성]을 알리는지 검사한다(검토 rev-w-lock 중간 1 · 리드 2026-12-02)
+// Storyboard 샷 팝업이 반복 실패로 멈춘 샷을 그리는 중 · 저절로 그림이라 하지 않고 멈춘 까닭과 Writer 콘티 카드의 [패널 생성]을 알리는지 검사한다
 import { createElement, type ReactNode } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
@@ -88,7 +88,7 @@ beforeEach(() => {
 })
 
 describe('반복 실패로 멈춘 샷의 Storyboard 샷 팝업', () => {
-  // 왜(검토 rev-w-lock 중간 1): 서버는 멈춘 샷을 건너뛴다 — 이어 그리기가 돌아도 "그리는 중"이 아니고, 이 화면이 저절로 그리지도 않는다.
+  // 왜: 서버는 멈춘 샷을 건너뛴다 — 이어 그리기가 돌아도 "그리는 중"이 아니고, 이 화면이 저절로 그리지도 않는다.
   //   카드와 같은 말로 멈춘 까닭과 다시 그리는 곳(Writer 콘티의 그 카드 — 잠긴 콘티에서는 [패널 생성])을 알린다.
   it('Storyboard 샷 팝업은 반복 실패로 멈춘 샷이면 이어 그리기가 돌아도 그리는 중이라 하지 않고 멈춘 까닭과 Writer 콘티 카드의 [패널 생성]을 알린다', () => {
     const html = dialog('g')

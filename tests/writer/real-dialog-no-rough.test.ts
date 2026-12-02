@@ -1,4 +1,4 @@
-// Storyboard 샷 팝업이 콘티 그림 없는 샷을 그리러 Writer 로 보내지 않고 그리는 중 · 저절로 그림 · 이야기 없음을 사실대로 말하는지 검사한다(w-live 찾은 것 1 · 리드 2026-12-02)
+// Storyboard 샷 팝업이 콘티 그림 없는 샷을 그리러 Writer 로 보내지 않고 그리는 중 · 저절로 그림 · 이야기 없음을 사실대로 말하는지 검사한다
 import { createElement, type ReactNode } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
@@ -88,14 +88,14 @@ beforeEach(() => {
 })
 
 describe('콘티 그림이 없는 Storyboard 샷 팝업', () => {
-  // 왜(리드 2026-12-02): Storyboard 화면이 있으면 Writer 콘티는 늘 잠겨 있다 — 그리러 Writer 로 보내지 않는다.
+  // 왜: Storyboard 화면이 있으면 Writer 콘티는 늘 잠겨 있다 — 그리러 Writer 로 보내지 않는다.
   it('Storyboard 샷 팝업은 콘티 그림이 없으면 Writer 로 보내지 않고 이 화면을 열어 두면 저절로 그린다고 말한다', () => {
     const html = dialog('n')
     expect(html).toContain(translate('ko', AUTO))
     expect(html).not.toMatch(/Writer 콘티에서 그린|Draw it in Writer/)
   })
 
-  // 왜(w-live 찾은 것 1): 이어 그리기가 서버에 고르게 보낸 동안(설계 10초 남짓)에도 그리는 중인데 "없어요"만 보였다.
+  // 왜: 이어 그리기가 서버에 고르게 보낸 동안(설계 10초 남짓)에도 그리는 중인데 "없어요"만 보였다.
   it('Storyboard 샷 팝업은 그 샷 콘티 그림을 그리는 중이면 그리는 중이라고 말한다', () => {
     data.fill = { projectId: 'p1', pending: {}, running: true }
     const html = dialog('n')

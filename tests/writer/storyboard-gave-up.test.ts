@@ -1,4 +1,4 @@
-// Storyboard 가 반복 실패로 멈춘 샷(서버가 건너뜀)을 그리는 중 · 저절로 그림이라 하지 않고 멈춘 까닭과 Writer 콘티 카드의 [패널 생성]을 알리는지 — 그리는 중 판정 · 카드 · [시작] 알림을 검사한다(검토 rev-w-lock 중간 1 · 낮음 1, 리드 2026-12-02)
+// Storyboard 가 반복 실패로 멈춘 샷(서버가 건너뜀)을 그리는 중 · 저절로 그림이라 하지 않고 멈춘 까닭과 Writer 콘티 카드의 [패널 생성]을 알리는지 — 그리는 중 판정 · 카드 · [시작] 알림을 검사한다
 import { readFileSync } from 'node:fs'
 import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
@@ -40,18 +40,18 @@ const card = (patch: Partial<RealShotCardProps>) => {
 }
 
 describe('반복 실패로 멈춘 샷과 그리는 중', () => {
-  // 왜(검토 rev-w-lock 중간 1): 서버는 반복 실패로 멈춘 샷을 건너뛴다 — 이어 그리기가 도는 동안 그 샷을 그리는 중으로 세면 끝내 오지 않을 그림을 기다리게 된다.
+  // 왜: 서버는 반복 실패로 멈춘 샷을 건너뛴다 — 이어 그리기가 도는 동안 그 샷을 그리는 중으로 세면 끝내 오지 않을 그림을 기다리게 된다.
   it('이어 그리기가 도는 동안에도 반복 실패로 멈춘 샷은 그리는 중으로 세지 않는다', () => {
     expect([...storyboardRoughDrawing({ jobs: [], pending: [], fillRunning: true, shots, gaveUp: ['g'] })]).toEqual(['n'])
   })
 
-  // 왜(혼자 정한 것): Writer 콘티 카드에서 다시 그리면 그 작업이 큐에 오른다 — 그동안은 멈춘 샷이어도 그리는 중이다(다 그리면 카드가 그 그림을 보인다).
+  // 왜: Writer 콘티 카드에서 다시 그리면 그 작업이 큐에 오른다 — 그동안은 멈춘 샷이어도 그리는 중이다(다 그리면 카드가 그 그림을 보인다).
   it('반복 실패로 멈춘 샷이라도 큐에 콘티 그림 작업이 있으면 그리는 중으로 센다', () => {
     const jobs = [{ id: 'r1', kind: 'shot_rough_storyboard', target: { writerShotIds: ['g'] } }] as never
     expect([...storyboardRoughDrawing({ jobs, pending: [], fillRunning: false, shots, gaveUp: ['g'] })]).toEqual(['g'])
   })
 
-  // 왜(검토 rev-w-lock 낮음 1): 이야기 칸을 모르는 샷을 "이야기가 빈 샷" 판정은 이야기가 있는 샷으로 보는데, 그리는 중 판정은 빈 샷으로 봤다 — 두 판정이 같게 본다.
+  // 왜: 이야기 칸을 모르는 샷을 "이야기가 빈 샷" 판정은 이야기가 있는 샷으로 보는데, 그리는 중 판정은 빈 샷으로 봤다 — 두 판정이 같게 본다.
   it('이야기 칸을 모르는 샷은 이야기가 있는 샷처럼 이어 그리기가 도는 동안 그리는 중으로 센다', () => {
     const unknown = [{ shotId: 'u', roughStoryboard: null }]
     expect([...storyboardRoughDrawing({ jobs: [], pending: [], fillRunning: true, shots: unknown })]).toEqual(['u'])
@@ -60,7 +60,7 @@ describe('반복 실패로 멈춘 샷과 그리는 중', () => {
 })
 
 describe('반복 실패로 멈춘 샷의 Storyboard 카드', () => {
-  // 왜(검토 rev-w-lock 중간 1): 멈춘 샷은 이 화면이 저절로 그리지 않는다 — "저절로 그려요" 대신 멈춘 까닭과 다시 그리는 곳을 알린다.
+  // 왜: 멈춘 샷은 이 화면이 저절로 그리지 않는다 — "저절로 그려요" 대신 멈춘 까닭과 다시 그리는 곳을 알린다.
   //   다시 그리는 곳은 Writer 콘티의 그 카드다. 잠긴 콘티에서 그 카드는 [패널 생성](사람이 누른 그리기 — 반복 실패 멈춤을 넘는다)을 보인다.
   it('반복 실패로 멈춘 샷의 콘티 그림 없는 카드는 저절로 그린다고 하지 않고 멈춘 까닭과 Writer 콘티 카드의 [패널 생성]을 알린다', () => {
     const html = card({ roughGaveUp: true })
@@ -69,7 +69,7 @@ describe('반복 실패로 멈춘 샷의 Storyboard 카드', () => {
     expect(html).not.toContain('—')
   })
 
-  // 왜(리드 — 다시 그려 그림이 생기면 풀린다): Writer 콘티에서 다시 그려 그림이 생기면 샷을 다시 읽을 때 카드가 그 그림을 보이고, 다음 [시작]이 그 샷도 넣는다.
+  // 왜: Writer 콘티에서 다시 그려 그림이 생기면 샷을 다시 읽을 때 카드가 그 그림을 보이고, 다음 [시작]이 그 샷도 넣는다.
   it('반복 실패로 멈췄던 샷도 콘티 그림이 생기면 카드는 멈춤 안내 없이 그 그림을 보이고 [시작]이 그 샷을 넣는다', () => {
     expect(card({ roughGaveUp: true, picture: storyboardCardPicture(conti as never, null) })).not.toContain('여러 번 실패해')
     const drawn = [{ shotId: 'g', roughStoryboard: conti as never, actionDescription: '우산을 접는다' }]
@@ -80,7 +80,7 @@ describe('반복 실패로 멈춘 샷의 Storyboard 카드', () => {
 })
 
 describe('[시작]이 빼는 반복 실패로 멈춘 샷', () => {
-  // 왜(리드 — [시작] 알림도 같은 사실): 멈춘 샷에 "콘티 그림이 그려지면 다시 누르라"는 거짓이다 — 따로 세고, 멈춘 까닭과 다시 그리는 곳을 알린다.
+  // 왜: 멈춘 샷에 "콘티 그림이 그려지면 다시 누르라"는 거짓이다 — 따로 세고, 멈춘 까닭과 다시 그리는 곳을 알린다.
   it('[시작]은 반복 실패로 멈춘 샷을 따로 세고, 멈춘 까닭과 Writer 콘티 카드의 [패널 생성]을 알린다', () => {
     const view = storyboardStartView({ shots, realOf: () => null, drawing: new Set(), batch: idle, gaveUp: new Set(['g']) })
     expect(view.gaveUp).toEqual(['g'])

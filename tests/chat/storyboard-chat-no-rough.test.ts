@@ -1,4 +1,4 @@
-// Storyboard 채팅의 실사 그림 요청이 콘티 그림 없는 샷을 그리러 Writer 로 보내지 않고 그리는 중 · 이야기 없음을 사실대로 알리는지 검사한다(w-live 찾은 것 1 · 리드 2026-12-02)
+// Storyboard 채팅의 실사 그림 요청이 콘티 그림 없는 샷을 그리러 Writer 로 보내지 않고 그리는 중 · 이야기 없음을 사실대로 알리는지 검사한다
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 const calls = vi.hoisted(() => ({
@@ -47,7 +47,7 @@ const run = (updates: Array<{ type: 'generateImage'; id?: string; change?: strin
   runStoryboardImageUpdates('p1', updates, { locale: 'ko', notify: calls.notify, traceId: 't-1' })
 
 describe('콘티 그림이 없는 샷의 실사 그림 요청', () => {
-  // 왜(리드 2026-12-02 — 채팅 말도 카드와 같은 사실로): 이야기가 빈 샷은 콘티 그림을 그리지 못한다 — "그려지면 다시 부탁하라"가 거짓이다.
+  // 왜: 이야기가 빈 샷은 콘티 그림을 그리지 못한다 — "그려지면 다시 부탁하라"가 거짓이다.
   it('채팅이 이야기가 빈 샷을 그리라고 하면 맡기지 않고 그 샷은 이야기가 없어 콘티 그림을 그릴 수 없다고 알린다', async () => {
     state.writer.shots = [...state.writer.shots, { shotId: 'sh_01_04', sceneId: 's1', actionDescription: '', roughStoryboard: null }]
     await run([{ type: 'generateImage', id: 'sh_01_04' }])
@@ -55,7 +55,7 @@ describe('콘티 그림이 없는 샷의 실사 그림 요청', () => {
     expect(calls.notify).toHaveBeenCalledWith('⚠ 샷 4은(는) 이야기가 없어 콘티 그림을 그릴 수 없어요.')
   })
 
-  // 왜(w-live 찾은 것 1): 이어 그리기가 서버에 고르게 보낸 동안은 작업이 아직 큐에 없다 — 그 샷은 콘티 그림을 그리는 중이라고 알린다.
+  // 왜: 이어 그리기가 서버에 고르게 보낸 동안은 작업이 아직 큐에 없다 — 그 샷은 콘티 그림을 그리는 중이라고 알린다.
   it('채팅이 실사를 부탁할 때 이어 그리기가 도는 중이면 콘티 그림 없는 샷은 그리는 중이라고 알린다', async () => {
     useRoughFillStore.setState({ projectId: 'p1', pending: {}, running: true })
     await run([{ type: 'generateImage', id: 'sh_01_03' }])

@@ -1,4 +1,4 @@
-// Storyboard 가 콘티 그림 없는 샷을 그리러 Writer 로 보내지 않고 그리는 중 · 저절로 그림 · 이야기 없음을 사실대로 말하는지 — 카드 · [시작] 알림 · 이어 그리기 판정을 검사한다(w-live 찾은 것 1 · 리드 2026-12-02)
+// Storyboard 가 콘티 그림 없는 샷을 그리러 Writer 로 보내지 않고 그리는 중 · 저절로 그림 · 이야기 없음을 사실대로 말하는지 — 카드 · [시작] 알림 · 이어 그리기 판정을 검사한다
 import { readFileSync } from 'node:fs'
 import { createElement } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
@@ -39,7 +39,7 @@ const card = (patch: Partial<RealShotCardProps>) => {
 }
 
 describe('콘티 그림을 그리는 중인가', () => {
-  // 왜(w-live 찾은 것 1): 채팅으로 더한 샷은 서버가 고르고 설계하는 10초 남짓 동안 작업이 큐에 없어, 카드가 "콘티 그림이 없어요"와 Writer 안내를 보이고
+  // 왜: 채팅으로 더한 샷은 서버가 고르고 설계하는 10초 남짓 동안 작업이 큐에 없어, 카드가 "콘티 그림이 없어요"와 Writer 안내를 보이고
   //   보드 머리는 "만드는 중 0"이었다. 이어 그리기가 도는 동안 그 샷(그림 없음 · 이야기 있음)은 그리는 중으로 센다.
   it('이어 그리기가 도는 동안 콘티 그림이 없고 이야기가 있는 샷은 그리는 중으로 센다 — 작업이 아직 큐에 오르기 전에도', () => {
     expect([...storyboardRoughDrawing({ jobs: [], pending: [], fillRunning: true, shots })]).toEqual(['n'])
@@ -53,7 +53,7 @@ describe('콘티 그림을 그리는 중인가', () => {
 })
 
 describe('콘티 그림이 없는 Storyboard 카드', () => {
-  // 왜(리드 2026-12-02): Storyboard 화면이 있으면 Writer 콘티는 늘 잠겨 있다 — 그리러 Writer 로 보내지 않고, 이 화면이 열려 있으면 저절로 그린다는 사실을 말한다.
+  // 왜: Storyboard 화면이 있으면 Writer 콘티는 늘 잠겨 있다 — 그리러 Writer 로 보내지 않고, 이 화면이 열려 있으면 저절로 그린다는 사실을 말한다.
   it('이야기가 있는 샷의 콘티 그림 없는 카드는 Writer 로 보내지 않고 이 화면을 열어 두면 저절로 그린다고 말한다', () => {
     const html = card({})
     expect(html).toContain(translate('ko', 'Storyboard draws it automatically while this screen is open.'))
@@ -69,7 +69,7 @@ describe('콘티 그림이 없는 Storyboard 카드', () => {
 })
 
 describe('[시작]이 빼는 샷 알림', () => {
-  // 왜(리드 — [시작] 안내도 같은 사실로): 이야기가 빈 샷은 "그려지면 다시 누르라"가 거짓이다 — 따로 세고 그릴 수 없어 뺀다고 알린다.
+  // 왜: 이야기가 빈 샷은 "그려지면 다시 누르라"가 거짓이다 — 따로 세고 그릴 수 없어 뺀다고 알린다.
   it('[시작]은 이야기가 빈 샷을 콘티 그림 없음과 따로 세고, 그릴 수 없어 뺀다고 알린다', () => {
     const view = storyboardStartView({ shots, realOf: () => null, drawing: new Set(), batch: idle })
     expect(view.noConti).toEqual(['n'])
