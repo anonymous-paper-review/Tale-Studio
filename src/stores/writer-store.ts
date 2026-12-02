@@ -25,6 +25,7 @@ import type { AddedShotEvent, AddedShotOrigin } from '@/lib/writer/added-shot-dr
 import { requestAddedShotFill } from '@/lib/writer/added-shot-fill-client'
 import { addedShotSizeBetween } from '@/lib/writer/add-shot-defaults'
 import { inheritedShotPeople } from '@/lib/writer/scene-people'
+import { ADDED_FILL_VERSION } from '@/lib/writer/pipeline/stage/added_fill_mark'
 // store 액션은 훅을 못 쓴다 — translate() + 현재 locale 직접 조회로 useT() 없이 번역(#i18n-s5-batch3).
 import { translate } from '@/lib/i18n'
 import { useLocaleStore } from '@/stores/locale-store'
@@ -260,7 +261,13 @@ interface WriterState {
   // opts.origin: 누가 더했나(보드 [+ 샷 추가] = 'board' 기본 · 채팅 = 'chat') — 더한 순간 알림(onShotAdded)에 싣는다.
   addShot: (
     sceneId: string,
-    opts?: { afterShotId?: string | null; fields?: Partial<Shot>; origin?: AddedShotOrigin },
+    opts?: {
+      afterShotId?: string | null
+      fields?: Partial<Shot>
+      origin?: AddedShotOrigin
+      /** [+ 샷 추가] 창에서 사람이 앵글을 일부러 골랐다(눈높이 포함) — 한 샷 설계가 높이를 바꾸지 않게 표시를 남긴다(검토 rev-w-addshot 낮음 4). */
+      angleChosen?: boolean
+    },
   ) => Promise<string | null>
   deleteShot: (shotId: string) => Promise<void>
   /** 다른 화면(Director)이 샷 표에서 지운 샷 · 씬을 이 목록에서도 뺀다(지우기가 저장된 뒤에만 부른다) — 보드 번호가 바로 당겨지고,
@@ -526,6 +533,11 @@ export const useWriterStore = create<WriterState>((set, get) => ({
         character_appearance_keys: Object.fromEntries(
           (newShot.characters ?? []).map((c) => [c, 'current']),
         ),
+        // 창에서 일부러 고른 앵글(눈높이 포함)은 표시로 남긴다 — 처음 값 눈높이와 구분해 한 샷 설계가 덮지 않게(검토 rev-w-addshot 낮음 4).
+        //   채우기 표시(added_fill)와 같은 칸이라 채우기가 곧 자리 · 빛으로 채우며 이 표시를 잇는다.
+        ...(opts?.angleChosen
+          ? { static_spec: { shot_id: shotId, added_fill: { version: ADDED_FILL_VERSION, from: null, side: null, beat: null, lighting_from: null, height_chosen: true } } }
+          : {}),
       })
 
       if (error) {
@@ -1075,9 +1087,11 @@ export const useWriterStore = create<WriterState>((set, get) => ({
         if (!row) return sh
         const rough = (row.rough_storyboard as RoughStoryboardImage | null) ?? null
         const previz = (row.previz_video as RoughStoryboardImage | null) ?? null
-        if (same(sh.roughStoryboard, rough) && same(sh.previzVideo, previz)) return sh
+        // 더한 샷은 러프 길이 그리기 직전에 칸을 다시 채운다(한 샷 설계 — 앵글 · 색온도가 바뀔 수 있다) — 카드 칩도 지금 칸으로(검토 rev-w-addshot 낮음 6).
+        const stageDesign = row.source === 'manual' ? shotStageDesign(row.static_spec, row.dynamic_spec) : sh.stageDesign
+        if (same(sh.roughStoryboard, rough) && same(sh.previzVideo, previz) && same(sh.stageDesign, stageDesign)) return sh
         changed = true
-        return { ...sh, roughStoryboard: rough, previzVideo: previz }
+        return { ...sh, roughStoryboard: rough, previzVideo: previz, ...(row.source === 'manual' ? { stageDesign } : {}) }
       })
       return changed ? { shots } : {}
     })

@@ -92,3 +92,20 @@ export async function designAddedShot(
     await new PipelineLogger(projectId).flushRawLlm(ADDED_DESIGN_STAGE_LABEL).catch(() => 0)
   }
 }
+
+/** 진행 중인 설계 — 같은 샷 · 같은 열쇠를 두 요청이 함께 설계하면 모델은 한 번만 부르고 같은 답을 나눈다(검토 낮음 3, 같은 서버 안). */
+const inflight = new Map<string, Promise<{ design: AddedShotDesign; model: string } | null>>()
+
+export function designAddedShotOnce(
+  projectId: string,
+  input: AddedShotDesignInput,
+  run: AddedShotDesignRun,
+  opts: { deadline: number },
+): Promise<{ design: AddedShotDesign; model: string } | null> {
+  const key = `${projectId}|${input.shotId}|${input.key}`
+  const running = inflight.get(key)
+  if (running) return running
+  const call = designAddedShot(projectId, input, run, opts).finally(() => inflight.delete(key))
+  inflight.set(key, call)
+  return call
+}
