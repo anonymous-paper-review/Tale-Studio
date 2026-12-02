@@ -40,12 +40,13 @@ import {
   realDrawingShotIds,
   realPanelOf,
   roughDrawingShotIds,
+  storyboardRoughDrawing,
   storyboardCardPicture,
   storyboardCardWait,
   storyboardRealProgress,
 } from '@/lib/storyboard/real-board'
 import { useStoryboardRealImages } from '@/lib/storyboard/real-images-store'
-import { useRoughFillPending } from '@/lib/storyboard/rough-fill-store'
+import { useRoughFillPending, useRoughFillStore } from '@/lib/storyboard/rough-fill-store'
 import { storyboardSplitState } from '@/lib/storyboard/split-wait'
 import { STAGE_PERSONA } from '@/lib/lumi'
 import { invalidateShots } from '@/lib/shots-cache'
@@ -167,7 +168,11 @@ export function RealBoardView() {
   const roughDrawing = roughDrawingShotIds(activeJobs, Object.keys(roughPending))
   const boardShotList = board.map((e) => e.shot)
   useStoryboardRoughFill({ projectId, shots: boardShotList, roughDrawing, activeJobs, locale })
-  const progress = storyboardRealProgress({ shots: boardShotList, realOf: (id) => images[id], drawing, batch, roughDrawing })
+  // 카드 · 진행 줄이 보이는 "콘티 그림을 그리는 중" — 이어 그리기가 서버에 고르게 보낸 동안의 빠진 샷도 넣는다(설계 10초 남짓은 큐에 없다, w-live 찾은 것 1).
+  //   이어 그리기가 시작할 샷을 고르는 데는 위의 roughDrawing(큐 + 보낸 샷)을 그대로 쓴다.
+  const fillRunning = useRoughFillStore((state) => state.running && state.projectId === projectId)
+  const roughShown = storyboardRoughDrawing({ jobs: activeJobs, pending: Object.keys(roughPending), fillRunning, shots: boardShotList })
+  const progress = storyboardRealProgress({ shots: boardShotList, realOf: (id) => images[id], drawing, batch, roughDrawing: roughShown })
   // 나누는 중 · 다시 읽는 틈 · 멈춤 · 빈 보드 중 무엇을 보일지(lib/storyboard/split-wait).
   const split = storyboardSplitState({ status, hasShots, reloadSettled, sceneCount: sceneManifest?.scenes.length ?? 0 }, locale)
   const splitBusy = split.kind === 'split' ? split.busy : null
@@ -346,7 +351,7 @@ export function RealBoardView() {
     const shot = board.find((entry) => entry.shot.shotId === shotId)?.shot
     const hasReal = !!realPanelOf(images[shotId])
     const hasConti = !!shot && storyboardCardPicture(shot.roughStoryboard, null).kind === 'conti'
-    return storyboardCardWait({ shotId, hasReal, hasConti, drawing, batch, roughDrawing })
+    return storyboardCardWait({ shotId, hasReal, hasConti, drawing, batch, roughDrawing: roughShown })
   }
   // 화면 읽기에 알리는 기다림 카드는 하나 — 보드 순서(씬 → 샷)로 첫 장, 접힌 씬은 건너뛴다(지금 보드와 같은 규칙).
   const announcedShotId = board.find((entry) => !collapsedScenes.has(entry.shot.sceneId) && waitOf(entry.shot.shotId) !== 'none')?.shot.shotId ?? null

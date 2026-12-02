@@ -118,10 +118,12 @@ describe('콘티 그림을 그리는 중인 샷', () => {
 })
 
 describe('콘티 그림 없는 샷 알림', () => {
-  // 왜(혼자 정한 것 f): 빼고 만든 샷이 말없이 콘티로 남으면 고장으로 보인다 — 어느 샷이 왜 빠졌고 어디서 그리는지 알린다.
-  it('콘티 그림이 없는 샷을 빼고 시작하면 빠진 샷 이름과 Writer 에서 그린 뒤 다시 누르라는 말을 알린다', () => {
-    expect(noContiNotice('ko', ['샷 3', '샷 7'])).toBe('콘티 그림이 없는 샷 3, 샷 7은(는) 빼고 만들어요. Writer 콘티에서 그린 뒤 다시 [시작]을 눌러 주세요.')
-    expect(noContiNotice('en', ['Shot 3'])).toBe('Shot 3 has no rough storyboard, so it is left out. Draw it in Writer, then press Start again.')
+  // 왜(혼자 정한 것 f): 빼고 만든 샷이 말없이 콘티로 남으면 고장으로 보인다 — 어느 샷이 왜 빠졌고 언제 다시 누르면 되는지 알린다.
+  //   2026-12-02 이름 · 기대 바꿈(w-live 찾은 것 1 · 리드 — 그리러 Writer 로 보내지 않는다. 콘티 그림은 이 화면이 저절로 그린다).
+  //   (옛 이름 '…빠진 샷 이름과 Writer 에서 그린 뒤 다시 누르라는 말을 알린다', 옛 기대 '…Writer 콘티에서 그린 뒤 다시 [시작]을 눌러 주세요.' · '…Draw it in Writer, then press Start again.')
+  it('콘티 그림이 없는 샷을 빼고 시작하면 빠진 샷 이름과 콘티 그림이 그려지면 다시 누르라는 말을 알린다', () => {
+    expect(noContiNotice('ko', ['샷 3', '샷 7'])).toBe('콘티 그림이 아직 없는 샷 3, 샷 7은(는) 빼고 만들어요. 콘티 그림이 그려지면 다시 [시작]을 눌러 주세요.')
+    expect(noContiNotice('en', ['Shot 3'])).toBe('Shot 3 has no rough storyboard yet, so it is left out. Press Start again once it is drawn.')
     expect(noContiNotice('ko', [])).toBeNull()
   })
 

@@ -15,7 +15,7 @@
 //   저장하면 묻지 않고 끝 장을 다시 그린다(그 카드에만 기다림). 그린 것이 있으면 창을 닫기 전에 묻는다(features/storyboard/real-arrow-edit).
 //   약속: tests/writer/real-dialog.test.ts · real-history.test.ts · real-history-view.test.ts · real-arrow-dialog.test.ts
 import { useState } from 'react'
-import { ImageOff, MessageCircle, PenLine } from 'lucide-react'
+import { ImageOff, Loader2, MessageCircle, PenLine } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Textarea } from '@/components/ui/textarea'
@@ -26,7 +26,8 @@ import { useActiveGenerationJobs } from '@/lib/generation-queue'
 import { useLocale, useT } from '@/lib/i18n'
 import { sendFixToChat } from '@/lib/storyboard/fix-in-chat'
 import { storyboardMentionLabels } from '@/lib/storyboard/mention'
-import { realDrawingShotIds, storyboardCardPicture } from '@/lib/storyboard/real-board'
+import { realDrawingShotIds, storyMissing, storyboardCardPicture, storyboardRoughDrawing } from '@/lib/storyboard/real-board'
+import { useRoughFillPending, useRoughFillStore } from '@/lib/storyboard/rough-fill-store'
 import { useStoryboardRealImages } from '@/lib/storyboard/real-images-store'
 import { adoptStoryboardVersion } from '@/lib/storyboard/adopt-version'
 import { currentStoryboardVersion, storyboardImageVersions } from '@/lib/director/storyboard-image-versions'
@@ -79,6 +80,9 @@ function RealShotDialogBody({ shotId, onClose, guard }: { shotId: string; onClos
   const arrowEditing = useBoardUiStore((state) => state.realArrowShotId === shotId)
   const [adopting, setAdopting] = useState(false)
   const [adoptError, setAdoptError] = useState<string | null>(null)
+  // Storyboard 이어 그리기 상태 — 콘티 그림을 그리는 중인지 가린다(아래 roughDrawing).
+  const roughPending = useRoughFillPending(projectId)
+  const fillRunning = useRoughFillStore((state) => state.running && state.projectId === projectId)
 
   const entry = boardShots(sceneManifest, shots).find((item) => item.shot.shotId === shotId)
   if (!entry) return null
@@ -89,6 +93,8 @@ function RealShotDialogBody({ shotId, onClose, guard }: { shotId: string; onClos
   // 큐에 떠 있는 실사 작업 + 끝 장 작업이 큐에 오르기 전 틈(cardDrawing — 화살표 저장 뒤 · 물음 창 [다시 그리기], 검토 rev-realarrow 2).
   const cardDrawing = useBoardUiStore((state) => !!projectId && state.cardDrawing[shotId] === projectId)
   const drawing = realDrawingShotIds(activeJobs).has(shotId) || cardDrawing
+  // 콘티 그림을 그리는 중인가 — 카드와 같은 판정(큐 + 이어 그리기가 보낸 샷 + 이어 그리기가 도는 동안의 빠진 샷, w-live 찾은 것 1).
+  const roughDrawing = storyboardRoughDrawing({ jobs: activeJobs, pending: Object.keys(roughPending), fillRunning, shots: [shot] }).has(shotId)
   const entityNames = manifestEntities(sceneManifest)
   const nameOf = new Map((sceneManifest?.characters ?? []).map((c) => [c.characterId, c.name]))
   const canSend = !!mentionLabel && !!change.trim() && !drawing
@@ -164,10 +170,17 @@ function RealShotDialogBody({ shotId, onClose, guard }: { shotId: string; onClos
               />
             </div>
           ) : picture.kind === 'none' ? (
+            // 그리러 Writer 로 보내지 않는다(Storyboard 가 열리면 콘티는 잠겨 있다, 리드 2026-12-02) — 그리는 중 · 저절로 그림 · 이야기 없음을 카드와 같은 말로.
             <div className="flex aspect-video flex-col items-center justify-center gap-1.5 rounded-[14px] bg-art-placeholder p-3 text-center">
-              <ImageOff className="size-6 text-subtle-foreground" aria-hidden />
-              <p className="text-caption font-medium text-muted-foreground">{t('No rough storyboard yet')}</p>
-              <p className="text-micro text-subtle-foreground">{t('Draw it in Writer, then press Start.')}</p>
+              {roughDrawing ? <Loader2 className="size-6 animate-spin text-subtle-foreground" aria-hidden /> : <ImageOff className="size-6 text-subtle-foreground" aria-hidden />}
+              <p className="text-caption font-medium text-muted-foreground" role={roughDrawing ? 'status' : undefined}>
+                {roughDrawing ? t('Drawing the rough sketch') : t('No rough storyboard yet')}
+              </p>
+              {roughDrawing ? null : (
+                <p className="text-micro text-subtle-foreground">
+                  {storyMissing(shot) ? t("This shot has no story, so it can't be drawn.") : t('Storyboard draws it automatically while this screen is open.')}
+                </p>
+              )}
             </div>
           ) : (
             <div className="relative overflow-hidden rounded-[14px]">

@@ -13,9 +13,9 @@ import { useBoardUiStore } from '@/features/writer/board-ui-store'
 import { shotName } from '@/lib/board-names'
 import { useActiveGenerationJobs } from '@/lib/generation-queue'
 import { useLocale, useT } from '@/lib/i18n'
-import { noContiNotice, realDrawingShotIds, roughDrawingNotice, roughDrawingShotIds, storyboardStartView } from '@/lib/storyboard/real-board'
+import { noContiNotice, noStoryNotice, realDrawingShotIds, roughDrawingNotice, storyboardRoughDrawing, storyboardStartView } from '@/lib/storyboard/real-board'
 import { useStoryboardRealImages } from '@/lib/storyboard/real-images-store'
-import { useRoughFillPending } from '@/lib/storyboard/rough-fill-store'
+import { useRoughFillPending, useRoughFillStore } from '@/lib/storyboard/rough-fill-store'
 import { boardShots } from '@/lib/writer/board-summary'
 import { useDirectorCanvasStore } from '@/stores/director-store'
 import { useGlobalChatStore } from '@/stores/global-chat-store'
@@ -33,6 +33,7 @@ export function StoryboardHeaderActions() {
   const images = useStoryboardRealImages((state) => (state.projectId === projectId ? state.images : NO_IMAGES))
   const activeJobs = useActiveGenerationJobs(projectId)
   const roughPending = useRoughFillPending(projectId)
+  const fillRunning = useRoughFillStore((state) => state.running && state.projectId === projectId)
   const batch = useDirectorCanvasStore(
     useShallow((state) => ({ busy: state.realBatchBusy, cancelled: state.realBatchCancelled, shotIds: state.realBatchShotIds })),
   )
@@ -48,13 +49,17 @@ export function StoryboardHeaderActions() {
     realOf: (shotId) => images[shotId],
     drawing: realDrawingShotIds(activeJobs),
     batch,
-    roughDrawing: roughDrawingShotIds(activeJobs, Object.keys(roughPending)),
+    // 이어 그리기가 서버에 고르게 보낸 동안의 빠진 샷도 그리는 중으로 센다(카드와 같은 판정, w-live 찾은 것 1).
+    roughDrawing: storyboardRoughDrawing({ jobs: activeJobs, pending: Object.keys(roughPending), fillRunning, shots: board.map((entry) => entry.shot) }),
   })
   const noByShot = new Map(board.map((entry) => [entry.shot.shotId, entry.shotNo]))
   const nameOf = (shotId: string) => shotName(locale, noByShot.get(shotId) ?? shotId)
   // 일괄 러너는 누를 때 불러온다 — 머리(대사 탭 · 콘티와 같이 쓰는 WriterHeader 가 부른다)를 그리는 것만으로 러너 · Director 알림 상점을 끌어오지 않게.
   const start = () => {
     if (!projectId) return
+    // 이야기가 빈 샷은 그릴 수 없어 뺀다(리드 2026-12-02 — 카드와 같은 사실).
+    const storyNotice = noStoryNotice(locale, view.noStory.map(nameOf))
+    if (storyNotice) toast.info(storyNotice)
     const drawingNotice = roughDrawingNotice(locale, view.roughDrawing.map(nameOf))
     if (drawingNotice) toast.info(drawingNotice)
     const notice = noContiNotice(locale, view.noConti.map(nameOf))

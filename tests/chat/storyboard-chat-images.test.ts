@@ -81,7 +81,8 @@ describe('Storyboard 채팅의 실사 그림 요청 맡기기', () => {
     await run([{ type: 'generateImage' }])
     expect(calls.start).toHaveBeenCalledWith('p1', ['sh_01_04'])
     expect(calls.notify).toHaveBeenCalledWith('⚠ 콘티 그림을 그리는 중인 샷 2은(는) 빼고 만들어요. 다 그리면 [시작]을 다시 눌러 주세요.')
-    expect(calls.notify).toHaveBeenCalledWith('⚠ 콘티 그림이 없는 샷 3은(는) 빼고 만들어요. Writer 콘티에서 그린 뒤 다시 [시작]을 눌러 주세요.')
+    // 2026-12-02 기대 바꿈(w-live 찾은 것 1 · 리드 — 그리러 Writer 로 보내지 않는다, 옛 기대 '…Writer 콘티에서 그린 뒤 다시 [시작]을 눌러 주세요.').
+    expect(calls.notify).toHaveBeenCalledWith('⚠ 콘티 그림이 아직 없는 샷 3은(는) 빼고 만들어요. 콘티 그림이 그려지면 다시 [시작]을 눌러 주세요.')
   })
 
   // 왜: 실사가 없는 샷은 콘티 그림으로 실사를 만든다 — 콘티가 아직 그려지는 중이면 맡기지 않고 다 그린 뒤 다시 부탁하라고 알린다(이어 그리기가 보낸 샷도 같다).
@@ -92,11 +93,13 @@ describe('Storyboard 채팅의 실사 그림 요청 맡기기', () => {
     expect(calls.notify).toHaveBeenCalledWith('⚠ 샷 3은(는) 콘티 그림을 그리는 중이에요. 다 그린 뒤 다시 부탁해 주세요.')
   })
 
-  // 왜(혼자 정한 것 f): 콘티 그림이 없는 샷은 실사를 못 만든다 — 어디서 그리는지 알린다.
-  it('콘티 그림도 실사도 없는 샷을 그리라고 하면 맡기지 않고 Writer 콘티에서 먼저 그리라고 알린다', async () => {
+  // 왜(혼자 정한 것 f): 콘티 그림이 없는 샷은 실사를 못 만든다 — 언제 다시 부탁하면 되는지 알린다.
+  //   2026-12-02 이름 · 기대 바꿈(w-live 찾은 것 1 · 리드 — 그리러 Writer 로 보내지 않는다. 콘티 그림은 Storyboard 가 저절로 그린다).
+  //   (옛 이름 '…맡기지 않고 Writer 콘티에서 먼저 그리라고 알린다', 옛 기대 '⚠ 샷 3은(는) 콘티 그림이 없어요. Writer 콘티에서 그린 뒤 다시 부탁해 주세요.')
+  it('콘티 그림도 실사도 없는 샷을 그리라고 하면 맡기지 않고 콘티 그림이 그려지면 다시 부탁하라고 알린다', async () => {
     await run([{ type: 'generateImage', id: 'sh_01_03' }])
     expect(calls.redraw).not.toHaveBeenCalled()
-    expect(calls.notify).toHaveBeenCalledWith('⚠ 샷 3은(는) 콘티 그림이 없어요. Writer 콘티에서 그린 뒤 다시 부탁해 주세요.')
+    expect(calls.notify).toHaveBeenCalledWith('⚠ 샷 3은(는) 아직 콘티 그림이 없어요. 콘티 그림이 그려지면 다시 부탁해 주세요.')
   })
 
   // 왜(architecture §3): 모델이 없는 샷 id 를 내면 아무것도 그리지 않는다 — 말없이 넘어가지 않게 알린다.
