@@ -13,6 +13,7 @@
 //   샷 번호는 보드 카드와 같은 전체 번호(boardShots, 오너 2026-11-02 "전체 번호로 통일") — 씬마다 1부터 다시 세지 않는다.
 // 확정 시 writer-store.addShot/addScene(위치 삽입)으로 생성. 위치는 팝업 안의 일시적 로컬 상태.
 // 더한 샷의 러프는 Storyboard 보드가 바로 그린다(addShot 의 더한 순간 알림 → use-added-shot-draws, 2026-11-02 오너).
+// requireStory(Storyboard 보드의 [+ 샷 추가], 오너 2026-12-02): Storyboard 가 열리면 콘티가 잠겨 이야기를 나중에 적을 곳이 없다 — 스토리를 적어야 더한다(lib/writer/add-item-ready).
 
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { Check, Loader2, Plus } from 'lucide-react'
@@ -43,6 +44,7 @@ import { ADD_SHOT_START_LIGHTING } from '@/lib/writer/add-shot-defaults'
 import { toast } from 'sonner'
 import { SHOT_TYPES, SHOT_TYPE_DESCRIPTIONS } from '@/features/writer/shot-type-info'
 import { boardShots } from '@/lib/writer/board-summary'
+import { addItemReady } from '@/lib/writer/add-item-ready'
 import type { GenerationMethod, LightingConfig, ShotType } from '@/types'
 import { useT } from '@/lib/i18n'
 import { sceneName, shotName } from '@/lib/board-names'
@@ -180,6 +182,8 @@ interface AddItemDialogProps {
   /** shot 모드에서 "샷 추가"를 누른 씬 — 열릴 때 그 씬으로 스크롤. */
   contextSceneId?: string | null
   onOpenChange: (open: boolean) => void
+  /** 스토리를 적어야 더한다(Storyboard 보드 — Writer 콘티가 잠겨 나중에 적을 곳이 없다). 기본은 콘티처럼 스토리 없이도 더한다. */
+  requireStory?: boolean
 }
 
 // 배경이 없을 때 고르기 목록이 늘 같은 빈 목록이게(store 선택값이 렌더마다 새 배열이면 다시 그리기가 돈다).
@@ -190,6 +194,7 @@ export function AddItemDialog({
   mode,
   contextSceneId,
   onOpenChange,
+  requireStory = false,
 }: AddItemDialogProps) {
   const t = useT()
   // 씬 · 샷 이름은 화면 언어(오너 2026-11-14 답 7).
@@ -279,8 +284,12 @@ export function AddItemDialog({
     )
   }, [locked, scenes, characters])
 
+  const ready = addItemReady({ placed: locked != null, submitting, mode, requireStory, story: actionText })
+  // 자리는 골랐는데 스토리가 비어 [더하기]가 꺼진 때 — 아래 줄이 그 까닭을 말한다(requireStory).
+  const storyMissing = locked != null && !submitting && !ready
+
   const handleAdd = async () => {
-    if (!locked || submitting) return
+    if (!locked || !ready) return
     setSubmitting(true)
     try {
       if (locked.kind === 'shot') {
@@ -529,7 +538,9 @@ export function AddItemDialog({
                       </p>
                       {/* 더하면 그 샷 러프를 바로 그린다(2026-11-02 오너 "더할 때마다 자동") — 그림 값이 드는 일이라 더하기 전에 알린다. */}
                       <p className="text-xs text-muted-foreground">
-                        {t('Adding the shot draws its rough from the story right away. Nothing is drawn while the story is empty.')}
+                        {requireStory
+                          ? t('Adding the shot draws its rough from the story right away. Write the story first to add it.')
+                          : t('Adding the shot draws its rough from the story right away. Nothing is drawn while the story is empty.')}
                       </p>
                     </div>
 
@@ -726,14 +737,16 @@ export function AddItemDialog({
 
         <DialogFooter className="items-center border-t px-6 py-4">
           <span className="mr-auto text-xs text-muted-foreground">
-            {locked
-              ? t('A location has been selected.')
-              : t('Choose where to add it on the left.')}
+            {storyMissing
+              ? t('Write the story on the right to add it.')
+              : locked
+                ? t('A location has been selected.')
+                : t('Choose where to add it on the left.')}
           </span>
           <Button variant="ghost" onClick={() => onOpenChange(false)}>
             {t('Cancel')}
           </Button>
-          <Button onClick={() => void handleAdd()} disabled={!locked || submitting}>
+          <Button onClick={() => void handleAdd()} disabled={!ready}>
             {submitting ? (
               <Loader2 className="size-4 animate-spin" />
             ) : (
