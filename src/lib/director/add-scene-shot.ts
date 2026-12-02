@@ -11,6 +11,7 @@
 //   - 저장이 실패하면 저장된 보드(DB)로 다시 읽는다 — 저장을 기다리는 사이 동기화가 화면에 먼저 넣은 샷으로 만든 카드를 남기지 않게(13h, 채팅 길과 같음).
 //   약속: tests/director/scene-popup-add-shot.test.ts · tests/director/pane-add-shot.test.ts
 import type { XYPosition } from '@xyflow/react'
+import { useEffect } from 'react'
 import { toast } from 'sonner'
 import { create } from 'zustand'
 import { nearestSceneRowAt, nextShotPosition, useDirectorCanvasStore } from '@/stores/director-store'
@@ -36,6 +37,16 @@ export const useDirectorShotStoryStore = create<DirectorShotStoryState>((set) =>
   open: (sceneNodeId) => set({ sceneNodeId }),
   close: () => set({ sceneNodeId: null }),
 }))
+
+// 프로젝트가 바뀌면 창을 닫는다(검토 rev-w-chat 낮음 4) — 다른 프로젝트 캔버스에는 그 씬 노드가 없어, 남은 창은 [샷 추가]를 눌러도 아무 일도 없었다.
+useDirectorCanvasStore.subscribe((state, previous) => {
+  if (state.projectId !== previous.projectId && useDirectorShotStoryStore.getState().sceneNodeId) useDirectorShotStoryStore.getState().close()
+})
+
+/** Director 화면(창을 붙이는 곳)이 내려가면 창을 닫는다(검토 rev-w-chat 낮음 4) — 남겨 두면 다음에 Director 를 열 때 창이 저절로 떴다. */
+export function useCloseDirectorShotStoryOnLeave(): void {
+  useEffect(() => () => useDirectorShotStoryStore.getState().close(), [])
+}
 
 type SceneTarget = { kind: 'board'; sceneId: string } | { kind: 'canvas' } | { kind: 'none' }
 
@@ -105,10 +116,16 @@ export async function addSceneShotFromDirector(sceneNodeId: string, locale: AppL
   })
   if (!shotId) {
     // 저장된 보드(DB)로 다시 읽는다 — 저장을 기다리는 사이 동기화(Pass 2)가 화면에 먼저 넣은 샷으로 만든 카드를 치운다(검토 rev-director-r2 2-4).
-    if (projectId) {
+    if (projectId && useDirectorCanvasStore.getState().projectId === projectId) {
       await invalidateShots(projectId).catch(() => undefined)
       await useDirectorCanvasStore.getState().hydrateFromDb(projectId).catch(() => undefined)
     }
+    return null
+  }
+  // 저장하는 사이 프로젝트가 바뀌었다 — 샷은 원래 프로젝트에 맞게 저장됐다. 바뀐 프로젝트 캔버스에 카드를 만들거나 그 보드로 번호를 세지 않는다(검토 rev-w-chat 낮음 4).
+  //   러프는 원래 프로젝트로 그리기 시작한다(그 함수가 프로젝트 id 로 맞춘다).
+  if (useDirectorCanvasStore.getState().projectId !== projectId) {
+    if (projectId) void startAddedShotRough(projectId, shotId, locale)
     return null
   }
   const after = useWriterStore.getState()

@@ -113,6 +113,22 @@ export function storyboardStorylessAddNotice(locale: AppLocale): string {
   return translate(locale, "I didn't add the shot because it has no story. Tell me what happens in it.")
 }
 
+/** 자리 검사를 못 넘은 샷 더하기(앞 · 뒤 둘 다 · 씬 없음)를 떨궜다 — Director 채팅과 같은 말로 넣을 자리를 못 찾았다고 알린다(검토 rev-w-chat 낮음 1). */
+export function storyboardUnplacedAddNotice(locale: AppLocale): string {
+  return translate(locale, "I couldn't find where to put the new shot, so I didn't add it. Tell me the shot number, like 'before shot 3'.")
+}
+
+/** 새 샷 대사에서 글이 빈 줄을 뺀다(검토 rev-w-chat 낮음 3 — 콘티 공용 검사는 그대로). 남는 줄이 없으면 대사 칸을 뺀다. */
+function withoutBlankDialogueLines(update: unknown): unknown {
+  const lines = (update as { dialogueLines?: unknown }).dialogueLines
+  if (!Array.isArray(lines)) return update
+  const kept = lines.filter((line) => typeof (line as { text?: unknown })?.text === 'string' && (line as { text: string }).text.trim() !== '')
+  const copy = { ...(update as Record<string, unknown>) }
+  if (kept.length > 0) copy.dialogueLines = kept
+  else delete copy.dialogueLines
+  return copy
+}
+
 /** 모델이 대사 고침을 대사 도구 대신 답의 JSON 으로 내 떨궜다 — 대사가 저장되지 않았다고 알린다(검토 rev-flow-2-4 낮음 4).
  *  모델 답이 "대사를 바꿨어요"라고 해도 사람이 그 사실을 알게. 다시 부탁하면 대사 도구로 고친다. */
 export function storyboardDialogueNotSavedNotice(locale: AppLocale): string {
@@ -169,12 +185,12 @@ export function storyboardOnlyUpdates(
   allowedCharacterIds: ReadonlySet<string> | undefined,
   droppedCharacterIds: string[],
   images: readonly StoryboardImageUpdate[],
-): { updates: unknown[]; droppedTextEdits: number; droppedDialogueShotIds: string[]; droppedStory: boolean; storylessAdds: number } {
+): { updates: unknown[]; droppedTextEdits: number; droppedDialogueShotIds: string[]; droppedStory: boolean; storylessAdds: number; unplacedAdds: number } {
   const typeOf = (u: unknown) => (!!u && typeof u === 'object' ? (u as { type?: unknown }).type : undefined)
   const sceneOf = (u: unknown) => String((u as { sceneId?: unknown }).sceneId)
   const validated = validateWriterUpdates([...raw], allowedCharacterIds, [])
   // 되묻기는 답 전체의 정지 신호다(콘티와 같다) — 질문만 넘기고, 섞여 온 고치기는 버린 것으로 세지 않는다.
-  if (validated.some((u) => typeOf(u) === 'clarify')) return { updates: withStoryboardImageUpdates(validated, images), droppedTextEdits: 0, droppedDialogueShotIds: [], droppedStory: false, storylessAdds: 0 }
+  if (validated.some((u) => typeOf(u) === 'clarify')) return { updates: withStoryboardImageUpdates(validated, images), droppedTextEdits: 0, droppedDialogueShotIds: [], droppedStory: false, storylessAdds: 0, unplacedAdds: 0 }
   const newSceneIds = new Set(raw.flatMap((u) => {
     const tempId = typeOf(u) === 'addScene' ? (u as { tempId?: unknown }).tempId : undefined
     return typeof tempId === 'string' ? [tempId] : []
@@ -184,7 +200,9 @@ export function storyboardOnlyUpdates(
   const addInScene = (u: unknown) => typeOf(u) === 'addShot' && !newSceneIds.has(sceneOf(u))
   const keptAdd = (u: unknown) => addInScene(u) && hasStory(u)
   const storylessAdds = validated.filter((u) => addInScene(u) && !hasStory(u)).length
-  const adds = validateWriterUpdates(raw.filter(keptAdd), allowedCharacterIds, droppedCharacterIds)
+  // 검사(validateWriterUpdates)가 버린 샷 더하기 — 앞 · 뒤 둘 다 · 씬 없음. 말없이 사라지지 않게 따로 센다(검토 rev-w-chat 낮음 1).
+  const unplacedAdds = raw.filter(addInScene).length - validated.filter(addInScene).length
+  const adds = validateWriterUpdates(raw.filter(keptAdd), allowedCharacterIds, droppedCharacterIds).map(withoutBlankDialogueLines)
   const dropped = validated.filter((u) => !addInScene(u))
   const droppedDialogueShotIds: string[] = []
   let droppedStory = false
@@ -194,7 +212,7 @@ export function storyboardOnlyUpdates(
     if (keys?.includes('dialogueLines')) droppedDialogueShotIds.push(String(id))
     if (!keys || keys.some((key) => key !== 'dialogueLines')) droppedStory = true
   }
-  return { updates: withStoryboardImageUpdates(adds, images), droppedTextEdits: dropped.length, droppedDialogueShotIds, droppedStory, storylessAdds }
+  return { updates: withStoryboardImageUpdates(adds, images), droppedTextEdits: dropped.length, droppedDialogueShotIds, droppedStory, storylessAdds, unplacedAdds }
 }
 
 /** 이번 차례에 대사 도구(edit_project · 대사 자원)로 고친 샷 — 끝 답 JSON 이 같은 샷의 대사 고침을 되풀이해도 "저장하지 않았어요"라고 하지 않는다

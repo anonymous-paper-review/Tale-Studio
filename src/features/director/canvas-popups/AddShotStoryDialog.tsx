@@ -9,7 +9,7 @@ import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, D
 import { Button } from '@/components/ui/button'
 import { Textarea } from '@/components/ui/textarea'
 import { useT } from '@/lib/i18n'
-import { submitDirectorShotStory, useDirectorShotStoryStore } from '@/lib/director/add-scene-shot'
+import { submitDirectorShotStory, useCloseDirectorShotStoryOnLeave, useDirectorShotStoryStore } from '@/lib/director/add-scene-shot'
 import { boardNodeNames } from '@/features/director/node-label'
 import { useDirectorCanvasStore } from '@/stores/director-store'
 import { useLocaleStore } from '@/stores/locale-store'
@@ -17,6 +17,8 @@ import { useWriterStore } from '@/stores/writer-store'
 import { isSceneData } from '@/types/director'
 
 export function AddShotStoryDialog() {
+  // Director 화면이 내려가면 창을 닫는다(검토 rev-w-chat 낮음 4).
+  useCloseDirectorShotStoryOnLeave()
   const sceneNodeId = useDirectorShotStoryStore((s) => s.sceneNodeId)
   if (!sceneNodeId) return null
   // 씬마다 새 칸 — 앞 창에서 적다 만 글이 다른 씬 창에 남지 않게.

@@ -25,7 +25,7 @@ import {
   type ChatLlmUsage,
 } from '@/lib/chat-trace'
 import { persistChatTraceBestEffort } from '@/lib/chat-trace-server'
-import { STORYBOARD_DIALOGUE_TOOL_GUIDE, STORYBOARD_IMAGE_TOOL_GUIDE, dialogueToolTargets, pickStoryboardImageUpdates, storyboardChatSystem, storyboardDialogueNotSavedNotice, storyboardImageStatusSection, storyboardStorylessAddNotice, storyboardOnlyUpdates, storyboardTextNotice, withStoryboardImageUpdates } from '@/lib/storyboard/chat-image-tool'
+import { STORYBOARD_DIALOGUE_TOOL_GUIDE, STORYBOARD_IMAGE_TOOL_GUIDE, dialogueToolTargets, pickStoryboardImageUpdates, storyboardChatSystem, storyboardDialogueNotSavedNotice, storyboardImageStatusSection, storyboardStorylessAddNotice, storyboardUnplacedAddNotice, storyboardOnlyUpdates, storyboardTextNotice, withStoryboardImageUpdates } from '@/lib/storyboard/chat-image-tool'
 
 // #dialogue-language-chat(2026-08-27 오너): 챗으로 대사를 새로 쓰거나 고칠 때도 파이프라인과
 //   같은 대사 언어를 따른다 — 단, 사용자가 그 메시지에서 명시적으로 다른 언어를 요구하면 요청이
@@ -202,6 +202,8 @@ function parseAgenticResponse(
   droppedStory: boolean
   /** 이야기가 빈 샷 더하기를 떨군 수 — 0 보다 크면 무슨 일이 일어나는지 알려 달라고 한다(2026-12-02). */
   storylessAdds: number
+  /** 자리 검사를 못 넘은 샷 더하기 수 — 0 보다 크면 넣을 자리를 못 찾았다고 알린다(검토 rev-w-chat 낮음 1). */
+  unplacedAdds: number
   parseStatus: string
   rawUpdateCount: number
   validUpdateCount: number
@@ -212,6 +214,7 @@ function parseAgenticResponse(
   let droppedDialogueShotIds: string[] = []
   let droppedStory = false
   let storylessAdds = 0
+  let unplacedAdds = 0
   const { reply, updates, raw, status } = parseFencedUpdates(
     text,
     'writer/chat',
@@ -224,6 +227,7 @@ function parseAgenticResponse(
       droppedDialogueShotIds = picked.droppedDialogueShotIds
       droppedStory = picked.droppedStory
       storylessAdds = picked.storylessAdds
+      unplacedAdds = picked.unplacedAdds
       return picked.updates
     },
     locale,
@@ -236,6 +240,7 @@ function parseAgenticResponse(
     droppedDialogueShotIds,
     droppedStory,
     storylessAdds,
+    unplacedAdds,
     parseStatus: status,
     rawUpdateCount: raw.length,
     validUpdateCount: updates.length,
@@ -393,6 +398,7 @@ async function handlePost(req: Request, context: ChatRecoveryContext) {
       droppedDialogueShotIds,
       droppedStory,
       storylessAdds,
+      unplacedAdds,
       parseStatus,
       rawUpdateCount,
       validUpdateCount,
@@ -411,6 +417,8 @@ async function handlePost(req: Request, context: ChatRecoveryContext) {
       droppedStory ? storyboardTextNotice(replyLocale) : null,
       // 이야기가 빈 샷 더하기는 더하지 않고 이야기를 묻는다(2026-12-02 — Director 채팅 · 단추와 같은 말).
       storylessAdds > 0 ? storyboardStorylessAddNotice(replyLocale) : null,
+      // 자리 검사를 못 넘은 샷 더하기도 말없이 사라지지 않게(검토 rev-w-chat 낮음 1 — Director 채팅과 같은 말).
+      unplacedAdds > 0 ? storyboardUnplacedAddNotice(replyLocale) : null,
       droppedDialogueShotIds.some((shotId) => !dialogueToolTargets(toolMessages).has(shotId)) ? storyboardDialogueNotSavedNotice(replyLocale) : null,
     ].filter((notice): notice is string => !!notice)
     const replyOut = notices.length ? `${reply}\n\n${notices.join('\n\n')}` : reply

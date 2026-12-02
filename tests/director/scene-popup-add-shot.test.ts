@@ -5,6 +5,8 @@ import type { Scene, Shot } from '@/types'
 const db = vi.hoisted(() => ({
   inserts: [] as Array<Record<string, unknown>>,
   positionWrites: [] as string[],
+  /** 있으면 샷 넣기가 이 약속이 풀릴 때까지 기다린다(저장 중에 일어나는 일을 본다). */
+  gate: null as Promise<void> | null,
 }))
 const toasts = vi.hoisted(() => ({ success: vi.fn(), error: vi.fn(), info: vi.fn(), warning: vi.fn() }))
 vi.mock('sonner', () => ({ toast: toasts }))
@@ -25,7 +27,7 @@ vi.mock('@/lib/supabase/client', () => ({
         },
       }
       return {
-        insert: async (row: Record<string, unknown>) => { if (table === 'shots') db.inserts.push(row); return { error: null } },
+        insert: async (row: Record<string, unknown>) => { if (table === 'shots' && db.gate) await db.gate; if (table === 'shots') db.inserts.push(row); return { error: null } },
         update: (next: Record<string, unknown>) => { patch = next; return query },
         delete: () => query,
         select: () => query,
@@ -63,6 +65,7 @@ const STORY = '수민이 전화를 받는다.'
 beforeEach(() => {
   vi.clearAllMocks()
   useDirectorShotStoryStore.getState().close()
+  db.gate = null
   db.inserts.length = 0
   db.positionWrites.length = 0
   vi.stubGlobal('fetch', fetchMock)
@@ -139,6 +142,30 @@ describe('Director 씬 팝업의 [+ 샷](결정 13)', () => {
     expect(await submitDirectorShotStory(STORY, 'ko')).toBeTruthy()
     expect(db.inserts).toEqual([expect.objectContaining({ scene_id: 'sc_01', shot_id: 'sh_01_03', action_description: STORY })])
     expect(useDirectorShotStoryStore.getState().sceneNodeId).toBeNull()
+  })
+
+  // 왜(검토 rev-w-chat 낮음 4): 이야기 창 상태가 프로젝트를 넘어 남아, 다른 프로젝트 Director 를 열면 그 프로젝트에 없는 씬의 창이 저절로 떴다([샷 추가]를 눌러도 아무 일도 없음).
+  it('Director 프로젝트가 바뀌면 열린 이야기 창을 닫는다', async () => {
+    await openSceneShotAdd(nodeIds.sc_01)
+    expect(useDirectorShotStoryStore.getState().sceneNodeId).toBe(nodeIds.sc_01)
+    director.setState({ projectId: 'p-other' })
+    expect(useDirectorShotStoryStore.getState().sceneNodeId).toBeNull()
+  })
+
+  // 왜(검토 rev-w-chat 낮음 4): 저장하는 사이(약 1초) 프로젝트가 바뀌면 샷은 원래 프로젝트에 맞게 저장되지만, 번호 알림을 바뀐 프로젝트 보드로 세어 엉뚱한 "넣었어요"가 뜰 수 있었다 —
+  //   그때는 새 프로젝트 캔버스에 카드를 만들지 않고 번호도 알리지 않는다.
+  it('이야기 창의 샷 저장 중에 Director 프로젝트가 바뀌면 바뀐 프로젝트 캔버스에 카드를 만들거나 번호를 알리지 않는다', async () => {
+    let release = () => {}
+    db.gate = new Promise<void>((resolve) => { release = resolve })
+    await openSceneShotAdd(nodeIds.sc_01)
+    const saving = submitDirectorShotStory(STORY, 'ko')
+    await new Promise((resolve) => setTimeout(resolve, 0))
+    director.setState({ projectId: 'p-other', nodes: [], edges: [] })
+    release()
+    expect(await saving).toBeNull()
+    expect(db.inserts).toEqual([expect.objectContaining({ project_id: 'p-popup', action_description: STORY })])
+    expect(director.getState().nodes).toEqual([])
+    expect(toasts.success).not.toHaveBeenCalled()
   })
 
   // 왜(혼자 정한 것): 이야기가 없으면 러프를 그릴 수 없고 잠긴 뒤에는 적을 곳도 없다 — 빈 이야기(빈칸만)로는 더하지 않고 창을 그대로 둔다.
