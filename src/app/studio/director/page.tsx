@@ -122,6 +122,7 @@ import {
 import { RelationModal } from '@/features/director/canvas-popups/RelationModal'
 import { DeleteConfirmModal } from '@/features/director/canvas-popups/DeleteConfirmModal'
 import { DirectorNodePopup } from '@/features/director/canvas-popups/DirectorNodePopup'
+import { AddShotStoryDialog } from '@/features/director/canvas-popups/AddShotStoryDialog'
 import { StoryboardViewPopups } from '@/features/director/canvas-popups/StoryboardViewPopups'
 import { DirectorDetailPanel } from '@/features/director/canvas-panels/DirectorDetailPanel'
 import {
@@ -984,6 +985,8 @@ function CanvasInner() {
       <RelationModal />
       <DeleteConfirmModal />
       <DirectorNodePopup />
+      {/* [+ 샷] · 우클릭 [샷 추가]의 이야기 창(2026-12-02 Writer 잠금) — 스토리보드 보기는 StoryboardViewPopups 가 붙인다. */}
+      <AddShotStoryDialog />
       <DirectorDetailPanel />
     </div>
   )

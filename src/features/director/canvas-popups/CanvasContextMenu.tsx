@@ -151,6 +151,7 @@ export function CanvasContextMenu({ state, onClose }: Props) {
             label={t('Add shot')}
             onClick={() => {
               // 결정 13 (B): 누른 자리에서 가장 가까운 씬 샷 줄의 맨 끝에 Storyboard 샷(번호 · 보드 순서 · 다시 열어도 남음). 넣은 카드는 고르지 않는다.
+              //   2026-12-02 Writer 잠금: 보드 씬 줄이면 바로 더하지 않고 이야기 창을 연다(lib/director/add-scene-shot).
               onClose()
               void addShotNearPoint(state.flowPosition, useLocaleStore.getState().locale)
             }}

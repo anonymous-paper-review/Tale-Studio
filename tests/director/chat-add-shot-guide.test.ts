@@ -51,12 +51,17 @@ describe('혼자 정한 것', () => {
     expect(system).toContain('Never put a dialogue change in updateShot, or in the "change" of generateVideos or generateImage')
   })
 
-  // 왜(재현 3 — "대사가 있는 샷 하나 추가해 줘"): Director 샷 더하기에는 대사 칸이 없어 모델이 "그 단계는 다음에 이어서 할게요"라고 지키지 못할 약속을 했다 —
-  //   샷만 더하고, 새 샷이 생긴 뒤 대사를 부탁하면 넣는다고 말하게 한다. 스스로 나중에 넣겠다는 약속은 하지 않는다.
-  it('Director 채팅 AI 안내는 대사 있는 샷을 더해 달라면 샷만 더하고 새 샷이 생긴 뒤 대사를 부탁하라고 말하게 하며, 나중에 스스로 넣겠다고 약속하지 말라고 한다', async () => {
-    const system = await directorSystem("샷 10 뒤에 '이제 내려야지'라고 혼잣말하는 대사가 있는 샷 하나 추가해 줘")
-    expect(system).toContain('addShot carries no dialogue.')
-    expect(system).toMatch(/ask for the line once the new shot appears/)
-    expect(system).toMatch(/Never promise to add it later yourself/)
+  // 왜(재현 3 — "대사가 있는 샷 하나 추가해 줘" · 리드 2026-12-02 "Director addShot 도 대사를 함께 받는 쪽이 좋다" · w-addshot 분석 ②): 대사 칸이 없어 모델이
+  //   "그 단계는 다음에 이어서 할게요"라고 지키지 못할 약속을 했고, 크기 칸이 없어 "클로즈업으로"가 MS 가 됐다 — 이제 샷 만들기가 대사 · 크기를 받으니 같이 싣게 한다.
+  //   말하는 사람은 그 씬 인물 · 내레이션, 크기는 사람이 말할 때만(안 말하면 비워 둔다). 이미 있는 샷의 대사는 지금처럼 대사 도구로만.
+  //   (2026-12-02 이름 바꿈 — 같은 날 c530a48b 의 옛 이름 'Director 채팅 AI 안내는 대사 있는 샷을 더해 달라면 샷만 더하고 새 샷이 생긴 뒤 대사를 부탁하라고 말하게 하며,
+  //    나중에 스스로 넣겠다고 약속하지 말라고 한다' — main 에 간 적 없음)
+  it('Director 채팅 AI 안내는 대사 있는 샷을 더해 달라면 그 대사를 샷 만들기에 같이 싣게 하고(말하는 사람은 그 씬 인물 · 내레이션), 크기는 사람이 말할 때만 싣게 한다', async () => {
+    const system = await directorSystem("샷 10 뒤에 '이제 내려야지'라고 혼잣말하는 대사가 있는 클로즈업 샷 하나 추가해 줘")
+    expect(system).not.toContain('addShot carries no dialogue')
+    expect(system).toMatch(/"dialogueLines": when the user gives a line for the new shot/)
+    expect(system).toMatch(/an id from the cast line of that scene, or null for narration/)
+    expect(system).toMatch(/"shotType": only when the user asks for a shot size/)
+    expect(system).toMatch(/An existing storyboard shot's dialogue/)
   })
 })

@@ -78,7 +78,7 @@ import { useWriterStore as writer } from '@/stores/writer-store'
 import { useLocaleStore } from '@/stores/locale-store'
 import { boardNodeNames } from '@/features/director/node-label'
 import { CanvasContextMenu } from '@/features/director/canvas-popups/CanvasContextMenu'
-import { addShotNearPoint } from '@/lib/director/add-scene-shot'
+import { addShotNearPoint, submitDirectorShotStory, useDirectorShotStoryStore } from '@/lib/director/add-scene-shot'
 import { addWriterShotNode } from '@/lib/director/writer-shot-node'
 import { translate } from '@/lib/i18n/translate'
 import { isSceneData, isShotData } from '@/types/director'
@@ -134,6 +134,7 @@ const boardOrder = () => writer.getState().shots.map((s) => `${s.sceneId}/${s.sh
 
 beforeEach(async () => {
   vi.clearAllMocks()
+  useDirectorShotStoryStore.getState().close()
   db.inserts.length = 0
   db.positionWrites.length = 0
   db.failInsert = false
@@ -154,6 +155,14 @@ afterEach(() => {
   vi.unstubAllGlobals()
 })
 
+// 2026-12-02(오너 Writer 잠금 · 리드 결정): 보드 씬 줄이면 [샷 추가]가 바로 더하지 않고 "이 샷에서 무슨 일이 일어나나요?" 창을 연다 —
+//   아래 시험들은 창에 이야기를 적어 [샷 추가]를 누른 것(submitDirectorShotStory)까지 한 번에 한다(부르는 모양만 바뀜, 자리 · 번호 기대는 그대로).
+const STORY = '수민이 창밖을 본다.'
+async function addWithStory(point: { x: number; y: number }) {
+  await addShotNearPoint(point, 'ko')
+  return submitDirectorShotStory(STORY, 'ko')
+}
+
 describe('빈 캔버스 우클릭 [샷 추가](오너 2026-12-01 결정 13 (B))', () => {
   // 왜: 씬 카드는 8/31 부터 그리지 않아(#scene-hide) 화면에서 샷을 넣을 길이 빈 캔버스 우클릭뿐이다. 자유 이미지 노드 만들기는 다른 기능이라 그대로 둔다(혼자 정한 것 13g: 맨 위 줄).
   it('빈 캔버스 우클릭 메뉴에 [샷 추가] 한 줄이 맨 위에 더해지고, [이미지 노드 추가] · [영상 노드 추가] · [프롬프트 노드 추가]는 그대로 있다', () => {
@@ -165,29 +174,39 @@ describe('빈 캔버스 우클릭 [샷 추가](오너 2026-12-01 결정 13 (B))'
   // 왜: 예전 Director [+ 샷]은 캔버스에만 샷을 만들어 번호가 없고 다시 열면 사라졌다. 채팅 · 씬 팝업과 같은 길로 Storyboard 샷을 그 씬 맨 끝에 넣는다.
   it('우클릭 [샷 추가]는 누른 자리에서 가장 가까운 씬 샷 줄의 맨 끝에 Storyboard 샷을 넣어, 번호와 보드 순서가 맞다', async () => {
     // 씬 2 샷 열 아래 빈 곳.
-    await addShotNearPoint({ x: 1500, y: 900 }, 'ko')
+    await addWithStory({ x: 1500, y: 900 })
     expect(boardOrder()).toEqual(['sc_01/sh_01_01', 'sc_01/sh_01_02', 'sc_02/sh_02_03', 'sc_02/sh_02_04'])
     expect(label('sh_02_04')).toBe('씬 2 · 샷 4')
     expect(db.inserts).toEqual([expect.objectContaining({ project_id: 'p-pane', scene_id: 'sc_02', shot_id: 'sh_02_04', sort_order: 3, source: 'manual' })])
     // 씬 1 샷 열 아래 빈 곳 — 씬 1 맨 끝(샷 2 뒤)에 들어가고 씬 2 샷 번호가 하나씩 밀린다.
-    await addShotNearPoint({ x: 700, y: 1300 }, 'ko')
+    await addWithStory({ x: 700, y: 1300 })
     expect(boardOrder()).toEqual(['sc_01/sh_01_01', 'sc_01/sh_01_02', 'sc_01/sh_01_03', 'sc_02/sh_02_03', 'sc_02/sh_02_04'])
     expect(label('sh_01_03')).toBe('씬 1 · 샷 3')
     expect(label('sh_02_03')).toBe('씬 2 · 샷 4')
-    expect(toasts.success).toHaveBeenCalledWith(translate('ko', "Added the new shot as {shot}. Write its story in Writer's rough storyboard to draw it.", { shot: '씬 1 · 샷 3' }))
+    // 2026-12-02 기대 바뀜(옛 기대: "… Write its story in Writer's rough storyboard to draw it." — 잠긴 콘티에서는 이야기를 적을 수 없다): 채팅과 같은 번호 줄.
+    expect(toasts.success).toHaveBeenCalledWith(translate('ko', 'Added the new shot as {shot}. The shots after it each moved back one number.', { shot: '씬 1 · 샷 3' }))
+  })
+
+  // 왜(오너 2026-12-02 Writer 잠금 · 리드 결정 "[+ 샷] · 우클릭도 이야기를 받아서 더한다"): 예전에는 이야기가 빈 샷을 만들고 "Writer 콘티에서 이야기를 적으면 그려요"라고 했다 —
+  //   Storyboard 가 열리면 콘티가 잠겨 이야기를 적을 곳이 없다. 보드 씬 줄이면 바로 더하지 않고 그 씬의 이야기 창을 연다.
+  it('우클릭 [샷 추가]는 가장 가까운 줄이 보드 씬이면 바로 더하지 않고 그 씬의 "이 샷에서 무슨 일이 일어나나요?" 창을 연다', async () => {
+    expect(await addShotNearPoint({ x: 1500, y: 900 }, 'ko')).toBeNull()
+    expect(db.inserts).toEqual([])
+    const sceneNode = director.getState().nodes.find((node) => node.id === useDirectorShotStoryStore.getState().sceneNodeId)
+    expect(sceneNode && 'writerSceneId' in sceneNode.data ? sceneNode.data.writerSceneId : null).toBe('sc_02')
   })
 
   // 왜: 사람이 보는 것은 샷 카드와 그 영상 카드뿐이다 — 영상 카드를 빼고 재면 씬 1 영상 카드 바로 옆을 눌러도 씬 2 샷 카드가 더 가까워 씬 2 로 간다(혼자 정한 것 13e).
   it('가장 가까운 씬 샷 줄은 샷 카드와 그 영상 카드를 함께 잰다 — 씬 1 영상 카드 바로 옆을 누르면 씬 1 맨 끝에 넣는다', async () => {
     const shotNode = nodeOf('sh_01_01')!
     director.getState().addVideoTake(shotNode.id, { x: 1016, y: 80 })
-    await addShotNearPoint({ x: 1300, y: 200 }, 'ko')
+    await addWithStory({ x: 1300, y: 200 })
     expect(db.inserts).toEqual([expect.objectContaining({ scene_id: 'sc_01', shot_id: 'sh_01_03' })])
   })
 
   // 왜: 오너 결정 13 (B) "다시 열어도 남고 번호 · 보드 순서가 맞음" — 카드 자리는 결정 14 와 같은 길로 그 카드 하나만 처음 놓일 때 저장한다.
   it('[샷 추가]로 넣은 카드는 그 씬 줄 맨 아래에 놓이고 그 자리 하나만 저장되어, 다시 열어도 같은 자리 · 같은 번호다', async () => {
-    await addShotNearPoint({ x: 1500, y: 900 }, 'ko')
+    await addWithStory({ x: 1500, y: 900 })
     const placed = positions().sh_02_04
     // 씬 2 줄(샷 3 과 같은 x) 맨 아래 — 샷 3 보다 아래.
     expect(placed.x).toBe(SAVED.sh_02_03.x)
@@ -202,15 +221,18 @@ describe('빈 캔버스 우클릭 [샷 추가](오너 2026-12-01 결정 13 (B))'
   })
 
   // 왜: 메뉴 줄이 프로젝트마다 나타났다 사라지면 왜 없는지 모른다 — 줄은 늘 두고, 넣을 씬이 없으면 아무것도 만들지 않고 까닭을 알린다(혼자 정한 것 13f).
-  it('씬이 하나도 없으면 [샷 추가]는 아무것도 만들지 않고 "샷을 넣을 씬이 없어요. Writer 에서 씬을 먼저 만들어 주세요."라고 알린다', async () => {
+  //   2026-12-02 이름 · 기대 바뀜(오너 Writer 잠금 — Director 는 Storyboard 뒤라 Writer 에서 씬을 만들 수 없다): 옛 이름 '씬이 하나도 없으면 [샷 추가]는 아무것도
+  //   만들지 않고 "샷을 넣을 씬이 없어요. Writer 에서 씬을 먼저 만들어 주세요."라고 알린다'
+  it('씬이 하나도 없으면 [샷 추가]는 아무것도 만들지 않고 이야기 창도 열지 않으며 "샷을 넣을 씬이 없어요."라고 알린다', async () => {
     manifest = { scenes: [], characters: [], locations: [] }
     writer.setState({ sceneManifest: manifest as never, shots: [] })
     director.getState().reset()
     director.setState({ projectId: 'p-pane' })
     const before = director.getState().nodes.length
     expect(await addShotNearPoint({ x: 500, y: 500 }, 'ko')).toBeNull()
-    const line = translate('ko', "There's no scene to add the shot to. Create a scene in Writer first.")
-    expect(line).toBe('샷을 넣을 씬이 없어요. Writer 에서 씬을 먼저 만들어 주세요.')
+    const line = translate('ko', "There's no scene to add the shot to.")
+    expect(line).toBe('샷을 넣을 씬이 없어요.')
+    expect(useDirectorShotStoryStore.getState().sceneNodeId).toBeNull()
     expect(toasts.info).toHaveBeenCalledWith(line)
     expect(db.inserts).toEqual([])
     expect(director.getState().nodes).toHaveLength(before)
@@ -222,7 +244,7 @@ describe('빈 캔버스 우클릭 [샷 추가](오너 2026-12-01 결정 13 (B))'
     db.shotPositions = new Map()
     await enterDirector({ reset: true })
     // 씬 2 첫 샷 자리(씬 오른쪽 샷 열 맨 위) 근처.
-    await addShotNearPoint({ x: 1500, y: 200 }, 'ko')
+    await addWithStory({ x: 1500, y: 200 })
     expect(db.inserts).toEqual([expect.objectContaining({ scene_id: 'sc_02', sort_order: 0 })])
     expect(label(String(db.inserts[0].shot_id))).toBe('씬 2 · 샷 1')
   })
@@ -248,7 +270,7 @@ describe('Director 에서 더한 샷의 저장이 실패할 때(검토 rev-direc
       const pending = writer.getState().shots.find((s) => s.shotId === 'sh_02_04')
       if (pending) addWriterShotNode(pending, manifest)
     }
-    expect(await addShotNearPoint({ x: 1500, y: 900 }, 'ko')).toBeNull()
+    expect(await addWithStory({ x: 1500, y: 900 })).toBeNull()
     expect(boardOrder()).toEqual(['sc_01/sh_01_01', 'sc_01/sh_01_02', 'sc_02/sh_02_03'])
     expect(toasts.error).toHaveBeenCalledWith(translate('ko', "Couldn't add the shot. The change was rolled back."), expect.anything())
     expect(toasts.success).not.toHaveBeenCalled()

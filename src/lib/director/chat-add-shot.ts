@@ -21,6 +21,7 @@ import { pollGenerationJob } from '@/lib/generation-jobs-client'
 import { invalidateShots } from '@/lib/shots-cache'
 import { translate } from '@/lib/i18n/translate'
 import type { AppLocale } from '@/lib/locale'
+import type { Shot } from '@/types'
 
 type BoardShot = { shotId: string; sceneId: string }
 type BoardManifest = { scenes: ReadonlyArray<{ sceneId: string }> } | null | undefined
@@ -139,10 +140,12 @@ function withPlacedIds(update: DirectorCanvasUpdate, placed: ReadonlyMap<string,
   return out as DirectorCanvasUpdate
 }
 
-/** 서버가 러프를 건너뛴 까닭 중 사람이 알아야 하는 것 — 이야기 없음 · 반복 실패로 멈춤(검토 rev-director 8). 이미 있음 · 그리는 중은 말하지 않는다. */
+/** 서버가 러프를 건너뛴 까닭 중 사람이 알아야 하는 것 — 이야기 없음 · 반복 실패로 멈춤(검토 rev-director 8). 이미 있음 · 그리는 중은 말하지 않는다.
+ *  2026-12-02 Writer 잠금: Storyboard 가 열리면 샷 이야기는 어디서도 못 고친다 — 이야기 없는 샷은 지우고 이야기와 함께 다시 더하라고 한다.
+ *  반복 실패의 다시 시도는 Writer 콘티 카드에 있다(잠긴 콘티에도 남는다 — w-lock). Storyboard 카드에는 러프 다시 시도가 없다. */
 function roughSkipLine(reason: unknown, shot: string, locale: AppLocale): string | null {
-  if (reason === 'no_info') return translate(locale, "The rough storyboard for {shot} wasn't drawn because the shot has no story. Tell me what happens in it.", { shot })
-  if (reason === 'gave_up') return translate(locale, 'The rough storyboard for {shot} stopped after repeated failures. Press Retry on that card in Storyboard.', { shot })
+  if (reason === 'no_info') return translate(locale, "The rough storyboard for {shot} wasn't drawn because the shot has no story. Delete the shot and add it again with what happens in it.", { shot })
+  if (reason === 'gave_up') return translate(locale, "The rough storyboard for {shot} stopped after repeated failures. Press Retry on that card in Writer's rough storyboard.", { shot })
   return null
 }
 
@@ -151,7 +154,7 @@ function roughSkipLine(reason: unknown, shot: string, locale: AppLocale): string
  * 보드의 러프 그리기처럼 그 작업을 끝까지 지켜본다 — 웹훅이 늦거나 닿지 않아도 작업 조회가 결과를 거둔다. 끝나면 그 샷 러프를 다시 읽는다.
  * 서버가 그 샷을 건너뛰면(이야기 없음 · 반복 실패) 채팅에 그 샷 번호와 까닭을 알린다 — Director 에는 러프를 그릴 보드가 없다.
  */
-async function startAddedShotRough(projectId: string, shotId: string, locale: AppLocale, notify?: (line: string) => void): Promise<void> {
+export async function startAddedShotRough(projectId: string, shotId: string, locale: AppLocale, notify?: (line: string) => void): Promise<void> {
   try {
     const response = await fetch('/api/writer/rough-storyboard', {
       method: 'POST',
@@ -270,12 +273,24 @@ export async function placeDirectorChatShots(
       events.push({ line: translate(ctx.locale, "I couldn't find where to put the new shot, so I didn't add it. Tell me the shot number, like 'before shot 3'.") })
       continue
     }
+    // 이야기 없는 샷은 더하지 않는다(2026-12-02 Writer 잠금 — Storyboard 가 열리면 이야기를 적을 곳이 없어 러프를 그릴 수 없는 채로 남는다).
+    const story = storyOf(update).trim()
+    if (!story) {
+      events.push({ line: translate(ctx.locale, "I didn't add the shot because it has no story. Tell me what happens in it.") })
+      continue
+    }
     // 인물은 Lumi 가 고른 것(서버가 그 씬 인물 목록으로 거름 — 결정 12). 안 골랐거나 모두 목록 밖이었으면 그 씬 인물 목록(사람만, 소품 빼고)을 물려받는다(12c).
     //   인물 표가 비어 사람을 가를 수 없으면 칸을 비워 보드처럼 씬 등장 목록을 물려받는다(12f).
     const characters = update.characters ?? inheritedShotPeople(writer.sceneManifest, place.writerSceneId)
+    // 크기 · 대사는 서버가 거른 것만 싣는다(2026-12-02). 크기를 말하지 않았으면 비워 둔다.
     const shotId = await writer.addShot(place.writerSceneId, {
       afterShotId: place.afterShotId,
-      fields: { actionDescription: storyOf(update), ...(characters ? { characters } : {}) },
+      fields: {
+        actionDescription: story,
+        ...(characters ? { characters } : {}),
+        ...(update.shotType ? { shotType: update.shotType as Shot['shotType'] } : {}),
+        ...(update.dialogueLines ? { dialogueLines: update.dialogueLines as Shot['dialogueLines'] } : {}),
+      },
       origin: 'chat',
     })
     if (!shotId) {

@@ -83,7 +83,8 @@ export function pickSceneFields(
   return out
 }
 
-function pickDialogueLines(
+/** 대사 줄 검사 — 콘티 · Storyboard 샷 더하기 · 샷 고치기와 Director 채팅 샷 만들기(2026-12-02)가 같이 쓴다. */
+export function pickDialogueLines(
   src: unknown,
   allowedCharacterIds?: ReadonlySet<string>,
   droppedCharacterIds?: string[],
