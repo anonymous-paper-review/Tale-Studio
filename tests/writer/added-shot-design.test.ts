@@ -339,6 +339,19 @@ describe('더한 샷 한 샷 설계 — 코드가 계산하는 것', () => {
     expect(told.prop_placement?.map((p) => p.prop)).toEqual(['wet_backpack'])
   })
 
+  // 왜: 고친 판 확인(사본 sh_02_04, MCU) — "멈추고 돌아본다"인데 모델이 끝 자리를 1m 넘게 옮겨 끝 장에서 도식이 화면 밖으로 반쯤 나갔다.
+  //   멈춘 카메라에서 이야기의 인물이 끝에 화면 밖으로 나가면 자리는 시작 자리에 두고 향 · 자세만 바꾼다(제자리에서 돌아선다).
+  it('끝 자리 때문에 그 샷 인물이 끝 장에서 화면 밖으로 나가면, 자리는 시작 자리에 두고 향 · 자세만 바꾼다', async () => {
+    llm.reply = { ...structuredClone(REPLY), end: [{ character_id: 'doshik', x: 6.5, y: 0, facing_deg: 180, posture: 'standing' }] }
+    const spec = await design(addedShot('sh_01_09', STORY, { shot_type: 'MCU' }))
+    const doshik = spec.screen_layout.characters.find((c) => c.character_id === 'doshik')!
+    expect(doshik.end).toBeTruthy()
+    const end = doshik.end as { screen_x: number; in_frame?: boolean; facing?: string }
+    expect(end.in_frame).not.toBe(false)
+    expect(end.screen_x).toBeCloseTo(doshik.start.screen_x, 1)
+    expect(end.facing).not.toBe(doshik.start.facing)
+  })
+
   // 왜: 모델 답이 무대 밖으로 터무니없으면(수백 m) 화면 계산이 무너진다 — 그 인물만 빌린 자리(지금 채우기)로 둔다.
   it('모델 답의 인물 자리가 무대에서 터무니없이 멀면 그 인물은 앞 샷에서 빌린 자리로 둔다', async () => {
     const added = addedShot('sh_01_09', STORY)

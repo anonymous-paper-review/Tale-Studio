@@ -294,8 +294,8 @@ function stagePlacement(
   const keep = new Set(characters)
   const designed = (list: readonly StageCharacterState[] | undefined, id: string) => (keep.has(id) ? list?.find((d) => d.character_id === id) : undefined)
   const chosen = design ? placed.chosen.map((c) => designed(design.start, c.character_id) ?? c) : placed.chosen
-  const ended = design ? chosen.map((c) => designed(design.end, c.character_id) ?? c) : null
-  const moves = !!ended && ended.some((e, i) => !sameState(e, chosen[i]))
+  let ended = design ? chosen.map((c) => designed(design.end, c.character_id) ?? c) : null
+  let moves = !!ended && ended.some((e, i) => !sameState(e, chosen[i]))
 
   // 카메라: 이은 샷의 방향(없으면 무대 기본), 높이 = 사람이 고른 앵글(없으면 눈높이), 렌즈 = 같은 씬 같은 크기 샷 → 이은 샷 → 35mm.
   //   설계가 있으면 방향 · 높이(사람이 고른 앵글이 없을 때) · 렌즈 · 피사체 · 어깨 너머 · 시점은 설계 답을 쓴다.
@@ -304,7 +304,9 @@ function stagePlacement(
   const lens = design?.camera.lens_mm ?? lensOf(sameSize) ?? lensOf(ref) ?? LENS_DEFAULT
   const angle = angleOfCamera(isRecord(shot.camera_config) ? (shot.camera_config as Parameters<typeof angleOfCamera>[0]) : null)
   const height: ShotCameraSetup['height'] = angle === 'low' ? 'low' : angle === 'high' ? 'high' : design?.camera.height ?? 'eye'
-  const single: SceneStage = { ...stage, beats: [{ beat: beatUsed, characters: chosen, ...(moves && ended ? { end_characters: ended } : {}) }], ledger: undefined }
+  const stageWith = (end: StageCharacterState[] | null, endMoves: boolean): SceneStage =>
+    ({ ...stage, beats: [{ beat: beatUsed, characters: chosen, ...(endMoves && end ? { end_characters: end } : {}) }], ledger: undefined })
+  let single: SceneStage = stageWith(ended, moves)
   const base: ShotStaticSpec = {
     shot_id: shot.shot_id,
     lens_mm: lens,
@@ -341,7 +343,22 @@ function stagePlacement(
     // 움직임은 베끼지 않는다 — 멈춘 카메라 · 동작 없음(설계한 끝 상태는 무대의 END 로만 싣는다, 영상 칸은 쓰지 않는다).
     dynamic_spec: { shot_id: shot.shot_id, camera_motion: { type: 'static', speed: 'slow', magnitude: 'minimal' }, character_motion: [], motion_prompt: '' },
   }
-  const applied = applyStageToShots([shotDesign], single, null, { aspect: aspectRatioOf(format) })
+  let applied = applyStageToShots([shotDesign], single, null, { aspect: aspectRatioOf(format) })
+  // 멈춘 카메라에서 이 샷 인물이 끝에 화면 밖으로 나가면(설계가 자리를 너무 옮겼다 — 고친 판 확인 sh_02_04, MCU) 자리는 시작 자리에 두고
+  //   향 · 자세만 바꾼다(제자리에서 돌아선다). 화면 계산은 같은 파이프라인 계산을 한 번 더 한다.
+  if (ended && moves) {
+    const leaving = new Set(
+      (applied.shots[0]?.static_spec?.screen_layout?.characters ?? [])
+        .filter((c) => keep.has(c.character_id) && c.start?.in_frame !== false && c.end && c.end.in_frame === false)
+        .map((c) => c.character_id),
+    )
+    if (leaving.size) {
+      ended = ended.map((e, i) => (leaving.has(e.character_id) ? { ...e, x: chosen[i].x, y: chosen[i].y } : e))
+      moves = ended.some((e, i) => !sameState(e, chosen[i]))
+      single = stageWith(ended, moves)
+      applied = applyStageToShots([shotDesign], single, null, { aspect: aspectRatioOf(format) })
+    }
+  }
   const out = applied.shots[0]?.static_spec
   if (!out?.screen_layout) return null
   // 그 샷 인물만 남긴다 — 다른 씬 인물은 자리 목록에도 "그리지 말 것"에도 넣지 않는다(나중에 그 인물을 더해도 막지 않게).
