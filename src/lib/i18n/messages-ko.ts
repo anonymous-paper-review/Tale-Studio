@@ -567,7 +567,6 @@ export const KO: Record<string, string> = {
   "Lines by people who aren't in that scene were left out: {ids}.": '그 씬에 나오지 않는 인물 {ids} 의 대사 줄은 넣지 않았어요.',
   "A shot in a scene made in Director can't have dialogue, so its lines weren't added.": 'Director 에서 만든 씬의 샷에는 대사를 넣을 수 없어 그 줄은 넣지 않았어요.',
   // 러프 다시 시도는 Writer 콘티 카드에 있다(잠긴 콘티에도 남는다 — w-lock). Storyboard 카드에는 없다(2026-12-02).
-  "The rough storyboard for {shot} stopped after repeated failures. Press Retry on that card in Writer's rough storyboard.": '{shot} 러프 그리기가 여러 번 실패해 멈췄어요. Writer 콘티에서 그 카드의 다시 시도를 눌러 주세요.',
   "I couldn't find where to put the new shot, so I didn't add it. Tell me the shot number, like 'before shot 3'.": "새 샷을 넣을 자리를 못 찾아서 넣지 않았어요. '샷 3 앞에'처럼 샷 번호로 말해 주세요.",
   // ── writer 스테이지: writer-generation-view ──
   "The scene story draft is ready. Please review it on the screen.\nIf there's anything you'd like to change, type it in the input box below, or press Enter with it empty to confirm and move to the next step.": '씬 스토리 초안이 준비됐어요. 화면에서 검토해 주세요.\n고치고 싶은 부분이 있으면 아래 입력창에 적어 주시고, 없으시면 비어 있는 상태로 Enter를 입력해 주세요. 바로 확정하고 다음 단계로 넘어갈게요.',

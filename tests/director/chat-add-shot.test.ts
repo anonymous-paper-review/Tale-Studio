@@ -352,6 +352,8 @@ describe('Director 채팅으로 샷 만들기 — 검토 rev-director 4 · 5 · 
   // 왜: 러프 요청이 받아져도 서버가 그 샷을 건너뛰면(이야기 없음 · 반복 실패) 아무 말이 없었다 — Director 에는 러프를 그릴 보드가 없어 사람이 알아야 한다(검토 8).
   //   2026-12-02 기대 바뀜(오너 Writer 잠금): Storyboard 가 열리면 샷 이야기는 어디서도 못 고치니 "말해 주세요" 대신 지우고 이야기와 함께 다시 더하라고 하고,
   //   Storyboard 카드에는 러프 다시 시도가 없어(잠긴 콘티에는 남는다 — w-lock) "Storyboard 에서 다시 시도" 대신 Writer 콘티의 다시 시도를 말한다.
+  //   2026-12-02 기대 한 번 더 바뀜(리드 — 검토 rev-w-lock 중간 1 결정 (1)): 잠긴 콘티의 그 카드는 새로 열면 [다시 시도]가 아니라 [패널 생성]을 보인다 —
+  //   Storyboard 의 같은 경우 말(같은 키)로 [패널 생성]을 말한다.
   it('새 샷 러프를 서버가 건너뛰면(이야기 없음 · 반복 실패) 그 샷 번호와 까닭을 채팅에 알린다', async () => {
     db.roughSkip = 'no_info'
     await ask('샷3 앞에 샷 만들어줘', [{ type: 'addShot', sceneId: nodeIds.sc_02, story: '수민이 휴대폰을 집어 든다.', beforeShotId: nodeIds.sh_02_03 }])
@@ -365,8 +367,10 @@ describe('Director 채팅으로 샷 만들기 — 검토 rev-director 4 · 5 · 
     await ask('샷 1 앞에 샷 만들어줘', [{ type: 'addShot', sceneId: nodeIds.sc_01, story: '수민이 부엌에 들어온다.', beforeShotId: nodeIds.sh_01_01 }])
     await new Promise((resolve) => setTimeout(resolve, 0))
     // 옛 기대: "… Press Retry on that card in Storyboard." = '… Storyboard 에서 그 카드의 다시 시도를 눌러 주세요.'
-    const gaveUp = translate('ko', "The rough storyboard for {shot} stopped after repeated failures. Press Retry on that card in Writer's rough storyboard.", { shot: '씬 1 · 샷 1' })
-    expect(gaveUp).toBe('씬 1 · 샷 1 러프 그리기가 여러 번 실패해 멈췄어요. Writer 콘티에서 그 카드의 다시 시도를 눌러 주세요.')
+    // 옛 기대(9248a7a5): "The rough storyboard for {shot} stopped after repeated failures. Press Retry on that card in Writer's rough storyboard."
+    //   = '씬 1 · 샷 1 러프 그리기가 여러 번 실패해 멈췄어요. Writer 콘티에서 그 카드의 다시 시도를 눌러 주세요.'
+    const gaveUp = translate('ko', "Drawing the rough storyboard for {shot} stopped after repeated failures. Press Generate panel on its card in Writer's rough storyboard.", { shot: '씬 1 · 샷 1' })
+    expect(gaveUp).toBe('씬 1 · 샷 1은(는) 콘티 그림이 여러 번 실패해 멈췄어요. Writer 콘티에서 그 카드의 [패널 생성]을 눌러 주세요.')
     expect(lines()).toContain(gaveUp)
     expect(polled.jobIds).toEqual([])
   })

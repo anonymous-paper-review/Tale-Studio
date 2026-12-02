@@ -120,10 +120,11 @@ function withPlacedIds(update: DirectorCanvasUpdate, placed: ReadonlyMap<string,
 
 /** 서버가 러프를 건너뛴 까닭 중 사람이 알아야 하는 것 — 이야기 없음 · 반복 실패로 멈춤(검토 rev-director 8). 이미 있음 · 그리는 중은 말하지 않는다.
  *  2026-12-02 Writer 잠금: Storyboard 가 열리면 샷 이야기는 어디서도 못 고친다 — 이야기 없는 샷은 지우고 이야기와 함께 다시 더하라고 한다.
- *  반복 실패의 다시 시도는 Writer 콘티 카드에 있다(잠긴 콘티에도 남는다 — w-lock). Storyboard 카드에는 러프 다시 시도가 없다. */
+ *  반복 실패의 다시 그리기는 Writer 콘티의 그 카드에 있다(잠긴 콘티에도 남는다 — w-lock). Storyboard 카드에는 러프 다시 그리기가 없다.
+ *  그 카드는 새로 열면 [패널 생성]을 보인다([다시 시도]는 그 화면에서 실패한 뒤에만) — Storyboard 의 같은 경우 말과 같은 키를 쓴다(리드 결정, 검토 rev-w-lock 중간 1). */
 function roughSkipLine(reason: unknown, shot: string, locale: AppLocale): string | null {
   if (reason === 'no_info') return translate(locale, "The rough storyboard for {shot} wasn't drawn because the shot has no story. Delete the shot and add it again with what happens in it.", { shot })
-  if (reason === 'gave_up') return translate(locale, "The rough storyboard for {shot} stopped after repeated failures. Press Retry on that card in Writer's rough storyboard.", { shot })
+  if (reason === 'gave_up') return translate(locale, "Drawing the rough storyboard for {shot} stopped after repeated failures. Press Generate panel on its card in Writer's rough storyboard.", { shot })
   return null
 }
 
