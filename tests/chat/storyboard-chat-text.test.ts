@@ -50,7 +50,8 @@ const toolsOf = () => ((mocks.chat.mock.calls[0] as unknown[])[5] as { appTools?
 const toolNamesOf = () => toolsOf().map((tool) => tool.name)
 const workflowActionsOf = () => ((toolsOf().find((tool) => tool.name === 'project_workflow')?.input_schema as { properties: { action: { enum: string[] } } } | undefined)?.properties.action.enum ?? [])
 
-const STORY_NOTICE = 'Storyboard에서는 이야기 · 샷을 바꾸지 않아요'
+// 기존 샷 · 씬 이야기를 버렸을 때의 안내 — Storyboard 로 넘어오면 Writer 콘티도 보기만 되어(w1202 Writer 잠금) 콘티로 보내지 않고 확정됐다고만 한다.
+const STORY_NOTICE = 'Storyboard에서는 기존 샷 · 씬의 이야기를 바꾸지 않아요'
 const DIALOGUE_NOT_SAVED = '이번 대사 고침은 저장하지 않았어요. 다시 부탁해 주세요.'
 
 beforeEach(() => {
@@ -63,8 +64,10 @@ describe('Storyboard 채팅은 실사 고치기만 한다', () => {
   //   Storyboard 에서 이야기 · 샷이 바뀌어 콘티와 두 곳에서 같은 글을 고치게 된다. 대사만은 여기서도 Director 채팅과 같은 대사 도구로 고친다(답의 JSON 으로는 고치지 않는다).
   //   (2026-11-27 이름 바꿈 · 오너 Q1 — 옛 이름 'Storyboard 채팅 AI 안내에는 씬 · 샷 · 대사 고치기 동작이 없고, 글을 고쳐 달라면 Writer 콘티(대사는 대사 탭에서도)로 안내하라고 한다')
   //   2026-12-02 오너 "storyboard에서도 샷 추가 가능하게 해줘. (채팅창에서 막고 있어)" — 샷 더하기(addShot)만 연다. 씬 고치기 · 기존 샷 고치기 · 지우기는 그대로 없다.
+  //   같은 날 Writer 잠금(오너 "storyboard 넘어오면 writer에서 수정 못 하게 막아줘. (producer가 잠긴 것처럼)") — Storyboard 로 넘어오면 콘티도 보기만 되어
+  //   "Writer 콘티에서 고쳐요"는 틀린 길이다. 기존 이야기 · 샷은 넘어오면서 확정됐다고 안내한다(w-lock 정책 말과 같게).
   //   (2026-12-02 이름 바꿈 — 옛 이름 'Storyboard 채팅 AI 안내에는 씬 · 샷 고치기 동작이 없고 대사는 대사 도구(dialogue 자원)로만 고치라고 하며, 이야기 · 샷을 고쳐 달라면 Writer 콘티로 안내하라고 한다')
-  it('Storyboard 채팅 AI 안내에는 샷 더하기 동작만 있고 씬 고치기 · 기존 샷 고치기 · 지우기 동작은 없으며, 대사는 대사 도구(dialogue 자원)로만 고치라고 하고, 이야기 · 샷을 고쳐 달라면 Writer 콘티로 안내하라고 한다', async () => {
+  it('Storyboard 채팅 AI 안내에는 샷 더하기 동작만 있고 씬 고치기 · 기존 샷 고치기 · 지우기 동작은 없으며, 대사는 대사 도구(dialogue 자원)로만 고치라고 하고, 기존 이야기 · 샷을 고쳐 달라면 Storyboard 로 넘어오면서 확정됐다고 안내하라고 한다', async () => {
     await ask({ storyboardImages: true })
     const system = systemOf()
     for (const action of ['addScene', 'updateScene', 'updateShot', 'deleteShot', 'deleteScene', 'updateDialogue']) expect(system).not.toContain(`"type":"${action}"`)
@@ -72,7 +75,8 @@ describe('Storyboard 채팅은 실사 고치기만 한다', () => {
     expect(system).toContain('<live-action-images>')
     expect(system).toContain('<dialogue-tool>')
     expect(system).toMatch(/read_project with resource "dialogue", then edit_project/)
-    expect(system).toMatch(/rough storyboard/i)
+    expect(system).toMatch(/confirmed when the project moved on to Storyboard/)
+    expect(system).not.toMatch(/edited on the Writer screen's rough storyboard/)
     // 샷 이름 규칙(보드 전체 번호)은 그대로 — 그림 부탁도 "샷 8"로 온다.
     expect(system).toContain('Shot numbers count across the whole board')
   })
@@ -92,7 +96,9 @@ describe('Storyboard 채팅은 실사 고치기만 한다', () => {
     expect(json.updates).toEqual([added, IMAGE])
     expect(json.reply).toContain('샷 2 대사를 바꾸고 다시 그릴게요.')
     expect(json.reply).toContain(STORY_NOTICE)
-    expect(json.reply).toContain('Writer 콘티')
+    // 2026-12-02 Writer 잠금 — 기대 바뀜: 콘티로 보내지 않고(옛 기대 'Writer 콘티' 를 담는다) 넘어오면서 확정됐다고 한다.
+    expect(json.reply).toContain('확정')
+    expect(json.reply).not.toContain('Writer 콘티')
     expect(json.reply).not.toContain('아무것도')
   })
 

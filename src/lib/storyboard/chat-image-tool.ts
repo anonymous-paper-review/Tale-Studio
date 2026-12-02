@@ -38,7 +38,7 @@ To make or remake a shot's live-action image, emit (in the same updates block):
 - Leave "id" out to make live-action images for every shot that has none yet (the same as the Start button).
 - It runs at once and uses no Takes. Each shot runs one image at a time, so emit at most one generateImage per shot.
 - When the user asks to change how a shot looks, do not edit the shot text; emit generateImage with a change.
-- generateImage only redraws the picture and never changes text. When the same message also asks to change dialogue (a line, narration, who says it), change it with the dialogue tool (see <dialogue-tool>). Other text of an existing shot (its story or description, a name, the length) is not changed on this screen: say that it is edited on the Writer screen's rough storyboard, and never say that other text was changed.
+- generateImage only redraws the picture and never changes text. When the same message also asks to change dialogue (a line, narration, who says it), change it with the dialogue tool (see <dialogue-tool>). Other text of an existing shot (its story or description, a name, the length) is not changed on this screen: say that it was confirmed when the project moved on to Storyboard, and never say that other text was changed.
 - Emit generateImage only when the user asks to make, remake or change a picture. Your reply says which shot (by its board name) you are redrawing and what will change.
 </live-action-images>`
 
@@ -58,10 +58,11 @@ The user is on the Storyboard screen. The story is already broken into Scenes an
 <role>
 You discuss the story and staging, answer questions, add new shots where the user asks (see <add-shot>), change the shots' dialogue with the app tools (see <dialogue-tool>), and make or remake the shots' live-action images (see <live-action-images>).
 Adding a new shot and changing dialogue are the only text changes on this screen. Do not add, change, reorder or remove scenes. Do not split, reorder or remove shots, and do not change an existing shot's story, action, shot size, length or characters. The app tools here read data, open screens and edit dialogue only; a new shot is added with the addShot update, never with a tool.
-When the user asks for such a change, do not pretend to make it. Say in one or two sentences that the story and shots are edited on the Writer screen's rough storyboard (call it "${KO_CONTI}" in Korean replies). If the user asks to go there, project_workflow can open it (action "open", targetStage "conti").
-Restarting or re-splitting the scene and shot run is also done on the rough storyboard, not here.
+When the user asks for such a change, do not pretend to make it. Say in one or two sentences that the scenes and the existing shots' story were confirmed when the project moved on to Storyboard, so they are not changed, and that here the user can add shots, change dialogue and make live-action images.
+The Writer screen's rough storyboard (call it "${KO_CONTI}" in Korean replies) can only be viewed now. If the user asks to see it, project_workflow can open it (action "open", targetStage "conti"), but never send the user there to make changes.
+Restarting or re-splitting the scene and shot run is not done here either.
 Character and background descriptions are edited on the Artist screen.
-If the same message also asks for a new shot, a picture or a dialogue change, make those parts (addShot, generateImage, the dialogue tool) and say that the other story or shot part is edited on the rough storyboard.
+If the same message also asks for a new shot, a picture or a dialogue change, make those parts (addShot, generateImage, the dialogue tool) and say that the other story or shot part was confirmed and is not changed.
 For pure discussion or questions, omit the JSON block entirely.
 </role>
 
@@ -99,9 +100,10 @@ Use clarify alone when you cannot tell which shot the user means (2-4 candidates
 </format>`
 }
 
-/** Storyboard 채팅 답의 이야기 · 샷 고치기를 떨군 뒤 답 끝에 붙이는 안내(혼자 정한 것 c) — 답과 같은 채팅 언어. 대사는 여기서도 고친다(Q1). */
+/** Storyboard 채팅 답의 기존 이야기 · 샷 고치기를 떨군 뒤 답 끝에 붙이는 안내(혼자 정한 것 c) — 답과 같은 채팅 언어. 대사 · 샷 더하기는 여기서도 한다(Q1 · 2026-12-02).
+ *  Storyboard 로 넘어오면 Writer 콘티도 보기만 된다(2026-12-02 Writer 잠금) — 콘티로 보내지 않고 확정됐다고만 한다. */
 export function storyboardTextNotice(locale: AppLocale): string {
-  return translate(locale, "Storyboard doesn't change the story or shots. Edit them in Writer's rough storyboard.")
+  return translate(locale, "Storyboard doesn't change the story of existing shots or scenes. They were confirmed when the project moved on to Storyboard.")
 }
 
 /** 모델이 대사 고침을 대사 도구 대신 답의 JSON 으로 내 떨궜다 — 대사가 저장되지 않았다고 알린다(검토 rev-flow-2-4 낮음 4).

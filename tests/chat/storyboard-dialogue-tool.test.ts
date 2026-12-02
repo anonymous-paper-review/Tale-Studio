@@ -156,7 +156,7 @@ describe('같이 정한 것', () => {
     expect(reply!.content).toContain(NOTE)
   })
 
-  // 왜(오너 N3 · Q1): 이야기 · 샷은 지금처럼 콘티에서 고친다 — 모델이 샷 글 고치기를 불러도 화면이 실행하지 않고, 대사만 고친다는 결과를 모델에 돌려준다.
+  // 왜(오너 N3 · Q1 · 2026-12-02 Writer 잠금): 기존 이야기 · 샷은 Storyboard 로 넘어오면서 확정이다 — 모델이 샷 글 고치기를 불러도 화면이 실행하지 않고, 대사만 고친다는 결과를 모델에 돌려준다.
   it('Storyboard 채팅에서 샷 이야기 · 씬을 고치는 도구 호출은 화면이 실행하지 않고, 대사만 고친다고 모델에 돌려준다', async () => {
     replyTurns([
       { id: 'edit-shot', name: 'edit_project', input: { resource: 'shots', id: targetId, revision: 'r1', patch: { actionDescription: '새 이야기' } } },
@@ -168,7 +168,8 @@ describe('같이 정한 것', () => {
     const returned = second.toolMessages.at(-1)!.content.find((block) => block.type === 'tool_result')!
     expect(returned.is_error).toBe(true)
     expect(returned.content).toMatch(/dialogue/)
-    expect(returned.content).toMatch(/rough storyboard/)
+    // 2026-12-02 기대 바뀜(옛 기대: /rough storyboard/ — 콘티에서 고친다): 넘어오면 콘티도 보기만 되어(Writer 잠금) 확정됐다고 돌려준다.
+    expect(returned.content).toMatch(/confirmed when the project moved on to Storyboard/)
   })
 })
 

@@ -24,12 +24,15 @@ describe('Storyboard 채팅 실사 그림 도구', () => {
   // 왜(오너 2026-11-27 N3 "추천대로" — 이야기 · 샷은 콘티 · Q1 "대사 수정 기능을 채팅창에서도" · 리드 "도구 하나로"): "대사를 바꾸고 다시 그려 줘"에
   //   그림 요청만 내고 "바꿀게요"라고 하면 대사는 그대로다 — 대사는 대사 도구로 고치고, 이야기 · 샷 글은 콘티로 안내하며 바꿨다고 말하지 않게 한다.
   //   (2026-11-27 이름 바꿈 · 오너 Q1 — 옛 이름 'Storyboard 채팅 AI 안내는 대사 · 샷 글을 바꿔 달라는 말이 섞이면 그 글은 고치지 않고 Writer 콘티(대사는 대사 탭)로 안내하며, 그림 요청만으로 글을 바꿨다고 말하지 말라고 한다')
-  it('Storyboard 채팅 AI 안내는 그림과 함께 대사를 바꿔 달라면 대사는 대사 도구로 고치고, 이야기 · 샷 글은 고치지 않고 Writer 콘티로 안내하며, 그림 요청만으로 글을 바꿨다고 말하지 말라고 한다', () => {
+  //   (2026-12-02 이름 바꿈 · Writer 잠금 — Storyboard 로 넘어오면 콘티도 보기만 된다. 옛 이름 'Storyboard 채팅 AI 안내는 그림과 함께 대사를 바꿔 달라면 대사는 대사 도구로 고치고, 이야기 · 샷 글은 고치지 않고 Writer 콘티로 안내하며, 그림 요청만으로 글을 바꿨다고 말하지 말라고 한다')
+  it('Storyboard 채팅 AI 안내는 그림과 함께 대사를 바꿔 달라면 대사는 대사 도구로 고치고, 기존 샷의 이야기 · 샷 글은 고치지 않고 Storyboard 로 넘어오면서 확정됐다고 안내하며, 그림 요청만으로 글을 바꿨다고 말하지 말라고 한다', () => {
     expect(STORYBOARD_IMAGE_TOOL_GUIDE).not.toMatch(/make that text change with the edit tools/i)
     expect(STORYBOARD_IMAGE_TOOL_GUIDE).toMatch(/generateImage only redraws the picture and never changes text/i)
     expect(STORYBOARD_IMAGE_TOOL_GUIDE).toMatch(/change it with the dialogue tool/i)
     expect(STORYBOARD_IMAGE_TOOL_GUIDE).toMatch(/never say that other text was changed/i)
-    expect(STORYBOARD_IMAGE_TOOL_GUIDE).toMatch(/rough storyboard/i)
+    // 2026-12-02 기대 바뀜(옛 기대: /rough storyboard/ — 콘티로 안내): 넘어오면서 확정됐다고 한다.
+    expect(STORYBOARD_IMAGE_TOOL_GUIDE).toMatch(/confirmed when the project moved on to Storyboard/)
+    expect(STORYBOARD_IMAGE_TOOL_GUIDE).not.toMatch(/edited on the Writer screen's rough storyboard/)
   })
 
   // 왜(architecture §3 "모델 출력의 무검증 실행 금지"): 받을 모양만 받는다 — 샷 id · 바꿀 점은 글, 바꿀 점은 다듬어 길이를 자른다.
