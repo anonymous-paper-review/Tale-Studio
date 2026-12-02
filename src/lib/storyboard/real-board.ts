@@ -3,7 +3,9 @@
 //   실사가 "있는가"는 실사 일괄 서버와 같은 판정(hasStoryboardImage)으로, 콘티 그림이 "있는가"는 러프 보드와 같은 판정(isRoughDrawn)으로 본다 —
 //   화면이 만들 샷으로 센 것과 서버가 그릴 샷이 어긋나지 않게(서버는 실사 있는 샷 · 러프 없는 샷을 건너뛴다).
 //   콘티 그림을 그리는 중인 샷(리드 2026-11-26 — Storyboard 가 빠진 콘티를 이어 그린다)은 [시작]이 빼고 이름을 알리며, 그 카드에만 기다림을 보인다.
-//   약속: tests/writer/real-board.test.ts
+//   Storyboard 화면이 있으면 Writer 콘티는 잠겨 있다(오너 2026-12-02) — 콘티 그림이 없는 샷은 그리러 Writer 로 보내지 않고, 이 화면이 저절로 그린다 ·
+//   이야기가 빈 샷은 그릴 수 없다는 사실만 말한다(w-live 찾은 것 1, 리드 2026-12-02).
+//   약속: tests/writer/real-board.test.ts · tests/writer/storyboard-no-rough.test.ts
 import { activeShotIds, type ActiveJob } from '@/lib/generation-queue'
 import { translate } from '@/lib/i18n/translate'
 import type { AppLocale } from '@/lib/locale'
@@ -100,6 +102,28 @@ export function storyboardCardWait(input: {
 export interface StoryboardBoardShot {
   shotId: string
   roughStoryboard?: RoughStoryboardImage | null
+  /** 샷 이야기(액션) — 비어 있으면 콘티 그림을 그릴 수 없다(서버가 건너뛴다). 모르면(없는 칸) 있는 것으로 본다. */
+  actionDescription?: string | null
+}
+
+/** 이야기가 빈 샷인가 — 글이 있는데 비었을 때만(칸을 모르면 아니다). 콘티 그림을 그릴 수 없다. */
+export function storyMissing(shot: { actionDescription?: string | null }): boolean {
+  return typeof shot.actionDescription === 'string' && !shot.actionDescription.trim()
+}
+
+/** Storyboard 가 그 샷의 콘티 그림을 그리는 중인가 — 큐의 콘티 작업 · 이어 그리기가 보낸 샷, 그리고 이어 그리기가 도는 동안의 빠진 샷(그림 없음 · 이야기 있음).
+ *  서버가 빠진 샷을 고르고 설계하는 동안(10초 남짓)은 작업이 아직 큐에 없다 — 그 사이 카드가 "그림이 없어요"만 보였다(w-live 찾은 것 1). */
+export function storyboardRoughDrawing(input: {
+  jobs: readonly ActiveJob[]
+  pending: Iterable<string>
+  fillRunning: boolean
+  shots: readonly StoryboardBoardShot[]
+}): Set<string> {
+  const ids = roughDrawingShotIds(input.jobs, input.pending)
+  if (input.fillRunning) {
+    for (const shot of input.shots) if (!shot.roughStoryboard && !!shot.actionDescription?.trim()) ids.add(shot.shotId)
+  }
+  return ids
 }
 
 export interface StoryboardStartView {
@@ -107,8 +131,10 @@ export interface StoryboardStartView {
   targets: string[]
   /** 실사가 없고 콘티 그림을 그리는 중이라 [시작]이 빼는 샷(보드 순서) — 다 그리면 다음 [시작]이 넣는다. 옛 콘티가 있어도 바뀌는 중이라 뺀다. */
   roughDrawing: string[]
-  /** 실사도 콘티 그림도 없어 [시작]이 빼는 샷(보드 순서) — Writer 콘티에서 그린다. */
+  /** 실사도 콘티 그림도 없어 [시작]이 빼는 샷(보드 순서) — 이 화면이 저절로 그린다(이야기가 있다). */
   noConti: string[]
+  /** 실사도 콘티 그림도 없고 이야기가 빈 샷(보드 순서) — 그릴 수 없어 뺀다. */
+  noStory: string[]
   /** start = [시작] · stop = 일괄이 돌아 [멈추기] · stopping = 멈춘 판을 정리하는 중 · all-real = 실사가 다 있음 · nothing = 만들 수 있는 것이 없음(콘티 그림 없는 샷만 남음). */
   mode: 'start' | 'stop' | 'stopping' | 'all-real' | 'nothing'
   /** [다음: Director로 →]가 크림 단추인가 — [시작]이 보이면 [시작]이 크림이다(design §1 규칙 2 "크림은 화면에 하나"). */
@@ -126,6 +152,7 @@ export function storyboardStartView(input: {
   const targets: string[] = []
   const roughDrawing: string[] = []
   const noConti: string[] = []
+  const noStory: string[] = []
   let allReal = true
   for (const shot of input.shots) {
     if (realPanelOf(input.realOf(shot.shotId))) continue
@@ -135,7 +162,8 @@ export function storyboardStartView(input: {
       continue
     }
     if (!shot.roughStoryboard || !isRoughDrawn(shot.roughStoryboard)) {
-      noConti.push(shot.shotId)
+      if (storyMissing(shot)) noStory.push(shot.shotId)
+      else noConti.push(shot.shotId)
       continue
     }
     if (!input.drawing.has(shot.shotId)) targets.push(shot.shotId)
@@ -147,7 +175,7 @@ export function storyboardStartView(input: {
       : allReal
         ? 'all-real'
         : 'nothing'
-  return { targets, roughDrawing, noConti, mode, nextIsPrimary: mode !== 'start' }
+  return { targets, roughDrawing, noConti, noStory, mode, nextIsPrimary: mode !== 'start' }
 }
 
 export interface StoryboardRealProgress {
@@ -183,17 +211,31 @@ export function storyboardRealProgress(input: {
 /** 콘티 그림이 없는 샷 이름을 이만큼까지 적고 나머지는 수로 — 넘김 창(lib/writer/board-summary)과 같은 상한. */
 const NO_CONTI_LABEL_LIMIT = 10
 
-/** [시작] 때 콘티 그림이 없어 빠지는 샷 알림(혼자 정한 것 f) — 없으면 null. names = 보드 이름("샷 3"), 그 글의 언어로 지은 것. */
+/** [시작] 때 콘티 그림이 없어 빠지는 샷 알림(혼자 정한 것 f) — 없으면 null. names = 보드 이름("샷 3"), 그 글의 언어로 지은 것.
+ *  그리러 Writer 로 보내지 않는다(Storyboard 가 열리면 콘티는 잠겨 있다) — 콘티 그림은 이 화면이 저절로 그리니 그려지면 다시 누르라고 한다(리드 2026-12-02). */
 export function noContiNotice(locale: AppLocale, names: readonly string[]): string | null {
   if (names.length === 0) return null
   const shots = names.slice(0, NO_CONTI_LABEL_LIMIT).join(', ')
   const more = names.length - NO_CONTI_LABEL_LIMIT
   if (more > 0) {
-    return translate(locale, '{shots} and {count} more have no rough storyboard, so they are left out. Draw them in Writer, then press Start again.', { shots, count: more })
+    return translate(locale, '{shots} and {count} more have no rough storyboards yet, so they are left out. Press Start again once they are drawn.', { shots, count: more })
   }
   return names.length === 1
-    ? translate(locale, '{shots} has no rough storyboard, so it is left out. Draw it in Writer, then press Start again.', { shots })
-    : translate(locale, '{shots} have no rough storyboard, so they are left out. Draw them in Writer, then press Start again.', { shots })
+    ? translate(locale, '{shots} has no rough storyboard yet, so it is left out. Press Start again once it is drawn.', { shots })
+    : translate(locale, '{shots} have no rough storyboards yet, so they are left out. Press Start again once they are drawn.', { shots })
+}
+
+/** [시작] 때 이야기가 빈 샷 알림 — 그릴 수 없어 뺀다(리드 2026-12-02 — 카드와 같은 사실). 없으면 null. 이름 상한은 콘티 없음 알림과 같다. */
+export function noStoryNotice(locale: AppLocale, names: readonly string[]): string | null {
+  if (names.length === 0) return null
+  const shots = names.slice(0, NO_CONTI_LABEL_LIMIT).join(', ')
+  const more = names.length - NO_CONTI_LABEL_LIMIT
+  if (more > 0) {
+    return translate(locale, "{shots} and {count} more have no story, so they can't be drawn and are left out.", { shots, count: more })
+  }
+  return names.length === 1
+    ? translate(locale, "{shots} has no story, so it can't be drawn and is left out.", { shots })
+    : translate(locale, "{shots} have no story, so they can't be drawn and are left out.", { shots })
 }
 
 /** [시작] 때 콘티 그림을 그리는 중이라 빠지는 샷 알림(리드 2026-11-26, (f)와 같은 꼴) — 없으면 null. names = 보드 이름("샷 3"). */

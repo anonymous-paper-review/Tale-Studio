@@ -120,11 +120,14 @@ describe('Storyboard 실사 카드', () => {
     expect(tagOf(card({ picture: storyboardCardPicture(rough, real) }, preview))).not.toMatch(/class="[^"]*\bz-\d/)
   })
 
-  // 왜(혼자 정한 것 f): 콘티 그림이 없으면 실사도 못 만든다 — 빈 칸이 고장처럼 보이지 않게 어디서 그리는지 알린다.
-  it('콘티 그림도 없는 카드는 "콘티 그림이 없어요"와 Writer 에서 그린 뒤 [시작]을 누르라는 안내를 보인다', () => {
+  // 왜(혼자 정한 것 f): 콘티 그림이 없으면 실사도 못 만든다 — 빈 칸이 고장처럼 보이지 않게 어떻게 그려지는지 알린다.
+  //   2026-12-02 이름 · 기대 바꿈(w-live 찾은 것 1 · 리드 — Storyboard 화면이 있으면 Writer 콘티는 잠겨 있어 그리러 Writer 로 보내지 않는다).
+  //   (옛 이름 '콘티 그림도 없는 카드는 "콘티 그림이 없어요"와 Writer 에서 그린 뒤 [시작]을 누르라는 안내를 보인다', 옛 기대 'Writer 콘티에서 그린 뒤 [시작]을 눌러 주세요.')
+  it('콘티 그림도 없는 카드는 "콘티 그림이 없어요"와 이 화면을 열어 두면 저절로 그린다는 안내를 보이고 Writer 로 보내지 않는다', () => {
     const html = card({ picture: storyboardCardPicture(null, null) })
     expect(html).toContain('콘티 그림이 없어요')
-    expect(html).toContain('Writer 콘티에서 그린 뒤 [시작]을 눌러 주세요.')
+    expect(html).toContain('Storyboard 화면을 열어 두면 저절로 그려요.')
+    expect(html).not.toContain('Writer 콘티에서 그린 뒤')
   })
 
   // 왜(오너 S5 · O7 "카드에 로딩창"): 실사를 그리는 동안 화면을 막지 않고 그 카드만 덮는다.
