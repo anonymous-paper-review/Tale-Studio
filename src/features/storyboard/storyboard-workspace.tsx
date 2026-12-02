@@ -40,7 +40,8 @@ export function StoryboardWorkspace() {
         <RealBoardView />
       </div>
       <div aria-hidden={visible !== 'dialogue'} className={visible === 'dialogue' ? cn('flex min-h-0 flex-1 flex-col', slideClass) : 'hidden'}>
-        <DialogueView />
+        {/* 단계는 화면이 정해 넘긴다 — 지금 단계 값은 콘티에서 바로 온 첫 그림에 아직 'conti' 라 잠긴 대사 탭이 깜빡였다(검토 rev-w-lock 낮음 4). */}
+        <DialogueView stage="writer" />
       </div>
     </div>
   )
