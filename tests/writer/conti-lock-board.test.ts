@@ -255,6 +255,16 @@ describe('Storyboard 가 열린 프로젝트의 콘티 보드', () => {
     expect(offerSuggestion).not.toHaveBeenCalledWith(expect.objectContaining({ id: 'conti-brief:p-locked-brief' }))
   })
 
+  // 왜(리드 2026-12-02 "Storyboard 보드의 [+ 샷 추가]는 그대로 — 같은 부품이면 단계로만 갈라라"): 오너는 Storyboard 에서 샷을 더하기를 원한다 —
+  //   잠금은 콘티 화면에만 걸리고, 같은 보드를 Storyboard 주소에 붙이면 Storyboard 가 열려 있어도 잠그지 않는다.
+  it('Storyboard 주소에 붙은 보드는 Storyboard 가 열려 있어도 잠그지 않는다 — 잠금은 콘티 화면에만 걸린다', () => {
+    openConti('p-storyboard-open', 'writer', 'writer', '/studio/writer')
+    const tree = renderBoard('writer')
+    expect(headerOf(tree)?.props.locked).toBeFalsy()
+    expect(headerOf(tree)?.props.tools).toBeTruthy()
+    expect(shotDialogOf(tree)?.props.readOnly).toBeFalsy()
+  })
+
   // 왜: 정상 경로 고정 — Storyboard 가 아직 열리지 않은 콘티는 지금처럼 더하고 고친다.
   it('아직 Storyboard 가 열리지 않은 콘티 보드는 지금처럼 [+ 씬 추가] · [+ 샷 추가] · 카드 연필과 고치는 샷 창을 보인다', () => {
     openConti('p-open-tools', 'artist', 'artist')

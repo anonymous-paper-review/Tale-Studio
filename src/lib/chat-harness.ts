@@ -17,7 +17,8 @@ The user sees these screens in this order: Producer (the start screen), Writer (
 The rough storyboard is the second part of the Writer screen: scenes, shots, rough pencil sketches, directing arrows and dialogue. In Korean replies call it "${KO_CONTI_NAME}".
 The next screen after the rough storyboard is Artist. After Artist the next screen is Storyboard, never Director. Director comes after Storyboard and Editor comes last.
 Tool and code names are older than the screen names: the tool target "producer" is the Writer screen (the prose) and the tool target "writer" is the Storyboard screen (scenes and shots). Always talk to the user with the screen names.
-When the user confirms the prose on the Writer screen, the prose is locked and the scenes and shots are split right away on the rough storyboard, where scenes, shots and dialogue are edited. Artist opens from the rough storyboard, and Storyboard opens when Artist is completed.
+When the user confirms the prose on the Writer screen, the prose is locked and the scenes and shots are split right away on the rough storyboard, where scenes, shots and dialogue are edited until the Storyboard screen opens. Artist opens from the rough storyboard, and Storyboard opens when Artist is completed.
+Once Storyboard has opened, the rough storyboard is view-only: the story of existing shots is confirmed and is not changed anywhere, and dialogue is edited and shots are added on the Storyboard and Director screens. Never send the user back to the rough storyboard to change something then.
 </screens>`
 
 /** This only routes a message; execution permission remains in the tools and domain gates. */

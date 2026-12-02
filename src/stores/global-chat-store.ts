@@ -3853,6 +3853,8 @@ export const useGlobalChatStore = create<GlobalChatState>((set, get) => ({
           ...producerChatContext(),
           // 잠긴 Producer(2026-10-01) — 서버가 모델에 "바꾸지 말 것"을 알린다(최종 방어는 producer-store 가드).
           ...(useProjectStore.getState().producerLocked ? { producerLocked: true } : {}),
+          // Storyboard 가 열려 콘티도 잠겼다(오너 2026-12-02) — 서버의 잠긴 산문 지시문이 "씬 · 샷 · 대사는 콘티에서"라고 하지 않게.
+          ...(useProjectStore.getState().producerLocked && contiLockedAt(useProjectStore.getState().reachedStage) ? { contiLocked: true } : {}),
           // 고정된 그림체(2026-10-09 오너) — 서버가 모델에 다른 스타일을 고르거나 권하지 말라고 알린다(최종 방어는 producer-store 가드).
           ...(styleLockedTurn ? { styleLocked: true } : {}),
           // 넘기기 전 트리트먼트 초안(2026-10-02) — 서버가 모델에 "씬 고치기는 다시 쓰기로 안내할 것"을 알린다.

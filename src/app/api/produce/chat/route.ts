@@ -67,6 +67,7 @@ async function handlePost(req: Request, context: ChatRecoveryContext) {
       preserveScript,
       cardFill,
       producerLocked,
+      contiLocked,
       treatmentDraft,
       answeringProducerQuestion,
       styleLocked,
@@ -164,7 +165,7 @@ async function handlePost(req: Request, context: ChatRecoveryContext) {
     const cardDirective = imageCardFillDirective(cardFill)
     if (cardDirective) contextParts.push(cardDirective)
     // 잠긴 Producer(2026-10-01) — 바꾸자는 제안을 내지 않는다(클라 producer-store 가드가 최종 방어).
-    const lockedDirective = lockedProducerDirective(producerLocked)
+    const lockedDirective = lockedProducerDirective(producerLocked, contiLocked)
     if (lockedDirective) contextParts.push(lockedDirective)
     // 고정된 그림체(2026-10-09 오너) — 다른 스타일을 고르거나 권하지 않는다(클라 producer-store 가드가 최종 방어).
     const fixedStyle = fixedStyleDirective(styleLocked)

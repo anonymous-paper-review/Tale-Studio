@@ -21,6 +21,8 @@ import { useLocaleStore } from '@/stores/locale-store'
 import { useWriterStore } from '@/stores/writer-store'
 import { resetActionGuard } from '@/lib/action-guard'
 import { contiChatInput } from '@/lib/writer/conti-lock'
+import { CHAT_AGENT_GUIDE } from '@/lib/chat-harness'
+import { lockedProducerDirective } from '@/app/api/produce/chat/preserve-context'
 import { translate } from '@/lib/i18n/translate'
 import type { ProjectSettings, Shot } from '@/types'
 
@@ -121,5 +123,40 @@ describe('Writer 콘티가 잠긴 뒤 잠긴 Producer 채팅의 답', () => {
     useProjectStore.setState({ reachedStage: 'artist' })
     await useGlobalChatStore.getState().sendMessage('장르를 코미디로 바꿔줘')
     expect(lastReply()).toContain('장면과 대사는 Writer에서')
+  })
+
+  // 왜: 질문 답은 모델이 쓴다 — 서버가 모델에게 주는 잠긴 산문 지시문이 "씬 · 샷 · 대사는 콘티에서 고친다"고 하지 않으려면 콘티가 잠겼는지 알아야 한다.
+  it('잠긴 Producer 채팅 요청에는 Storyboard 가 열려 콘티가 잠겼는지도 함께 보낸다', async () => {
+    const body = () => JSON.parse(String((fetchMock.mock.calls.filter(([url]) => String(url) === '/api/produce/chat').at(-1)?.[1] as RequestInit).body))
+    await useGlobalChatStore.getState().sendMessage('지금 장르가 뭐야?')
+    expect(body()).toMatchObject({ producerLocked: true, contiLocked: true })
+    useProjectStore.setState({ reachedStage: 'artist' })
+    await useGlobalChatStore.getState().sendMessage('지금 장르가 뭐야?')
+    expect(body().contiLocked).toBeUndefined()
+  })
+})
+
+describe('채팅 AI 에게 주는 콘티 잠금 안내', () => {
+  // 왜(w-chat 알림 2026-12-02): 모든 채팅이 받는 화면 안내가 "콘티에서 씬 · 샷 · 대사를 고친다"고만 하면, Storyboard 가 열린 뒤에도 AI 가 콘티로 보낸다.
+  it('채팅 지시문은 Storyboard 가 열리면 콘티는 보기만 되고 대사 고치기 · 샷 더하기는 Storyboard · Director 에서 한다고 말한다', () => {
+    expect(CHAT_AGENT_GUIDE).toContain('where scenes, shots and dialogue are edited until the Storyboard screen opens')
+    expect(CHAT_AGENT_GUIDE).toContain('Once Storyboard has opened, the rough storyboard is view-only')
+    expect(CHAT_AGENT_GUIDE).toContain('dialogue is edited and shots are added on the Storyboard and Director screens')
+  })
+
+  // 왜: Storyboard 까지 연 프로젝트의 산문 화면 채팅이 "씬 · 샷 · 대사는 아직 콘티에서 고칠 수 있다"고 답하면 거짓이다.
+  it('Storyboard 까지 연 프로젝트의 잠긴 씬 스토리 채팅 지시문은 콘티에서 고칠 수 있다고 하지 않고 대사는 Storyboard · Director 에서 고친다고 말한다', () => {
+    const directive = lockedProducerDirective(true, true) ?? ''
+    expect(directive).toContain('[Locked Producer]')
+    expect(directive).not.toContain('can still be edited on the rough storyboard of the Writer screen')
+    expect(directive).toContain('the rough storyboard is confirmed too and can only be viewed')
+    expect(directive).toContain('dialogue can still be edited on the Storyboard and Director screens')
+  })
+
+  // 왜: 정상 경로 고정 — Storyboard 가 열리기 전 잠긴 산문 지시문은 지금처럼 콘티에서 고친다고 말한다(옛 요청 · 다른 길은 표시가 없다).
+  it('아직 Storyboard 가 열리지 않은 잠긴 씬 스토리 채팅 지시문은 지금처럼 씬 · 샷 · 대사를 콘티에서 고친다고 말한다', () => {
+    for (const contiLocked of [false, undefined, 'true']) {
+      expect(lockedProducerDirective(true, contiLocked), String(contiLocked)).toContain('scenes, shots and dialogue can still be edited on the rough storyboard of the Writer screen')
+    }
   })
 })
