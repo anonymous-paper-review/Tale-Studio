@@ -43,7 +43,7 @@ import { useBoardUiStore } from '@/features/writer/board-ui-store'
 import { boardStageOf, type BoardStage } from '@/lib/writer/board-stage'
 import { ContiSplitStart } from '@/features/writer/conti-split-start'
 import { STAGE_PERSONA } from '@/lib/lumi'
-import { stageIndex } from '@/lib/stage-gate'
+import { contiLockedAt, stageIndex } from '@/lib/stage-gate'
 import { SHOT_TYPE_DESCRIPTIONS } from '@/features/writer/shot-type-info'
 import { handOverToDirector } from '@/features/writer/storyboard-director'
 import { StoryboardDirectorDialog } from '@/features/writer/storyboard-director-dialog'
@@ -284,6 +284,10 @@ export function RoughStoryboardView({ stage, artistFill = false }: { stage?: Boa
   // 이미 수락된 핸드오프는 다시 권하지 않는다(#handoff-once 2026-08-12) — 진실은 DB 의
   //   reachedStage(projects.current_stage). 탭 왕복·새로고침마다 "다음 단계" 문구가 반복되던 문제.
   const reachedStage = useProjectStore((s) => s.reachedStage)
+  // Storyboard 가 열린 프로젝트의 콘티는 보기만 된다(오너 2026-12-02 "storyboard 넘어오면 writer에서 수정 못 하게 막아줘. (producer가 잠긴 것처럼)") —
+  //   씬 · 샷 더하기 · 카드 연필 · 고치는 샷 창 · 다시 그리기 요청 · 고칠 곳을 묻는 첫 안내가 없다. 카드를 누르면 보기만 되는 샷 창.
+  //   그림이 없는 샷 채우기([다시 시도] · [패널 생성] · [빠진 패널 그리기])는 내용을 바꾸지 않아 남긴다(Producer 잠금의 [다시 시도]와 같다, 혼자 정한 것).
+  const locked = boardStage === 'conti' && contiLockedAt(reachedStage)
 
   // 러프보드 완주 → artist 빈 인물(오픈캐스트)·배경 이미지를 백그라운드로 채운다
   //   (#writer-to-artist-backfill 2026-08-12). 유저가 artist 탭에 도착했을 때 이미 그림이
@@ -797,12 +801,14 @@ export function RoughStoryboardView({ stage, artistFill = false }: { stage?: Boa
   const cardDrawing = useBoardUiStore((s) => s.cardDrawing)
   useEffect(() => {
     if (!roughRedrawRequest || pumpActive || quietPump || !projectId) return
+    // 잠긴 콘티(Storyboard 가 열림)는 다시 그리지 않는다 — 요청은 채팅 카드 · 고치는 창에서만 오고, 둘 다 잠긴 콘티에는 없다(지킴이).
+    if (locked) return
     const shotIds = useBoardUiStore.getState().takeRoughRedraw(projectId)
     if (!shotIds) return
     // 실제로 그리기 시작할 때 채팅 카드를 내린다(2026-11-02 리뷰 L7) — 그 전에 보드를 떠나면 카드는 남아 다시 누를 수 있다.
     useGlobalChatStore.getState().settleRoughRedraw(projectId, shotIds)
     void drawShots(shotIds)
-  }, [roughRedrawRequest, pumpActive, quietPump, projectId, drawShots])
+  }, [roughRedrawRequest, pumpActive, quietPump, projectId, drawShots, locked])
 
   const running = !!(
     status?.started &&
@@ -904,7 +910,7 @@ export function RoughStoryboardView({ stage, artistFill = false }: { stage?: Boa
   const busyOpen = busy.open
   useEffect(() => {
     if (!projectId || !chatHistoryLoaded || briefedRef.current) return
-    if (!hasShots || busyOpen) return
+    if (!hasShots || busyOpen || locked) return
     const sceneCount = sceneManifest?.scenes.length ?? 0
     if (sceneCount === 0) return
     if (chatMessages.some((m) => m.stage === boardStage)) return
@@ -916,14 +922,14 @@ export function RoughStoryboardView({ stage, artistFill = false }: { stage?: Boa
       action: null,
       content: storyboardBriefing(locale, { sceneCount, shotCount: shots.length }),
     })
-  }, [projectId, sceneManifest, shots.length, hasShots, boardStage, busyOpen, chatMessages, chatHistoryLoaded, offerSuggestion, locale])
+  }, [projectId, sceneManifest, shots.length, hasShots, boardStage, locked, busyOpen, chatMessages, chatHistoryLoaded, offerSuggestion, locale])
   // 제목 아래 설명문은 제거(#c2 2026-07-14) — 카드 사용법은 첫 진입 브리핑 채팅이 안내한다.
   // 트리트먼트·대사 탭과 같은 자리의 도움말(#c4 2026-08-03) — 헤더 아래 한 줄.
   const headerDescription = t(
     'Rough storyboard: click a card to review, edit, or regenerate; click a scene name to collapse it',
   )
   // v3 도구 줄(시안 S1) — 탭 옆 [+ 씬 추가] · [+ 샷 추가] 알약. 샷 추가는 어디에 더할지 고르는 [+ 샷 추가] 창을 씬 없이 연다(씬 머리의 것은 그 씬으로 연다).
-  const storyboardTools = hasShots ? (
+  const storyboardTools = hasShots && !locked ? (
     <>
       <Button
         size="sm"
@@ -1169,7 +1175,7 @@ export function RoughStoryboardView({ stage, artistFill = false }: { stage?: Boa
     const splitInArtist = boardStage === 'conti' && stageIndex(reachedStage) >= stageIndex('artist') && status?.draft === true
     return (
       <div className="flex min-h-0 flex-1 flex-col">
-        <WriterHeader description={headerDescription} />
+        <WriterHeader description={headerDescription} locked={locked} />
         {busy.open ? (
           <div className="flex-1" aria-hidden />
         ) : (
@@ -1233,7 +1239,7 @@ export function RoughStoryboardView({ stage, artistFill = false }: { stage?: Boa
 
   return (
     <div className="flex min-h-0 flex-1 flex-col">
-      <WriterHeader description={headerDescription} tools={storyboardTools} actions={storyboardActions} />
+      <WriterHeader description={headerDescription} tools={storyboardTools} actions={storyboardActions} locked={locked} />
       <div role="status" aria-label={t('Rough storyboard progress')} className="flex shrink-0 flex-wrap items-center gap-x-4 gap-y-1 px-7 pt-3 font-num text-meta tabular-nums text-subtle-foreground">
         <span className="font-medium text-muted-foreground">{boardTotalText(t, roughProgress.total)}</span>
         <span>{t('Completed')} {roughProgress.completed}</span>
@@ -1292,17 +1298,19 @@ export function RoughStoryboardView({ stage, artistFill = false }: { stage?: Boa
                       <span className="shrink-0 tabular-nums">{sceneSummary ? `· ${sceneStatsText}` : sceneStatsText}</span>
                     </span>
                   </button>
-                  <Button
-                    size="sm"
-                    variant="secondary"
-                    className="shrink-0 rounded-full px-3.5"
-                    onClick={() =>
-                      setAddDialog({ mode: 'shot', contextSceneId: scene.sceneId })
-                    }
-                  >
-                    <Plus className="size-3.5" />
-                    {t('Add shot')}
-                  </Button>
+                  {locked ? null : (
+                    <Button
+                      size="sm"
+                      variant="secondary"
+                      className="shrink-0 rounded-full px-3.5"
+                      onClick={() =>
+                        setAddDialog({ mode: 'shot', contextSceneId: scene.sceneId })
+                      }
+                    >
+                      <Plus className="size-3.5" />
+                      {t('Add shot')}
+                    </Button>
+                  )}
                 </div>
 
                 {/* 접힘 애니메이션 — 항상 마운트 + grid-rows 0fr↔1fr (인물 상세와 동일 패턴) */}
@@ -1320,7 +1328,7 @@ export function RoughStoryboardView({ stage, artistFill = false }: { stage?: Boa
                   className="grid gap-3 p-0.5"
                   style={{ gridTemplateColumns: `repeat(${cols}, minmax(0, 1fr))` }}
                 >
-                  {sceneShots.length === 0 && (
+                  {sceneShots.length === 0 && !locked && (
                     <button
                       type="button"
                       onClick={() =>
@@ -1374,19 +1382,21 @@ export function RoughStoryboardView({ stage, artistFill = false }: { stage?: Boa
                           <span className="font-num text-meta font-medium tabular-nums text-subtle-foreground">
                             {t('{seconds}s', { seconds: shot.durationSeconds })}
                           </span>
-                          <Button
-                            size="icon-xs"
-                            variant="ghost"
-                            className="ml-auto text-subtle-foreground"
-                            aria-label={t('{label} · edit', { label: shotLabel })}
-                            title={t('{label} · edit', { label: shotLabel })}
-                            onClick={(e) => {
-                              e.stopPropagation()
-                              openDetail(shot.shotId)
-                            }}
-                          >
-                            <MoreHorizontal />
-                          </Button>
+                          {locked ? null : (
+                            <Button
+                              size="icon-xs"
+                              variant="ghost"
+                              className="ml-auto text-subtle-foreground"
+                              aria-label={t('{label} · edit', { label: shotLabel })}
+                              title={t('{label} · edit', { label: shotLabel })}
+                              onClick={(e) => {
+                                e.stopPropagation()
+                                openDetail(shot.shotId)
+                              }}
+                            >
+                              <MoreHorizontal />
+                            </Button>
+                          )}
                         </div>
                         {/* 그림 — 한 칸에서 시작 · 연출 · 끝 세 장을 돌려 본다(오너 결정 5, 시안의 두 장 나란히는 안 한다).
                             지금 보이는 장에 이름표(시안 "시작 · 연출")를 붙인다. sizeToImage(#fit-tight): 상자가 그림 비율을 따라가 좌우 띠 없이 전부 보인다.
@@ -1569,12 +1579,13 @@ export function RoughStoryboardView({ stage, artistFill = false }: { stage?: Boa
         panel={detailPanel}
         // 그리는 중인 카드 — 창은 열리지만 다시 그리는 단추가 꺼진다(W5).
         drawing={!!detailShotId && jobOf(detailShotId)?.status === 'generating'}
+        readOnly={locked}
         onOpenChange={(open) => {
           if (!open) setDetailShotId(null)
         }}
       />
 
-      {addDialog && (
+      {addDialog && !locked && (
         <AddItemDialog
           open={!!addDialog}
           mode={addDialog.mode}

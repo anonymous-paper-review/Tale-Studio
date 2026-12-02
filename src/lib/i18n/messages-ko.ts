@@ -591,14 +591,22 @@ export const KO: Record<string, string> = {
   'Dialogue generation failed ({status})': '대사 생성 실패 ({status})',
   'Dialogue generation failed.': '대사 생성에 실패했습니다.',
   'Dialogue viewer: select a character to highlight only their lines. Click a line to edit it right here': '대사 뷰어: 인물을 선택하면 그 인물의 대사만 강조돼요. 대사를 누르면 그 자리에서 고칠 수 있어요',
+  // Storyboard 가 열린 프로젝트의 Writer 콘티는 보기만 된다(오너 2026-12-02 "storyboard 넘어오면 writer에서 수정 못 하게 막아줘. (producer가 잠긴 것처럼)") —
+  //   머리 안내 · 대사 탭 안내 · 샷 창 · 채팅 입력 자리 글 · 채팅 답 · 잠긴 Producer 답(콘티가 잠긴 뒤).
+  'Dialogue viewer: select a character to highlight only their lines.': '대사 뷰어: 인물을 선택하면 그 인물의 대사만 강조돼요.',
+  'This project has moved on to Storyboard, so the rough storyboard is confirmed. You can view and export it, but not change it. Edit dialogue and add shots in Storyboard or Director.': 'Storyboard로 넘어와서 콘티가 확정됐어요. 보고 내보낼 수는 있지만 고칠 수는 없어요. 대사 고치기 · 샷 더하기는 Storyboard나 Director에서 해요.',
+  'The rough storyboard is confirmed, so you can view this shot but not change it.': '콘티가 확정돼서 이 샷은 보기만 할 수 있어요.',
+  'The rough storyboard is confirmed. Edit dialogue and add shots in the Storyboard chat.': '확정된 콘티예요. 대사 고치기 · 샷 더하기는 Storyboard 채팅에서 해요.',
+  "The rough storyboard was confirmed when the project moved on to Storyboard, so I didn't change anything. Edit dialogue and add shots in Storyboard or Director.": 'Storyboard로 넘어오면서 콘티가 확정돼서 여기서는 아무것도 바꾸지 않았어요. 대사 고치기 · 샷 더하기는 Storyboard나 Director에서 해요.',
+  "Producer was confirmed when it went to Writer, so I didn't change it. To change it, start a new project. You can still edit dialogue in Storyboard and Director, and character and background pictures in Artist.": 'Producer는 Writer로 넘기면서 확정돼서 바꾸지 않았어요. 바꾸려면 새 프로젝트를 만들어 주세요. 대사는 Storyboard와 Director에서, 인물과 배경 그림은 Artist에서 고칠 수 있어요.',
   // 대사 줄 바로 고치기(2026-11-02 오너 "탭 안에서 바로 고치기")
   'Edit line {line} of shot {shot} ({speaker})': '샷 {shot}의 대사 {line} ({speaker}) 고치기',
   'Open the editor for shot {shot}': '샷 {shot} 고치기 창 열기',
   'Could not save the line. Save it again or undo the change.': '대사를 저장하지 못했어요. 다시 저장하거나 되돌려 주세요.',
   'Save again': '다시 저장',
   'Empty lines are not saved. To delete a line, open the shot editor with the pencil button.': '빈 대사는 저장하지 않아요. 줄을 지우려면 연필 단추로 샷 고치기 창을 여세요.',
-  // Storyboard 대사 탭 · 두 샷 팝업은 연필이 줄을 못 지운다 — 줄 지우기는 채팅이나 Writer 콘티(오너 Q1 — 틀린 안내 바로잡기).
-  "Empty lines are not saved. To delete a line, use the chat or Writer's rough storyboard.": '빈 대사는 저장하지 않아요. 줄을 지우려면 채팅이나 Writer 콘티에서 지워요.',
+  // Storyboard 대사 탭 · 두 샷 팝업은 연필이 줄을 못 지운다 — 줄 지우기는 채팅(오너 Q1 — 틀린 안내 바로잡기 · 2026-12-02 Storyboard 가 열리면 Writer 콘티는 보기만).
+  'Empty lines are not saved. To delete a line, use the chat.': '빈 대사는 저장하지 않아요. 줄을 지우려면 채팅에서 지워요.',
   'This line changed while you were editing. Click it to edit again.': '고치는 동안 이 대사가 바뀌었어요. 다시 눌러 고쳐 주세요.',
   // 창(대사 탭 · 샷 팝업)을 닫을 때 저장 못 한 줄은 저장된 글로 되돌린다(검토 rev-flow-2-4 낮음 2).
   'The line could not be saved, so it went back to the saved text.': '대사를 저장하지 못해 저장된 글로 되돌렸어요.',
@@ -1754,12 +1762,13 @@ export const KO: Record<string, string> = {
   'Scene length': '씬 길이',
   'Shot size': '샷 크기',
   'No dialogue': '대사 없음',
-  // 샷 팝업의 대사 칸 안내(오너 2026-11-27 P1 · Q1 "추천대로") — 줄을 누르면 여기서 바로 고치고, 말하는 사람 · 줄 더하기 · 빼기 · 넣기는 채팅이나 Writer 콘티.
+  // 샷 팝업의 대사 칸 안내(오너 2026-11-27 P1 · Q1 "추천대로") — 줄을 누르면 여기서 바로 고치고, 말하는 사람 · 줄 더하기 · 빼기 · 넣기는 채팅.
+  //   (2026-12-02: Storyboard 가 열리면 Writer 콘티는 보기만 — 예전 "채팅이나 Writer 콘티"에서 Writer 를 뺐다.)
   //   Director 상세는 고친 대사가 새로 만드는 영상부터 들어간다는 것도. 대사를 아직 못 읽었으면 "대사 없음" 대신(검토 rev-flow-2-2 1번).
-  "Click a line to edit it here. To change who speaks or to add or delete lines, use the chat or Writer's rough storyboard.": '줄을 누르면 여기서 바로 고쳐요. 말하는 사람 · 줄 더하기 · 빼기는 채팅이나 Writer 콘티에서 해요.',
-  "To add dialogue, use the chat or Writer's rough storyboard.": '대사는 채팅이나 Writer 콘티에서 넣어요.',
-  "Click a line to edit it here. To change who speaks or to add or delete lines, use the chat or Writer's rough storyboard. New videos use the edited dialogue.": '줄을 누르면 여기서 바로 고쳐요. 말하는 사람 · 줄 더하기 · 빼기는 채팅이나 Writer 콘티에서 해요. 고친 대사는 새로 만드는 영상부터 들어가요.',
-  "To add dialogue, use the chat or Writer's rough storyboard. New videos use the added dialogue.": '대사는 채팅이나 Writer 콘티에서 넣어요. 넣은 대사는 새로 만드는 영상부터 들어가요.',
+  'Click a line to edit it here. To change who speaks or to add or delete lines, use the chat.': '줄을 누르면 여기서 바로 고쳐요. 말하는 사람 · 줄 더하기 · 빼기는 채팅에서 해요.',
+  'To add dialogue, use the chat.': '대사는 채팅에서 넣어요.',
+  'Click a line to edit it here. To change who speaks or to add or delete lines, use the chat. New videos use the edited dialogue.': '줄을 누르면 여기서 바로 고쳐요. 말하는 사람 · 줄 더하기 · 빼기는 채팅에서 해요. 고친 대사는 새로 만드는 영상부터 들어가요.',
+  'To add dialogue, use the chat. New videos use the added dialogue.': '대사는 채팅에서 넣어요. 넣은 대사는 새로 만드는 영상부터 들어가요.',
   'Edit dialogue line {line} ({speaker})': '대사 {line} ({speaker}) 고치기',
   'Loading the dialogue…': '대사를 불러오는 중…',
   "Couldn't load the dialogue.": '대사를 불러오지 못했어요.',
@@ -3742,9 +3751,10 @@ export const KO: Record<string, string> = {
   'Splitting into scenes and shots. This can take a few minutes. The screen and chat stay locked until the split is done, then each card draws its rough sketch.': '씬 · 샷을 나누고 있어요. 몇 분 걸릴 수 있어요. 나누기가 끝날 때까지 화면과 채팅은 잠기고, 그 뒤 카드마다 콘티 그림을 그려요.',
   'Draw the rough sketches': '콘티 그림 그리기',
   'Turn the rough sketches into real images · {count} · No Takes used': '콘티 그림 {count}장을 실사 그림으로 바꿔요 · Takes 안 써요',
-  // 샷 상세(카드를 누르면) — 고치기는 채팅으로(O7), 이야기 · 대사는 Writer 콘티에서(실사 화살표는 상세의 [화살표 고치기] — 오너 2026-11-27 N4b).
+  // 샷 상세(카드를 누르면) — 고치기는 채팅으로(O7), 실사 화살표는 상세의 [화살표 고치기](오너 2026-11-27 N4b), 대사는 대사 칸 · 채팅(Q1).
+  //   샷 이야기는 Storyboard 로 넘어오면서 확정이다(2026-12-02 — Writer 콘티는 보기만, 예전 '이야기는 Writer 콘티에서 고쳐요.').
   'This shot is being drawn. You can change it when it is done.': '이 샷을 그리는 중이에요. 다 그린 뒤 고칠 수 있어요.',
-  'Fix the story in Writer.': '이야기는 Writer 콘티에서 고쳐요.',
+  'The shot story was confirmed when it came to Storyboard.': '샷 이야기는 Storyboard로 넘어오면서 확정됐어요.',
   // 채팅이 실사를 다시 그리라고 했는데 맡기지 못했을 때(채팅 한 줄).
   "Couldn't find the shot to draw. Ask again with the shot name.": '그릴 샷을 찾지 못했어요. 샷 이름으로 다시 부탁해 주세요.',
   '{shot} is being drawn right now. Ask again when it is done.': '{shot}은(는) 지금 그리는 중이에요. 다 그린 뒤 다시 부탁해 주세요.',

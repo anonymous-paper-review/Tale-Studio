@@ -66,7 +66,8 @@ import { paragraphLabel } from '@/lib/prose/paragraph-pick'
 import { styleReturnCard, styleReturnRequest, versionStyleLabel } from '@/lib/artist/style-versions'
 import { artistPropContextLines } from '@/lib/artist/props'
 import { styleAnchorName } from '@/lib/style-anchor-name'
-import { stageIndex } from '@/lib/stage-gate'
+import { contiLockedAt, stageIndex } from '@/lib/stage-gate'
+import { contiChatLocked } from '@/lib/writer/conti-lock'
 import { useArtistVersionStore } from '@/stores/artist-version-store'
 import { useWriterRoomStore } from '@/stores/writer-room-store'
 import { restartWriterStatus } from '@/lib/writer/use-writer-status'
@@ -127,6 +128,17 @@ import {
   HANDOFF_INVITE_NAVIGATE_MS,
   isBoardStage,
 } from '@/lib/constants'
+
+/** 잠긴 Producer 에 바꿔 달라고 했을 때의 답(2026-10-01 오너 "잠금을 풀 수 없게 해줘"). Storyboard 가 열려 Writer 콘티가 잠긴 뒤에는
+ *  "장면과 대사는 Writer 에서"가 거짓이라 대사는 Storyboard · Director 에서 고친다고 한다(오너 2026-12-02 Writer 잠금 — 그 전에는 지금 말 그대로). */
+function producerLockedReply(): string {
+  return translate(
+    contentLocale(),
+    contiLockedAt(useProjectStore.getState().reachedStage)
+      ? "Producer was confirmed when it went to Writer, so I didn't change it. To change it, start a new project. You can still edit dialogue in Storyboard and Director, and character and background pictures in Artist."
+      : "Producer was confirmed when it went to Writer, so I didn't change it. To change it, start a new project. You can still edit scenes and dialogue in Writer, and character and background pictures in Artist.",
+  )
+}
 
 export interface GlobalChatMessage {
   id: string
@@ -3046,6 +3058,15 @@ export const useGlobalChatStore = create<GlobalChatState>((set, get) => ({
 
     const stage = opts?.stageOverride ?? useProjectStore.getState().currentStage
     const projectId = useProjectStore.getState().projectId
+    // Storyboard 가 열린 프로젝트의 Writer 콘티 채팅은 아무것도 바꾸지 않는다(오너 2026-12-02 "storyboard 넘어오면 writer에서 수정 못 하게 막아줘") —
+    //   모델로 보내지 않고 어디서 고치는지 알린다. 입력도 잠겨 있다(global-chat · lib/writer/conti-lock) — 여기는 입력 밖에서 들어온 말까지 막는다.
+    //   머리 [Artist로 가기] 같은 넘김은 그대로다.
+    if (contiChatLocked(stage, useProjectStore.getState().reachedStage) && !opts?.consentedHandoff) {
+      if (!opts?.silentUser) {
+        get().appendLocalExchange('conti', trimmed, translate(contentLocale(), "The rough storyboard was confirmed when the project moved on to Storyboard, so I didn't change anything. Edit dialogue and add shots in Storyboard or Director."))
+      }
+      return
+    }
     // 고정된 그림체(2026-10-09 오너) — 이 턴에 스타일을 바꾸자는 결과가 와도 바꾸지 않고 그렇다고 답한다.
     const styleLockedTurn = stage === 'producer' && useProducerStore.getState().customStyleAnchor?.locked === true
     const history = get().messages
@@ -4286,10 +4307,7 @@ export const useGlobalChatStore = create<GlobalChatState>((set, get) => ({
       // 잠긴 Producer 에 바꿔 달라고 했을 때의 답(2026-10-01 오너 "잠금을 풀 수 없게 해줘"). 바꾸면서 넘겨 달라는 말(뒤늦게 확정되는
       //   답)도 같은 문장이어야 하므로 확정 전 사본(replyBeforeReceipt)보다 먼저 정한다.
       const lockedReply = producerLockedTurn && (lockedChangeAttempt || toolOutcomes.some((o) => o.call.name === 'edit_project' && o.result.reason === 'producer_locked'))
-        ? translate(
-            contentLocale(),
-            "Producer was confirmed when it went to Writer, so I didn't change it. To change it, start a new project. You can still edit scenes and dialogue in Writer, and character and background pictures in Artist.",
-          )
+        ? producerLockedReply()
         : null
       if (lockedReply) reply = lockedReply
       // 고정된 그림체에 스타일을 바꾸자는 결과가 왔다 — 바꾸지 않았으니 모델 답("바꿨어요") 대신 바꿀 수 없다고 답한다.
@@ -5798,7 +5816,7 @@ export const useGlobalChatStore = create<GlobalChatState>((set, get) => ({
       }
       // 잠기기 전에 떠 있던 Producer 변경 카드를 잠긴 뒤 승인한 경우(2026-10-01) — 저장 실패가 아니라 잠금을 알린다.
       if ((proposal.kind === 'producerPreserveScript' || proposal.kind === 'producerSourcePatch') && useProjectStore.getState().producerLocked) {
-        speak(translate(contentLocale(), "Producer was confirmed when it went to Writer, so I didn't change it. To change it, start a new project. You can still edit scenes and dialogue in Writer, and character and background pictures in Artist."))
+        speak(producerLockedReply())
         patchTrace({ skippedCount: 1, pendingProposal: false })
         return false
       }

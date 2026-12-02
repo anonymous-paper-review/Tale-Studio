@@ -22,6 +22,7 @@ import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from '@/comp
 import { WriterHeader } from '@/features/writer/writer-header'
 import { useBoardUiStore } from '@/features/writer/board-ui-store'
 import { boardStageOf, type BoardStage } from '@/lib/writer/board-stage'
+import { contiLockedAt } from '@/lib/stage-gate'
 import { DialogueLineRow } from '@/features/writer/dialogue-line-row'
 import { useDialogueLineEdits } from '@/features/writer/use-dialogue-line-edits'
 import { useGuardedAction } from '@/hooks/use-guarded-action'
@@ -60,6 +61,10 @@ export function DialogueView({ stage }: { stage?: BoardStage } = {}) {
   // 이 탭이 붙은 보드 단계 — 작업 공간이 화면 주소로 정해 넘긴다(보드와 같은 규칙, 검토 rev-flow 1번). 주소 없이 그린 때(시험)만 지금 단계 값.
   const storeBoardStage = useProjectStore((s) => boardStageOf(s.currentStage))
   const boardStage = stage ?? storeBoardStage
+  // Storyboard 가 열린 프로젝트의 콘티 대사 탭은 읽기만 된다(오너 2026-12-02 "storyboard 넘어오면 writer에서 수정 못 하게 막아줘") —
+  //   줄 바로 고치기 · 연필 · [대사 생성]이 없다. 대사는 Storyboard 대사 탭 · 두 팝업 · 채팅에서 고친다(같은 부품을 쓰는 Storyboard 탭은 그대로).
+  const reachedStage = useProjectStore((s) => s.reachedStage)
+  const locked = boardStage === 'conti' && contiLockedAt(reachedStage)
   const t = useT()
   // 씬 · 샷 이름은 화면 언어(오너 2026-11-14 답 7).
   const locale = useLocaleStore((s) => s.locale)
@@ -165,7 +170,7 @@ export function DialogueView({ stage }: { stage?: BoardStage } = {}) {
   // ── 대사 줄 바로 고치기 ── 고치는 차례 · 알림 · 포커스는 공용 훅(두 팝업과 같다, 오너 Q1). 빈 줄 알림은 이 탭이 붙은 화면대로(콘티 · Storyboard).
   const lineEdits = useDialogueLineEdits(boardStage === 'conti' ? 'conti' : 'storyboard')
   const startEdit = (shotId: string, index: number, line: DialogueLine) => {
-    if (generate.locked) return
+    if (generate.locked || locked) return
     lineEdits.start(shotId, index, line)
   }
 
@@ -181,7 +186,8 @@ export function DialogueView({ stage }: { stage?: BoardStage } = {}) {
   return (
     <div className="flex h-full flex-col">
       <WriterHeader
-        description={t('Dialogue viewer: select a character to highlight only their lines. Click a line to edit it right here')}
+        description={locked ? t('Dialogue viewer: select a character to highlight only their lines.') : t('Dialogue viewer: select a character to highlight only their lines. Click a line to edit it right here')}
+        locked={locked}
       />
 
       {/* 인물 칩 + 생성 버튼 */}
@@ -212,36 +218,38 @@ export function DialogueView({ stage }: { stage?: BoardStage } = {}) {
           <span className="text-caption text-subtle-foreground">{t('No dialogue yet')}</span>
         )}
 
-        <div className="ml-auto flex items-center gap-2">
-          {confirming && !generating && (
-            <span className="text-caption text-subtle-foreground">
-              {t('This rewrites the existing {count} dialogue lines. Press again to run', {
-                count: totalLines,
-              })}
-            </span>
-          )}
-          <Button
-            size="sm"
-            variant="secondary"
-            onClick={onGenerateClick}
-            disabled={generate.locked || !projectId}
-            className={cn(
-              'rounded-full px-3.5',
-              confirming && 'bg-destructive/10 text-destructive hover:bg-destructive/15',
+        {locked ? null : (
+          <div className="ml-auto flex items-center gap-2">
+            {confirming && !generating && (
+              <span className="text-caption text-subtle-foreground">
+                {t('This rewrites the existing {count} dialogue lines. Press again to run', {
+                  count: totalLines,
+                })}
+              </span>
             )}
-          >
-            {generate.locked ? (
-              <Loader2 className="size-3.5 animate-spin" />
-            ) : (
-              <RefreshCw className="size-3.5" />
-            )}
-            {generate.locked
-              ? t('Writing dialogue… (1-2 min)')
-              : totalLines > 0
-                ? t('Regenerate dialogue')
-                : t('Generate dialogue')}
-          </Button>
-        </div>
+            <Button
+              size="sm"
+              variant="secondary"
+              onClick={onGenerateClick}
+              disabled={generate.locked || !projectId}
+              className={cn(
+                'rounded-full px-3.5',
+                confirming && 'bg-destructive/10 text-destructive hover:bg-destructive/15',
+              )}
+            >
+              {generate.locked ? (
+                <Loader2 className="size-3.5 animate-spin" />
+              ) : (
+                <RefreshCw className="size-3.5" />
+              )}
+              {generate.locked
+                ? t('Writing dialogue… (1-2 min)')
+                : totalLines > 0
+                  ? t('Regenerate dialogue')
+                  : t('Generate dialogue')}
+            </Button>
+          </div>
+        )}
       </div>
       {error && (
         <p className="mx-7 mt-2 rounded-lg bg-destructive/10 px-3 py-1.5 text-caption text-destructive">{error}</p>
@@ -296,20 +304,22 @@ export function DialogueView({ stage }: { stage?: BoardStage } = {}) {
                               </span>
                               {resolveEntityNames(shot.actionDescription, entityNames)}
                             </p>
-                            <Tooltip>
-                              <TooltipTrigger asChild>
-                                <Button
-                                  size="icon-xs"
-                                  variant="ghost"
-                                  aria-label={editShotLabel}
-                                  className="mt-0.5 text-subtle-foreground"
-                                  onClick={() => useBoardUiStore.getState().setShotEditId(shot.shotId)}
-                                >
-                                  <Pencil />
-                                </Button>
-                              </TooltipTrigger>
-                              <TooltipContent>{editShotLabel}</TooltipContent>
-                            </Tooltip>
+                            {locked ? null : (
+                              <Tooltip>
+                                <TooltipTrigger asChild>
+                                  <Button
+                                    size="icon-xs"
+                                    variant="ghost"
+                                    aria-label={editShotLabel}
+                                    className="mt-0.5 text-subtle-foreground"
+                                    onClick={() => useBoardUiStore.getState().setShotEditId(shot.shotId)}
+                                  >
+                                    <Pencil />
+                                  </Button>
+                                </TooltipTrigger>
+                                <TooltipContent>{editShotLabel}</TooltipContent>
+                              </Tooltip>
+                            )}
                           </div>
                           {lines.length > 0 && (
                             <div className="mt-1 flex flex-col gap-1 pl-4">
@@ -346,6 +356,7 @@ export function DialogueView({ stage }: { stage?: BoardStage } = {}) {
                                     label={t('Edit line {line} of shot {shot} ({speaker})', { line: i + 1, shot: shotNo, speaker: speakerName })}
                                     state={lineEdits.lineState(key, (text) => resolveEntityNames(text, entityNames))}
                                     disabled={generate.locked}
+                                    readOnly={locked}
                                     focused={focused}
                                     onStart={() => startEdit(shot.shotId, i, line)}
                                     onDraftChange={(draft) => lineEdits.setDraft(key, draft)}

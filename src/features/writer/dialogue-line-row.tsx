@@ -32,6 +32,8 @@ interface DialogueLineRowProps {
   state: DialogueLineState
   /** 대사를 새로 쓰는 중 — 고칠 수 없다. */
   disabled?: boolean
+  /** 읽기만 — 누르기 · 키보드 · 연필 · 고치기 이름이 없는 보기 줄(오너 2026-12-02 — Storyboard 가 열린 프로젝트의 콘티 대사 탭). */
+  readOnly?: boolean
   /** 선택된 인물의 대사(굵게). */
   focused?: boolean
   /** 팝업 대사 칸의 작은 모습 — 이름은 보통 굵은 글씨, 대사는 흐린 글씨(대사 탭은 대본 모습). */
@@ -54,6 +56,7 @@ export function DialogueLineRow({
   label,
   state,
   disabled,
+  readOnly = false,
   focused,
   compact,
   rowRef,
@@ -74,6 +77,16 @@ export function DialogueLineRow({
       &ldquo;{value}&rdquo;
     </span>
   )
+
+  if (readOnly) {
+    return (
+      <div ref={rowRef} data-testid="dialogue-line" data-state="readonly" className={rowClassName}>
+        {speakerLabel}
+        {quoted(text)}
+        {delivery ? <span className="ml-2 text-caption text-subtle-foreground">({delivery})</span> : null}
+      </div>
+    )
+  }
 
   if (state.kind === 'editing') {
     return (

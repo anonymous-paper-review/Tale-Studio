@@ -6,10 +6,11 @@
 //   러닝타임은 목표가 아니라 지표 — 제목 옆에 "씬 3 · 샷 8 · 20초"만 작게 보이고 샷을 고치거나 더하면 같이 바뀐다.
 //   v3(2026-11-03 오너 "v3로 적용", 시안 S1): 화면 머리(PageHeader — 큰 제목 · 메타 · 크림 단추) 아래 도구 줄 하나 —
 //   알약 탭 · 탭 옆 도구(러프 보드의 [+ 씬 추가] · [+ 샷 추가]) · 오른쪽 액션(확대 · 축소 등). [마스터 시트]는 두지 않는다(오너 결정 3).
+//   Storyboard 가 열린 프로젝트의 콘티(locked)는 보기만 된다(오너 2026-12-02 "producer가 잠긴 것처럼") — 머리에 "확정" 꼬리표와 잠금 안내 한 줄(산문 잠금과 같은 모양).
 
 import type { ReactNode } from 'react'
 import { usePathname } from 'next/navigation'
-import { ArrowRight } from 'lucide-react'
+import { ArrowRight, Lock } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { PageHeader } from '@/components/layout/page-header'
 import { StageHelpBadge } from '@/components/stage-help-badge'
@@ -31,9 +32,11 @@ interface WriterHeaderProps {
   tools?: ReactNode
   /** 도구 줄 오른쪽 액션(확대 · 축소 · 빠진 패널 그리기). */
   actions?: ReactNode
+  /** Storyboard 가 열려 콘티가 보기만 된다(contiLockedAt) — 콘티 머리에 "확정" 꼬리표와 잠금 안내를 단다. 보드 · 대사 탭이 같이 넘긴다. */
+  locked?: boolean
 }
 
-export function WriterHeader({ description, tools, actions }: WriterHeaderProps) {
+export function WriterHeader({ description, tools, actions, locked = false }: WriterHeaderProps) {
   const t = useT()
   const locale = useLocale()
   const sceneManifest = useWriterStore((state) => state.sceneManifest)
@@ -67,6 +70,7 @@ export function WriterHeader({ description, tools, actions }: WriterHeaderProps)
             {description ? <StageHelpBadge text={description} /> : null}
           </span>
         }
+        tag={locked ? <span className="inline-flex items-center gap-1"><Lock className="size-3" aria-hidden />{t('Confirmed')}</span> : undefined}
         meta={
           stats.shots > 0 ? (
             <span className="tabular-nums" title={t('Running time: the sum of the shot lengths')}>
@@ -99,6 +103,12 @@ export function WriterHeader({ description, tools, actions }: WriterHeaderProps)
           )
         }
       />
+      {locked ? (
+        <div className="mt-3 flex items-start gap-2 rounded-xl bg-card px-4 py-3 text-label" role="status" data-testid="conti-locked-banner">
+          <Lock className="mt-0.5 size-4 shrink-0 text-muted-foreground" aria-hidden />
+          <p>{t('This project has moved on to Storyboard, so the rough storyboard is confirmed. You can view and export it, but not change it. Edit dialogue and add shots in Storyboard or Director.')}</p>
+        </div>
+      ) : null}
       <div className="mt-[18px] flex flex-wrap items-center gap-x-1.5 gap-y-2">
         <WriterTabs />
         {tools ? <div className="ml-2.5 flex flex-wrap items-center gap-1.5">{tools}</div> : null}

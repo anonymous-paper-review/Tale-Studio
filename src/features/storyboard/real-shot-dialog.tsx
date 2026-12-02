@@ -3,12 +3,12 @@
 // Storyboard 샷 상세(오너 2026-11-26 m1126 O7 · 혼자 정한 것 g · h) — 카드를 누르면(대사 탭의 연필도) 열린다. 시안 없음.
 //   왼쪽: 큰 그림(실사, 없으면 콘티 그림에 "콘티" 꼬리표) · 샷 글. 오른쪽: 대사(읽기만) · "바꾸고 싶은 점" + [채팅으로 고치기].
 //   대사 칸은 늘 보인다(오너 2026-11-27 P1) — 줄을 누르면 그 자리에서 글을 고친다(오너 Q1 "추천대로", 대사 탭과 같은 키 · 규칙 · 저장 길).
-//   말하는 사람 · 줄 더하기 · 빼기는 채팅이나 Writer 콘티라고 안내하고, 대사가 없으면 "대사 없음"과 넣는 곳을 안내한다(components/shot-dialogue, Director 상세와 같은 부품).
+//   말하는 사람 · 줄 더하기 · 빼기는 채팅이라고 안내하고(2026-12-02 Writer 콘티는 보기만 — 예전 "채팅이나 Writer 콘티"), 대사가 없으면 "대사 없음"과 넣는 곳을 안내한다(components/shot-dialogue, Director 상세와 같은 부품).
 //   공유 보기에서는 고치지 않는다(저장이 되지 않는다) — 안내도 싣지 않는다. 줄을 고치는 중 Esc 는 창을 닫지 않는다(keepOpenWhileEditingLine).
 //   고치기는 생성 요청을 바로 부르지 않는다 — Director 샷 상세(O5)와 같은 [Lumi 에게 고쳐 달라고 하기]로 채팅에 보내고 창을 닫는다(lib/storyboard/fix-in-chat).
 //   채팅이 그 샷 실사를 다시 그리고,
 //   그리는 동안 그 카드에만 기다림이 뜬다. 그 샷을 그리는 중이면 고치기를 끄고 까닭을 보인다(같은 샷 두 번 맡기기는 서버가 거절한다).
-//   이야기 · 화살표 · 대사는 Writer 콘티에서 고친다(O7) — 여기서는 보기만 한다.
+//   샷 이야기는 Storyboard 로 넘어오면서 확정이라 보기만 한다(2026-12-02 — 예전 O7 "이야기 · 화살표 · 대사는 Writer 콘티에서").
 //   지난 판(오너 2026-11-26 S3): 카드의 지난 판 줄에서 연 판이면 큰 그림 자리에 그 판을 보이고, 그 아래 보는 판 줄의 [채택]이
 //   Director 와 같은 이미지 판 고르기 길로 그 판을 지금 그림으로 만든다(lib/storyboard/adopt-version, 다시 그리지 않음). 그리는 중이면 끈다.
 //   실사 가운데 장 화살표(오너 2026-11-27 N4b): 큰 그림 아래 [화살표 고치기] — 큰 그림 자리에 콘티와 같은 편집기(실사 길)가 열리고,
@@ -219,8 +219,8 @@ function RealShotDialogBody({ shotId, onClose, guard }: { shotId: string; onClos
             characterNames={nameOf}
             entityNames={entityNames}
             edit={canEditDialogue ? { shotId: shot.shotId, screen: 'storyboard' } : null}
-            hint={canEditDialogue ? t("Click a line to edit it here. To change who speaks or to add or delete lines, use the chat or Writer's rough storyboard.") : null}
-            emptyHint={canEditDialogue ? t("To add dialogue, use the chat or Writer's rough storyboard.") : null}
+            hint={canEditDialogue ? t('Click a line to edit it here. To change who speaks or to add or delete lines, use the chat.') : null}
+            emptyHint={canEditDialogue ? t('To add dialogue, use the chat.') : null}
           />
           <label className="flex flex-col gap-2">
             <span className="text-label font-semibold text-foreground">{t('What to change')}</span>
@@ -238,8 +238,9 @@ function RealShotDialogBody({ shotId, onClose, guard }: { shotId: string; onClos
             {t('Ask Lumi to fix')}
           </Button>
           {busyNotice ? <p className="text-caption text-destructive">{t('Lumi is busy with another request. Try again when it is done.')}</p> : null}
-          {/* 실사 그림의 화살표는 이 창의 [화살표 고치기]로(오너 2026-11-27 N4b), 대사는 위 대사 칸 · 채팅으로(오너 Q1) 고친다 — 이야기만 Writer 콘티로 안내한다. */}
-          <p className="text-caption text-subtle-foreground">{t('Fix the story in Writer.')}</p>
+          {/* 실사 그림의 화살표는 이 창의 [화살표 고치기]로(오너 2026-11-27 N4b), 대사는 위 대사 칸 · 채팅으로(오너 Q1) 고친다.
+              샷 이야기는 Storyboard 로 넘어오면서 확정이다 — Writer 콘티는 보기만 된다(오너 2026-12-02, 예전 안내 "이야기는 Writer 콘티에서 고쳐요"). */}
+          <p className="text-caption text-subtle-foreground">{t('The shot story was confirmed when it came to Storyboard.')}</p>
         </div>
       </div>
     </DialogContent>

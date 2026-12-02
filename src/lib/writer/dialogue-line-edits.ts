@@ -53,11 +53,12 @@ export function lineStateOf(state: LineEditsState, key: LineKey, display: (text:
 }
 
 /** 줄을 다 지웠을 때 알림(키) — 화면마다 줄을 지우는 곳이 다르다(오너 Q1 — Storyboard 대사 탭의 틀린 안내 바로잡기).
- *  Writer 콘티의 연필은 줄을 지울 수 있는 샷 고치기 창을 연다. Storyboard 의 연필은 대사 글만 고치는 샷 팝업을 열고, Director 도 그 팝업과 같다 — 채팅이나 Writer 콘티. */
+ *  Writer 콘티의 연필은 줄을 지울 수 있는 샷 고치기 창을 연다. Storyboard 의 연필은 대사 글만 고치는 샷 팝업을 열고, Director 도 그 팝업과 같다 — 채팅
+ *  (2026-12-02 Storyboard 가 열리면 Writer 콘티는 보기만 — 예전 "채팅이나 Writer 콘티"). */
 export function emptyLineNoticeKey(screen: 'conti' | 'storyboard' | 'director'): string {
   return screen === 'conti'
     ? 'Empty lines are not saved. To delete a line, open the shot editor with the pencil button.'
-    : "Empty lines are not saved. To delete a line, use the chat or Writer's rough storyboard."
+    : 'Empty lines are not saved. To delete a line, use the chat.'
 }
 
 export type LineEdits = ReturnType<typeof createLineEdits>
