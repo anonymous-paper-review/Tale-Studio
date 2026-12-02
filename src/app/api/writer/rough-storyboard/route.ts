@@ -47,13 +47,12 @@ import { ensureEntityNamesEn, ensureStageLandmarkLabelsEn, sceneLocationLabelsEn
 import { recordWriterObservabilityEvent } from '@/lib/writer/debug-events'
 import { refillAddedShots } from '@/lib/writer/pipeline/util/added_shot_persist'
 import { addedDesignRoughSpec } from '@/lib/writer/pipeline/stage/added_fill_mark'
+import { addedShotDesignTimeoutMs } from '@/lib/writer/pipeline/stage/added_shot_design'
 import type { AddedShotRow } from '@/lib/writer/pipeline/stage/added_shot'
 
 
 export const runtime = 'nodejs'
 export const maxDuration = 60
-/** 더한 샷 한 샷 설계(w1202 B)의 마감 — 답을 기다린 뒤에도 번역 · 제출이 maxDuration(60초) 안에 끝나게. 넘기면 지금 채우기로 그린다. */
-const ADDED_SHOT_DESIGN_TIMEOUT_MS = 30_000
 
 // 최근 queued 조회는 빠른 화면 안내용이다. 실제 중복 접수는 시간 제한 없이 예약 RPC가 막는다.
 
@@ -169,6 +168,8 @@ async function translateRoughSpecsEn(
 }
 
 export async function POST(req: Request) {
+  // 더한 샷 한 샷 설계(w1202 B)의 마감은 이 요청이 시작된 때부터 잰다 — 뒤 일(번역 · 내용 검사 · 배치도 · 제출)이 60초 한도 안에 끝나게(검토 rev-w-addshot 낮음 1).
+  const requestStartedAt = Date.now()
   const demoBlocked = demoWriteBlock(req)
   if (demoBlocked) return demoBlocked
   let debugProjectId: string | null = null
@@ -424,7 +425,7 @@ export async function POST(req: Request) {
           format: typeof rawFormat === 'string' ? rawFormat : null,
           people: (chars ?? []).map((c) => c.character_id as string),
           names: new Map((chars ?? []).map((c) => [c.character_id as string, ((c.name as string | null) || (c.character_id as string))])),
-        }, { design: { timeoutMs: ADDED_SHOT_DESIGN_TIMEOUT_MS } })
+        }, { design: { timeoutMs: addedShotDesignTimeoutMs(requestStartedAt, Date.now()) } })
         for (const s of addedTargets) {
           const next = refilled.get(s.shot_id as string)
           if (next) s.static_spec = next.static_spec

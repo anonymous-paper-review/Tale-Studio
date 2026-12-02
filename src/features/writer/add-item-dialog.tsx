@@ -222,6 +222,8 @@ export function AddItemDialog({
   const [durationSeconds, setDurationSeconds] = useState(5)
   const [actionText, setActionText] = useState('')
   const [cameraAngle, setCameraAngle] = useState<CameraAngle>('eye')
+  // 사람이 앵글 칸을 바꿨는가 — 처음 값 눈높이 그대로면 고르지 않은 것(빛과 같은 규칙), 바꿨다면 눈높이로 돌아와도 고른 것(검토 rev-w-addshot 낮음 4).
+  const [angleTouched, setAngleTouched] = useState(false)
   // 빛 처음 값은 더한 샷 채우기와 같이 쓴다 — 그대로 두면 사람이 고른 빛이 아니라 앞뒤 샷의 빛을 잇는다(N2 2026-11-27).
   const [lightPosition, setLightPosition] = useState<LightingConfig['position']>(ADD_SHOT_START_LIGHTING.position)
   const [colorTemp, setColorTemp] = useState(ADD_SHOT_START_LIGHTING.colorTemp)
@@ -247,6 +249,7 @@ export function AddItemDialog({
     setDurationSeconds(5)
     setActionText('')
     setCameraAngle('eye')
+    setAngleTouched(false)
     setLightPosition(ADD_SHOT_START_LIGHTING.position)
     setColorTemp(ADD_SHOT_START_LIGHTING.colorTemp)
     setBrightness(ADD_SHOT_START_LIGHTING.brightness)
@@ -304,6 +307,7 @@ export function AddItemDialog({
             camera: { horizontal: 0, vertical: 0, pan, tilt: 0, roll: 0, zoom: 0 },
             lighting: { position: lightPosition, brightness, colorTemp },
           },
+          angleChosen: angleTouched,
         })
       } else {
         const location = scenePlaceOf(placeChoice, locationText, sceneLocations)
@@ -554,7 +558,10 @@ export function AddItemDialog({
                           <label className="text-sm font-medium">{t('Camera angle')}</label>
                           <Select
                             value={cameraAngle}
-                            onValueChange={(v) => setCameraAngle(v as CameraAngle)}
+                            onValueChange={(v) => {
+                              setCameraAngle(v as CameraAngle)
+                              setAngleTouched(true)
+                            }}
                           >
                             <SelectTrigger className="w-full hover-red-beam">
                               <SelectValue />

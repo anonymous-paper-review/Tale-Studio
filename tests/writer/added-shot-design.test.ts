@@ -59,6 +59,9 @@ import { fillAddedShot, type AddedShotRow } from '@/lib/writer/pipeline/stage/ad
 import { refillAddedShots } from '@/lib/writer/pipeline/util/added_shot_persist'
 import { addedDesignRoughSpec } from '@/lib/writer/pipeline/stage/added_fill_mark'
 import { buildRoughGridCell } from '@/lib/writer/rough-storyboard-grid'
+import { roughIsStaticHold } from '@/lib/director/still-prompt'
+import { addedShotNeedsDesign } from '@/lib/writer/pipeline/stage/added_shot'
+import { ADDED_DESIGN_RETRY_AFTER_MS, addedShotDesignTimeoutMs, type StoredAddedDesign } from '@/lib/writer/pipeline/stage/added_shot_design'
 import type { RoughStoryboardSpec } from '@/lib/writer/rough-storyboard'
 
 const PROJECT = 'p-design'
@@ -239,7 +242,13 @@ describe('더한 샷 한 샷 설계 — 부르기', () => {
       seed(added)
       llm.mode = mode
       const out = await refillAddedShots(PROJECT, ['sh_01_09'], undefined, { design: { timeoutMs: 50 } })
-      expect(out.get('sh_01_09')?.static_spec).toEqual(plain)
+      // 칸(자리 · 카메라 · 빛)은 지금 채우기와 같다. 표시에는 답이 없던 열쇠가 남는다(검토 rev-w-addshot 낮음 1 — 그릴 때마다 다시 기다리지 않게).
+      const { added_fill: mark, ...rest } = out.get('sh_01_09')?.static_spec as Record<string, unknown> & { added_fill: Record<string, unknown> }
+      const { added_fill: plainMark, ...plainRest } = plain as Record<string, unknown> & { added_fill: Record<string, unknown> }
+      expect(rest).toEqual(plainRest)
+      const { design_failed: failed, ...markRest } = mark
+      expect(markRest).toEqual(plainMark)
+      expect(failed).toMatchObject({ reason: 'no_answer' })
     }
   })
 
@@ -377,5 +386,152 @@ describe('설계한 더한 샷의 러프 칸', () => {
     expect(cell.end).toContain('Doshik turns to face the camera.')
     expect(cell.end).not.toContain('nearly identical to START')
     expect(addedDesignRoughSpec(P2.static_spec as RoughStoryboardSpec['staticSpec'], P2.dynamic_spec as RoughStoryboardSpec['dynamicSpec'])).toEqual({ staticSpec: P2.static_spec, dynamicSpec: P2.dynamic_spec })
+  })
+})
+
+// ── 검토 rev-w-addshot 고침(H1 · M1 · 낮음 1 · 3 · 4 · 7) ─────────────────────────────────────────────
+// 세 사람 무대: 서윤 · 도식은 가까이, 김 씨는 멀리(이 샷 인물 아님) — 검토자 탐침과 같은 모양.
+const STAGE3 = (kimAt = 14): SceneStage => ({
+  scene_id: 'scene_1', unit: 'm', landmarks: [{ id: 'bus_stop', label: 'bus stop sign', x: 0, y: 3 }],
+  axis: { from: 'seoyun', to: 'doshik' }, camera_side: 'right',
+  beats: [{ beat: 0, characters: [
+    { character_id: 'seoyun', x: -1, y: 0, facing_deg: 90, posture: 'standing' },
+    { character_id: 'doshik', x: 1, y: 0, facing_deg: 270, posture: 'standing' },
+    { character_id: 'kim', x: kimAt, y: kimAt, facing_deg: 180, posture: 'standing' },
+  ] }],
+  version: 2,
+})
+const Q1 = pipelineShot('sh_01_01', { type: 'MS', from: 'S', lens: 35, first: 'Seoyun and Doshik at the stop', motion: '', chars: { seoyun: [-0.4, 'standing'], doshik: [0.4, 'standing'] } })
+const BASE_OUT = {
+  camera: { subject: ['seoyun', 'doshik'] as string[] | 'group', from_direction: 'S' as CompassDir, height: 'eye' as const, lens_mm: 50, over_shoulder_of: null as string | null, pov_of: null as string | null },
+  start: [] as Array<Record<string, unknown>>, end: [] as Array<Record<string, unknown>>, framing: { rule: 'thirds' as const, layers: { background: 'rainy road' }, focal_point: 'Seoyun' }, depth_of_field: 'shallow' as const,
+  props: [], first_frame: 'Seoyun looks at Doshik.', motion: '',
+}
+const designOf = (out: Partial<typeof BASE_OUT> & Record<string, unknown>, key = 'k'): StoredAddedDesign => ({ version: 1, key, model: 'm', out: { ...BASE_OUT, ...out } as unknown as StoredAddedDesign['out'] })
+type Layout = { characters: Array<{ character_id: string; start: { screen_x: number; apparent_height: number } }> }
+const fillWith = (design: StoredAddedDesign | null, stage: SceneStage = STAGE3(), type = 'MCU') => {
+  const shot = addedShot('sh_01_09', '서윤이 도식을 바라본다', { shot_type: type })
+  const f = fillAddedShot({ shot, sceneShots: [Q1, shot], stage, format: 'horizontal_16:9', design })
+  return f?.static_spec as { screen_layout?: Layout; added_fill?: { design?: unknown; design_failed?: { reason: string } } } | null
+}
+
+describe('설계 답이 이 샷 인물을 화면에서 빼도(H1)', () => {
+  // 왜: 검토 H1 — 모델이 이 샷 인물의 시점(pov)을 고르거나 MCU 에서 한 사람만 피사체로 고르면 다른 인물이 화면에서 빠져 자리 계산이 통째로 실패했다.
+  //   그러면 더한 직후 채운 자리까지 빛만 남은 칸으로 덮이고, 설계가 저장되지 않아 그릴 때마다 모델을 다시 불렀다.
+  it('설계가 이 샷 인물을 카메라로 삼거나(시점) 한 사람만 피사체로 골라 다른 인물이 빠지면, 빠지는 인물을 피사체에 더해 다시 계산해 자리를 채우고 설계를 남긴다', () => {
+    for (const camera of [
+      { ...BASE_OUT.camera, subject: ['doshik'], pov_of: 'seoyun' },
+      { ...BASE_OUT.camera, subject: ['seoyun'], from_direction: 'E' as CompassDir },
+      { ...BASE_OUT.camera, subject: ['doshik'], pov_of: 'doshik' },
+    ]) {
+      const spec = fillWith(designOf({ camera }))
+      expect(spec?.screen_layout?.characters.map((c) => c.character_id).sort()).toEqual(['doshik', 'seoyun'])
+      expect(spec?.added_fill?.design).toBeTruthy()
+    }
+  })
+
+  // 왜: 검토 H1 — 코드에서 "group" 은 무대 위 모든 사람이라, 이 샷에 없는 먼 사람(김 씨)까지 피사체가 되어 카메라가 물러났다(MCU 인데 화면 높이 10%, 멀면 자리 없음).
+  it('설계 피사체가 group 이면 무대 전원이 아니라 이 샷 인물로 잡아, 이 샷에 없는 먼 사람 때문에 카메라가 물러나지 않는다', () => {
+    for (const kimAt of [14, 25, 40]) {
+      const group = fillWith(designOf({ camera: { ...BASE_OUT.camera, subject: 'group' } }), STAGE3(kimAt))
+      const pair = fillWith(designOf({ camera: { ...BASE_OUT.camera, subject: ['seoyun', 'doshik'] } }), STAGE3(kimAt))
+      expect(group?.screen_layout).toBeTruthy()
+      expect(group?.screen_layout).toEqual(pair?.screen_layout)
+      expect(Math.min(...group!.screen_layout!.characters.map((c) => c.start.apparent_height))).toBeGreaterThan(0.3)
+    }
+  })
+
+  // 왜: 검토 H1 — 다시 계산해도 자리를 못 잡는 설계(망가진 답)여도 지금 채우기 자리는 남아야 한다. 그 열쇠는 실패로 남겨 다시 부르지 않는다.
+  it('다시 계산해도 자리를 못 잡는 설계는 버리고 지금 채우기로 자리를 채우며, 그 열쇠를 실패로 남긴다 — 빛만 남은 칸으로 덮지 않는다', () => {
+    const broken = designOf({ start: [{ character_id: 'doshik', x: Number.NaN, y: Number.NaN, facing_deg: 0, posture: 'standing' }] })
+    const spec = fillWith(broken)
+    const plain = fillWith(null)
+    expect(spec?.screen_layout).toEqual(plain?.screen_layout)
+    expect(spec?.added_fill?.design).toBeUndefined()
+    expect(spec?.added_fill?.design_failed?.reason).toBe('unplaceable')
+  })
+})
+
+describe('설계 실패 · 늦음 · 동시 부르기 · 무대 바뀜(낮음 1 · 3 · 7)', () => {
+  // 왜: 검토 낮음 1 — 모델이 멈춘 동안 그 샷을 그릴 때마다 마감(30초)까지 다시 기다렸다. 실패한 열쇠를 잠깐 기억한다.
+  it('글 모델이 실패하거나 늦으면 그 열쇠를 잠깐 기억해, 한동안은 다시 그려도 모델을 부르지 않고 지금 채우기로 그린다', async () => {
+    seed(addedShot('sh_01_09', STORY))
+    llm.mode = 'fail'
+    await refillAddedShots(PROJECT, ['sh_01_09'], undefined, DESIGN)
+    await refillAddedShots(PROJECT, ['sh_01_09'], undefined, DESIGN)
+    expect(llm.calls).toHaveLength(1)
+    const mark = (stored('sh_01_09').static_spec as { added_fill: { design_failed: { at: number; reason: string } } }).added_fill
+    expect(mark.design_failed.reason).toBe('no_answer')
+    mark.design_failed.at -= ADDED_DESIGN_RETRY_AFTER_MS + 1
+    llm.mode = 'ok'
+    await refillAddedShots(PROJECT, ['sh_01_09'], undefined, DESIGN)
+    expect(llm.calls).toHaveLength(2)
+  })
+
+  // 왜: 검토 낮음 1 — 마감이 설계를 시작할 때부터 30초라 앞뒤 일(읽기 · 번역 · 내용 검사 · 그림 제출)과 합쳐 60초 요청 한도를 넘길 수 있었다.
+  //   요청 시작부터 32초 안에 설계가 끝나게(뒤 일에 28초 남김), 3초도 안 남았으면 설계하지 않는다.
+  it('설계 마감은 러프 요청 시작부터 32초 안이고, 남은 시간이 3초보다 적으면 설계하지 않는다', () => {
+    expect(addedShotDesignTimeoutMs(1_000, 1_000)).toBe(30_000)
+    expect(addedShotDesignTimeoutMs(1_000, 11_000)).toBe(22_000)
+    expect(addedShotDesignTimeoutMs(1_000, 31_000)).toBe(0)
+  })
+
+  // 왜: 검토 낮음 3 — 같은 더한 샷을 두 요청이 함께 그리면 모델을 두 번 불러 답이 갈리고, 러프와 저장된 설계가 어긋날 수 있었다.
+  it('같은 샷을 두 요청이 함께 설계하면 모델은 한 번만 부르고 두 요청이 같은 설계를 쓴다', async () => {
+    seed(addedShot('sh_01_09', STORY))
+    const [a, b] = await Promise.all([
+      refillAddedShots(PROJECT, ['sh_01_09'], undefined, DESIGN),
+      refillAddedShots(PROJECT, ['sh_01_09'], undefined, DESIGN),
+    ])
+    expect(llm.calls).toHaveLength(1)
+    expect(a.get('sh_01_09')?.static_spec).toEqual(b.get('sh_01_09')?.static_spec)
+  })
+
+  // 왜: 검토 낮음 7 — Writer 를 다시 돌려 무대가 옮겨져도 열쇠가 같으면 옛 좌표 설계를 그대로 써, 카메라가 26m · 46m 로 물러난 자리가 저장됐다.
+  it('씬 무대가 바뀌면 옛 무대로 만든 설계는 쓰지 않고 다시 설계한다', async () => {
+    seed(addedShot('sh_01_09', STORY))
+    await refillAddedShots(PROJECT, ['sh_01_09'], undefined, DESIGN)
+    const scene = db.tables.scenes[0]
+    const moved = structuredClone(STAGE)
+    for (const b of moved.beats) for (const c of [...b.characters, ...(b.end_characters ?? [])]) c.y += 20
+    scene.stage = moved
+    const row = stored('sh_01_09') as unknown as AddedShotRow
+    expect(addedShotNeedsDesign(row, ['seoyun', 'doshik'], moved)).toBe(true)
+    const plain = fillAddedShot({ shot: row, sceneShots: [row], stage: moved, format: 'vertical_9:16' })
+    expect((plain?.static_spec as { added_fill?: { design?: unknown } } | null)?.added_fill?.design).toBeUndefined()
+    await refillAddedShots(PROJECT, ['sh_01_09'], undefined, DESIGN)
+    expect(llm.calls).toHaveLength(2)
+  })
+})
+
+describe('사람이 창에서 고른 눈높이(낮음 4)', () => {
+  // 왜: 검토 낮음 4 — [+ 샷 추가] 창에서 일부러 고른 눈높이는 고르지 않은 것(처음 값)과 같아 설계가 하이 · 로 앵글로 덮었다.
+  it('[+ 샷 추가] 창에서 일부러 고른 눈높이는 설계가 바꾸지 않는다', async () => {
+    llm.reply = { ...structuredClone(REPLY), camera: { ...REPLY.camera, height: 'high' } }
+    const chosen = addedShot('sh_01_09', STORY, { static_spec: { shot_id: 'sh_01_09', added_fill: { version: 1, from: null, side: null, beat: null, lighting_from: null, height_chosen: true } } })
+    seed(chosen)
+    const out = await refillAddedShots(PROJECT, ['sh_01_09'], undefined, DESIGN)
+    const spec = out.get('sh_01_09')?.static_spec as Spec & { added_fill: { height_chosen?: boolean } }
+    expect(spec.camera_setup.height).toBe('eye')
+    expect(spec.added_fill.height_chosen).toBe(true)
+    expect(llm.calls[0].prompt).toContain('사람이 고른 앵글 eye')
+    seed(addedShot('sh_01_10', STORY))
+    const free = (await refillAddedShots(PROJECT, ['sh_01_10'], undefined, DESIGN)).get('sh_01_10')?.static_spec as Spec
+    expect(free.camera_setup.height).toBe('high')
+  })
+})
+
+describe('움직임을 설계한 더한 샷의 실사(M1)', () => {
+  // 왜: 검토 M1 — 러프 끝 장은 설계한 움직임 · 끝 자리를 그리는데 실사는 그 샷을 "멈춘 러프"로 보고 세 칸을 같은 그림 · 화살표 없이 그리라 했다(러프 끝 장과 반대 지시).
+  it('움직임 · 끝 상태를 설계한 더한 샷은 실사가 멈춘 러프로 보지 않고, 움직임이 없는 채운 샷은 지금처럼 멈춘 러프로 본다', async () => {
+    seed(addedShot('sh_01_09', STORY))
+    const out = await refillAddedShots(PROJECT, ['sh_01_09'], undefined, DESIGN)
+    const t = 1_800_000_000_000
+    const rough = { generatedAt: t + 1500, frames: { start: `a.png?v=${t}`, direction: `b.png?v=${t + 20}`, end: `c.png?v=${t + 900}` } }
+    const designedSpec = out.get('sh_01_09')?.static_spec
+    expect(roughIsStaticHold({ source: 'manual', static_spec: designedSpec, dynamic_spec: null, design_ref: null, rough_storyboard: rough })).toBe(false)
+    const added = addedShot('sh_01_10', STORY)
+    const plain = fillAddedShot({ shot: added, sceneShots: [P0, P1, P2, added, P3], stage: STAGE, format: 'vertical_9:16' })!.static_spec
+    expect(roughIsStaticHold({ source: 'manual', static_spec: plain, dynamic_spec: null, design_ref: null, rough_storyboard: rough })).toBe(true)
   })
 })

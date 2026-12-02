@@ -30,8 +30,11 @@ import { angleOfCamera } from '@/lib/writer/shot-edit'
 import { ADDED_FILL_VERSION, isAddedFillSpec } from '@/lib/writer/pipeline/stage/added_fill_mark'
 import { ADD_SHOT_START_LIGHTING } from '@/lib/writer/add-shot-defaults'
 import {
+  ADDED_DESIGN_RETRY_AFTER_MS,
   addedShotDesignKey,
+  stageFingerprint,
   storedAddedDesignOf,
+  type AddedDesignFailure,
   type AddedShotDesign,
   type AddedShotDesignInput,
   type DesignNeighbor,
@@ -69,6 +72,10 @@ export interface AddedFillMark {
   lighting_from: string | null
   /** 한 샷 설계로 채웠으면 그 답(w1202 B) — 다시 계산할 때 모델 없이 쓰는 재료. */
   design?: StoredAddedDesign
+  /** 설계를 못 쓴 열쇠(검토 H1 · 낮음 1) — 자리를 못 잡은 설계(unplaceable)는 다시 부르지 않고, 답이 없던 것(no_answer)은 잠깐 뒤 다시 부른다. */
+  design_failed?: AddedDesignFailure
+  /** [+ 샷 추가] 창에서 사람이 앵글을 일부러 골랐다(눈높이 포함, 검토 낮음 4) — 설계가 높이를 바꾸지 않는다. */
+  height_chosen?: true
 }
 
 export interface AddedShotFill {
@@ -90,6 +97,10 @@ export interface AddedShotFillInput {
   people?: readonly string[]
   /** 한 샷 설계 답(w1202 B) — 주지 않으면 저장된 답 중 열쇠가 지금과 같은 것을 쓴다. null 이면 설계 없이 채운다. */
   design?: StoredAddedDesign | null
+  /** 이번에 설계를 못 받은 기록(답 없음 · 늦음) — 주지 않으면 저장된 기록 중 열쇠가 같은 것을 잇는다. */
+  designFailure?: AddedDesignFailure | null
+  /** 이번 계산 시각 — 자리를 못 잡은 설계를 실패로 남길 때 쓴다(없으면 0, 같은 입력이면 같은 값). */
+  now?: number
 }
 
 const isRecord = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v)
@@ -271,10 +282,15 @@ function placementBase(
 const sameState = (a: StageCharacterState, b: StageCharacterState | undefined) =>
   !!b && a.x === b.x && a.y === b.y && a.facing_deg === b.facing_deg && a.posture === b.posture
 
+type Placement = { spec: ShotStaticSpec; mark: Pick<AddedFillMark, 'from' | 'side' | 'beat'>; issues: string[] }
+type DesignCamera = Omit<AddedShotDesign['camera'], 'subject'> & { subject: string[] | null }
+
 /**
  * 무대 계산 하나 — 그 샷 인물의 자리 · 자세 · 카메라. 못 채우면 null.
  *   design(한 샷 설계 답, w1202 B)이 있으면 그 시작 · 끝 상태 · 카메라 · 구도 겹 · 초점 · 소품 자리로, 없으면 빌린 상태 그대로 계산한다.
  *   화면 자리 · 180° 축 · 자세 권한은 어느 쪽이든 파이프라인 계산(applyStageToShots)이 한다.
+ *   설계 카메라가 이 샷 인물을 화면에서 빼면(시점 = 이 샷 인물 · 한 사람만 피사체) 빠지는 인물을 피사체에 더해 한 번 더 계산한다(검토 H1).
+ *   "group"은 코드에서 무대 위 모든 사람이라 이 샷에 없는 먼 사람까지 잡는다 — 이 샷 인물로 바꾼다.
  */
 function stagePlacement(
   shot: AddedShotRow,
@@ -285,9 +301,42 @@ function stagePlacement(
   stageValue: unknown,
   format: string | null | undefined,
   design: AddedShotDesign | null,
-): { spec: ShotStaticSpec; mark: Pick<AddedFillMark, 'from' | 'side' | 'beat'>; issues: string[] } | null {
+): Placement | null {
   const placed = placementBase(shot, characters, before, after, sceneShots, stageValue)
   if (!placed) return null
+  const solve = (camera: DesignCamera | null) => solvePlacement(placed, shot, characters, before, after, format, design, camera)
+  if (!design) return solve(null).result
+  let camera: DesignCamera = { ...design.camera, subject: design.camera.subject === 'group' ? [...characters] : design.camera.subject }
+  // 빠진 인물을 피사체에 더해 다시 — 더하면 다른 인물이 빠질 수 있어(시점 주인을 피사체로 돌리면 남은 사람이 화면 밖) 더 나아가지 않을 때까지, 인물 수만큼.
+  for (let attempt = 0; attempt <= characters.length; attempt++) {
+    const tried = solve(camera)
+    if (tried.result || !tried.missing.length) return tried.result
+    const missing = new Set(tried.missing)
+    const subject = [...new Set([...(camera.subject ?? []), ...tried.missing])]
+    const next: DesignCamera = {
+      ...camera,
+      subject,
+      pov_of: camera.pov_of && missing.has(camera.pov_of) ? null : camera.pov_of,
+      over_shoulder_of: camera.over_shoulder_of && missing.has(camera.over_shoulder_of) ? null : camera.over_shoulder_of,
+    }
+    const progressed = subject.length > (camera.subject ?? []).length || next.pov_of !== camera.pov_of || next.over_shoulder_of !== camera.over_shoulder_of
+    if (!progressed) return null
+    camera = next
+  }
+  return null
+}
+
+/** 정해진 카메라로 한 번 계산한다 — 못 채우면 화면에서 빠진(또는 자리가 숫자가 아닌) 이 샷 인물 목록과 함께 null. */
+function solvePlacement(
+  placed: PlacementBase,
+  shot: AddedShotRow,
+  characters: string[],
+  before: readonly AddedShotRow[],
+  after: readonly AddedShotRow[],
+  format: string | null | undefined,
+  design: AddedShotDesign | null,
+  designCamera: DesignCamera | null,
+): { result: Placement | null; missing: string[] } {
   const { stage, ref, side, beatUsed } = placed
   // 설계는 모델이 이야기를 읽고 자세를 정했다 — 빌린 자세 낱말을 비우는 규칙(여러 사람 샷)은 빌린 상태에만 건다.
   const postureSilent = design ? false : placed.postureSilent
@@ -301,9 +350,8 @@ function stagePlacement(
   //   설계가 있으면 방향 · 높이(사람이 고른 앵글이 없을 때) · 렌즈 · 피사체 · 어깨 너머 · 시점은 설계 답을 쓴다.
   const shotType = shotTypeOf(shot) || 'MS'
   const sameSize = [...before, ...after].find((s) => shotTypeOf(s) === shotType && lensOf(s))
-  const lens = design?.camera.lens_mm ?? lensOf(sameSize) ?? lensOf(ref) ?? LENS_DEFAULT
-  const angle = angleOfCamera(isRecord(shot.camera_config) ? (shot.camera_config as Parameters<typeof angleOfCamera>[0]) : null)
-  const height: ShotCameraSetup['height'] = angle === 'low' ? 'low' : angle === 'high' ? 'high' : design?.camera.height ?? 'eye'
+  const lens = designCamera?.lens_mm ?? lensOf(sameSize) ?? lensOf(ref) ?? LENS_DEFAULT
+  const height: ShotCameraSetup['height'] = heightChoiceOf(shot) ?? designCamera?.height ?? 'eye'
   const stageWith = (end: StageCharacterState[] | null, endMoves: boolean): SceneStage =>
     ({ ...stage, beats: [{ beat: beatUsed, characters: chosen, ...(endMoves && end ? { end_characters: end } : {}) }], ledger: undefined })
   let single: SceneStage = stageWith(ended, moves)
@@ -322,17 +370,17 @@ function stagePlacement(
     color_grading_intent: '',
     first_frame_prompt: design?.first_frame ?? '',
   }
-  const designSubject = design?.camera.subject
-  const subject = designSubject === 'group' ? 'group' : designSubject?.length ? (designSubject.length === 1 ? designSubject[0] : designSubject) : characters.length === 1 ? characters[0] : characters
+  const designSubject = designCamera?.subject
+  const subject = designSubject?.length ? (designSubject.length === 1 ? designSubject[0] : designSubject) : characters.length === 1 ? characters[0] : characters
   const setup: ShotCameraSetup = {
     subject,
-    from_direction: design?.camera.from_direction ?? directionOf(ref) ?? defaultCameraSetup(base, single, chosen).from_direction,
+    from_direction: designCamera?.from_direction ?? directionOf(ref) ?? defaultCameraSetup(base, single, chosen).from_direction,
     height,
     lens_mm: lens,
-    over_shoulder_of: design?.camera.over_shoulder_of ?? null,
+    over_shoulder_of: designCamera?.over_shoulder_of ?? null,
     axis_cross: 'none',
     end: null,
-    pov_of: design?.camera.pov_of ?? null,
+    pov_of: designCamera?.pov_of ?? null,
   }
   const shotDesign: ShotDesign = {
     intent: {
@@ -360,7 +408,7 @@ function stagePlacement(
     }
   }
   const out = applied.shots[0]?.static_spec
-  if (!out?.screen_layout) return null
+  if (!out?.screen_layout) return { result: null, missing: [] }
   // 그 샷 인물만 남긴다 — 다른 씬 인물은 자리 목록에도 "그리지 말 것"에도 넣지 않는다(나중에 그 인물을 더해도 막지 않게).
   const layout = out.screen_layout
   const startOf = new Map(layout.characters.map((c) => [c.character_id, c.start] as const))
@@ -368,9 +416,15 @@ function stagePlacement(
   const blocking = out.character_blocking
     .filter((b) => keep.has(b.character_id))
     .map((b) => (postureSilent ? { ...b, pose: `in the ${startOf.get(b.character_id)?.depth_band ?? 'midground'}` } : b))
-  if (characters.some((id) => !blocking.some((b) => b.character_id === id))) return null
+  // 이 샷 인물이 blocking 에 없거나(화면 밖 · 시점 주인) 자리가 숫자가 아니면 못 채운 것 — 그 인물 목록을 돌려 다시 계산하게 한다(검토 H1).
+  const finite = (id: string) => {
+    const c = layout.characters.find((x) => x.character_id === id)
+    return !!c && Number.isFinite(c.start?.screen_x) && Number.isFinite(c.start?.apparent_height)
+  }
+  const missing = characters.filter((id) => !blocking.some((b) => b.character_id === id) || !finite(id))
+  if (missing.length) return { result: null, missing }
   const issues = applied.issues.filter((i) => i.severity !== 'INFO' && !i.constraint).map((i) => i.message)
-  return {
+  return { result: {
     spec: {
       ...out,
       character_blocking: blocking,
@@ -387,7 +441,7 @@ function stagePlacement(
     },
     mark: { from: ref?.shot_id ?? null, side, beat: beatUsed },
     issues,
-  }
+  }, missing: [] }
 }
 
 /** 이 샷의 이야기(사람 글 먼저). */
@@ -395,21 +449,46 @@ function storyOf(shot: AddedShotRow): string {
   return [shot.action_description_native, shot.action_description].find((t): t is string => typeof t === 'string' && !!t.trim())?.trim() ?? ''
 }
 
-/** 사람이 고른 앵글 — 눈높이는 고르지 않은 것과 같다. */
-function heightChoiceOf(shot: AddedShotRow): 'low' | 'high' | null {
+/** 그 샷 칸의 채운 표시(added_fill) — 없으면 null. */
+function markOf(shot: AddedShotRow): Record<string, unknown> | null {
+  const spec = isRecord(shot.static_spec) ? shot.static_spec : null
+  return spec && isRecord(spec.added_fill) ? spec.added_fill : null
+}
+
+/**
+ * 사람이 고른 앵글 — 로 · 하이는 카메라 칸으로, 눈높이는 [+ 샷 추가] 창에서 일부러 골랐다는 표시(height_chosen)로 안다(검토 낮음 4).
+ *   표시 없는 눈높이는 고르지 않은 것(창 처음 값 · DB 처음 값)이다.
+ */
+function heightChoiceOf(shot: AddedShotRow): 'low' | 'high' | 'eye' | null {
   const angle = angleOfCamera(isRecord(shot.camera_config) ? (shot.camera_config as Parameters<typeof angleOfCamera>[0]) : null)
-  return angle === 'low' || angle === 'high' ? angle : null
+  if (angle === 'low' || angle === 'high') return angle
+  return markOf(shot)?.height_chosen === true ? 'eye' : null
 }
 
-/** 지금 이 샷의 설계 열쇠 — 이야기 · 자리를 채울 인물 · 크기 · 사람이 고른 앵글. */
-function designKeyOf(shot: AddedShotRow, characters: readonly string[]): string {
-  return addedShotDesignKey({ story: storyOf(shot), people: characters, shotType: shotTypeOf(shot) || 'MS', height: heightChoiceOf(shot) })
+/** 지금 이 샷의 설계 열쇠 — 이야기 · 자리를 채울 인물 · 크기 · 사람이 고른 앵글 · 무대 판(검토 낮음 7). */
+function designKeyOf(shot: AddedShotRow, characters: readonly string[], stageValue: unknown): string {
+  return addedShotDesignKey({
+    story: storyOf(shot),
+    people: characters,
+    shotType: shotTypeOf(shot) || 'MS',
+    height: heightChoiceOf(shot),
+    stage: stageFingerprint(parseStage(stageValue)),
+  })
 }
 
-/** 그 샷 칸에 저장된 설계 중 열쇠가 지금과 같은 것 — 다르면(이야기 · 인물 · 크기 · 앵글을 고쳤다) null. */
-function currentStoredDesign(shot: AddedShotRow, characters: readonly string[]): StoredAddedDesign | null {
+/** 그 샷 칸에 저장된 설계 중 열쇠가 지금과 같은 것 — 다르면(이야기 · 인물 · 크기 · 앵글 · 무대를 고쳤다) null. */
+function currentStoredDesign(shot: AddedShotRow, characters: readonly string[], stageValue: unknown): StoredAddedDesign | null {
   const stored = storedAddedDesignOf(shot.static_spec)
-  return stored && stored.key === designKeyOf(shot, characters) ? stored : null
+  return stored && stored.key === designKeyOf(shot, characters, stageValue) ? stored : null
+}
+
+const isFailure = (v: unknown): v is AddedDesignFailure =>
+  isRecord(v) && typeof v.key === 'string' && (v.reason === 'unplaceable' || v.reason === 'no_answer') && typeof v.at === 'number'
+
+/** 그 샷 칸에 남은 설계 실패 중 열쇠가 지금과 같은 것. */
+function currentStoredFailure(shot: AddedShotRow, key: string): AddedDesignFailure | null {
+  const failed = markOf(shot)?.design_failed
+  return isFailure(failed) && failed.key === key ? failed : null
 }
 
 /** 그 샷 인물 — 인물 표를 받았으면 그 사람들만(인물 칸에 섞인 소품 id 를 사람으로 세지 않는다). */
@@ -486,14 +565,20 @@ export function addedShotDesignInputOf(
     neighborProps: [...new Set([...propsOf(prevRows[0]), ...propsOf(nextRows[0])])],
     lensVocabulary: input.lensVocabulary ?? null,
     heightLocked: heightChoiceOf(shot),
-    key: designKeyOf(shot, people),
+    key: designKeyOf(shot, people, input.stage),
   }
 }
 
-/** 저장된 설계가 지금 열쇠와 같아 다시 부를 필요가 없는가(이야기가 빈 샷 · 채울 수 없는 샷도 부르지 않는다). */
-export function addedShotNeedsDesign(shot: AddedShotRow, people?: readonly string[]): boolean {
+/**
+ * 글 모델로 설계해야 하는가 — 이야기가 있는 채울 수 있는 더한 샷 중, 지금 열쇠와 같은 설계가 없고
+ *   그 열쇠로 자리를 못 잡은 적(unplaceable)이 없으며, 답이 없던 지 잠깐(ADDED_DESIGN_RETRY_AFTER_MS)이 지났을 때만(검토 H1 · 낮음 1).
+ */
+export function addedShotNeedsDesign(shot: AddedShotRow, people: readonly string[] | undefined, stageValue: unknown, now = Date.now()): boolean {
   if (!isFillableAddedShot(shot) || !storyOf(shot)) return false
-  return !currentStoredDesign(shot, peopleOf(shot, people).people)
+  const characters = peopleOf(shot, people).people
+  if (currentStoredDesign(shot, characters, stageValue)) return false
+  const failed = currentStoredFailure(shot, designKeyOf(shot, characters, stageValue))
+  return !failed || (failed.reason === 'no_answer' && now - failed.at >= ADDED_DESIGN_RETRY_AFTER_MS)
 }
 
 /**
@@ -520,9 +605,17 @@ export function fillAddedShot(input: AddedShotFillInput): AddedShotFill | null {
 
   const lightingSource = lightingUntouched(shot.lighting_config) ? [...before, ...after].find((s) => lightingOf(s)) : undefined
   const lighting = lightingSource ? lightingOf(lightingSource) : null
-  // 한 샷 설계 — 받은 답, 아니면 저장된 답 중 열쇠(이야기 · 인물 · 크기 · 앵글)가 지금과 같은 것(w1202 B).
-  const design = input.design === undefined ? currentStoredDesign(shot, characters) : input.design
-  const placement = stagePlacement(shot, characters, before, after, scene, input.stage, input.format, design?.out ?? null)
+  // 한 샷 설계 — 받은 답, 아니면 저장된 답 중 열쇠(이야기 · 인물 · 크기 · 앵글 · 무대)가 지금과 같은 것(w1202 B).
+  const key = designKeyOf(shot, characters, input.stage)
+  const design = input.design === undefined ? currentStoredDesign(shot, characters, input.stage) : input.design
+  let failure = input.designFailure === undefined ? currentStoredFailure(shot, key) : input.designFailure
+  let placement = design ? stagePlacement(shot, characters, before, after, scene, input.stage, input.format, design.out) : null
+  const used = placement ? design : null
+  // 다시 계산해도 자리를 못 잡는 설계는 버리고 그 열쇠를 실패로 남긴다 — 자리는 설계 없이(지금 채우기) 채운다(검토 H1).
+  //   어떤 경우에도 설계 때문에 이미 채울 수 있던 자리를 빛만 남은 칸으로 덮지 않는다.
+  if (design && !placement) failure = { key, reason: 'unplaceable', at: input.now ?? 0 }
+  if (!placement) placement = stagePlacement(shot, characters, before, after, scene, input.stage, input.format, null)
+  const heightChosen = markOf(shot)?.height_chosen === true
 
   const mark: AddedFillMark = {
     version: ADDED_FILL_VERSION,
@@ -530,7 +623,8 @@ export function fillAddedShot(input: AddedShotFillInput): AddedShotFill | null {
     side: placement?.mark.side ?? null,
     beat: placement?.mark.beat ?? null,
     lighting_from: lightingSource?.shot_id ?? null,
-    ...(design && placement ? { design } : {}),
+    ...(used ? { design: used } : failure ? { design_failed: failure } : {}),
+    ...(heightChosen ? { height_chosen: true as const } : {}),
   }
   let static_spec: Record<string, unknown> | null = null
   if (placement) {
@@ -542,7 +636,7 @@ export function fillAddedShot(input: AddedShotFillInput): AddedShotFill | null {
       camera_angle: s.camera_angle,
       // 무대 칸의 조건(rough-storyboard isRichStaticSpec). 빌린 칸은 구도 겹 · 초점이 그 샷의 것이라 비워 두고,
       //   한 샷 설계는 그 샷의 구도 겹 · 초점 · 심도 · 소품 자리 · 첫 프레임을 싣는다.
-      ...(design
+      ...(used
         ? { framing: s.framing, depth_of_field: s.depth_of_field, prop_placement: s.prop_placement, first_frame_prompt: s.first_frame_prompt }
         : { framing: { layers: {} } }),
       ...(lighting ? { lighting } : {}),
@@ -551,8 +645,9 @@ export function fillAddedShot(input: AddedShotFillInput): AddedShotFill | null {
       screen_layout: s.screen_layout,
       added_fill: mark,
     }
-  } else if (lighting) {
-    static_spec = { shot_id: shot.shot_id, shot_type: shotTypeOf(shot) || 'MS', lighting, added_fill: mark }
+  } else if (lighting || heightChosen) {
+    // 자리를 못 채워도 빛과 사람이 고른 앵글 표시는 남긴다(표시가 사라지면 다음 설계가 눈높이를 덮는다).
+    static_spec = { shot_id: shot.shot_id, shot_type: shotTypeOf(shot) || 'MS', ...(lighting ? { lighting } : {}), added_fill: mark }
   }
   return { static_spec, character_appearance_keys }
 }

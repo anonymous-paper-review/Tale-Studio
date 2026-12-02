@@ -28,3 +28,17 @@ export function addedDesignRoughSpec<S, D>(staticSpec: S, dynamicSpec: D | null 
   }
   return { staticSpec, dynamicSpec: synthesized as unknown as D }
 }
+
+/**
+ * 한 샷 설계가 이 샷의 움직임을 정했는가 — 설계한 움직임 글이 있거나 끝 배치(END)가 있다(검토 M1).
+ *   그런 샷의 러프는 끝 장이 시작과 다르다 — 실사가 "멈춘 러프"로 보지 않는다(still-prompt roughIsStaticHold).
+ */
+export function addedDesignMoves(spec: unknown): boolean {
+  if (!isAddedFillSpec(spec)) return false
+  const s = spec as { added_fill?: { design?: { out?: { motion?: unknown } } }; screen_layout?: { characters?: unknown } }
+  const motion = s.added_fill?.design?.out?.motion
+  if (!s.added_fill?.design) return false
+  if (typeof motion === 'string' && motion.trim()) return true
+  const chars = Array.isArray(s.screen_layout?.characters) ? (s.screen_layout?.characters as Array<{ end?: unknown }>) : []
+  return chars.some((c) => !!c && typeof c === 'object' && !!c.end)
+}

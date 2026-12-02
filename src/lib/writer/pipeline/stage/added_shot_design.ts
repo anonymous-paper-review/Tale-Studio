@@ -12,6 +12,25 @@ import { isCompassDir } from '@/lib/writer/pipeline/stage/geometry'
 export const ADDED_DESIGN_VERSION = 1
 /** llm_calls 에 남는 단계 이름. */
 export const ADDED_DESIGN_STAGE_LABEL = 'addedShotDesign'
+/** 답이 없던(실패 · 늦음 · 쓸 수 없는 답) 열쇠는 이만큼 다시 부르지 않는다 — 모델이 멈춘 동안 그릴 때마다 마감까지 기다리지 않게(검토 낮음 1). */
+export const ADDED_DESIGN_RETRY_AFTER_MS = 10 * 60_000
+/** 러프 요청 시작부터 설계가 끝나야 하는 때 — 60초 요청 한도에서 뒤 일(번역 · 내용 검사 · 배치도 · 제출)에 28초를 남긴다(검토 낮음 1). */
+const DESIGN_BUDGET_MS = 32_000
+const DESIGN_TIMEOUT_MAX_MS = 30_000
+const DESIGN_TIMEOUT_MIN_MS = 3_000
+
+/** 이 러프 요청에서 설계에 쓸 수 있는 시간(ms) — 요청 시작부터 32초 안, 최대 30초. 3초도 안 남으면 0(설계하지 않는다). */
+export function addedShotDesignTimeoutMs(requestStartedAt: number, now: number): number {
+  const left = Math.min(DESIGN_TIMEOUT_MAX_MS, requestStartedAt + DESIGN_BUDGET_MS - now)
+  return left >= DESIGN_TIMEOUT_MIN_MS ? left : 0
+}
+
+/** 설계를 못 쓴 열쇠(static_spec.added_fill.design_failed) — unplaceable 은 그 열쇠로 다시 부르지 않고, no_answer 는 잠깐 뒤 다시 부른다. */
+export interface AddedDesignFailure {
+  key: string
+  reason: 'unplaceable' | 'no_answer'
+  at: number
+}
 
 export type DesignHeight = 'eye' | 'low' | 'high' | 'overhead'
 export type DesignFramingRule = 'thirds' | 'center' | 'symmetry' | 'diagonal' | 'frame_in_frame' | 'asymmetric'
@@ -72,8 +91,8 @@ export interface AddedShotDesignInput {
   /** 바로 앞 · 뒤 샷이 든 소품 id — 이어짐으로 넣을 수 있는 소품. */
   neighborProps: readonly string[]
   lensVocabulary: readonly number[] | null
-  /** 사람이 고른 앵글(로 · 하이) — 설계가 바꾸지 않는다. */
-  heightLocked: 'low' | 'high' | null
+  /** 사람이 고른 앵글(로 · 하이, 창에서 일부러 고른 눈높이) — 설계가 바꾸지 않는다. */
+  heightLocked: 'low' | 'high' | 'eye' | null
   key: string
 }
 
@@ -107,9 +126,27 @@ function hash(text: string): string {
   return h.toString(16).padStart(8, '0')
 }
 
-/** 설계 열쇠 — 그림에 들어가는 이 샷의 것(이야기 · 인물 · 크기 · 사람이 고른 앵글)이 바뀌면 다시 설계한다. 앞뒤 샷은 열쇠에 넣지 않는다(다시 그릴 때마다 부르지 않게). */
-export function addedShotDesignKey(parts: { story: string; people: readonly string[]; shotType: string; height: string | null }): string {
-  return `v${ADDED_DESIGN_VERSION}:${hash(JSON.stringify([parts.story.trim(), [...parts.people].sort(), parts.shotType, parts.height ?? '']))}`
+/**
+ * 무대 판 — 설계가 기댄 좌표(비트 인물 자리 · 향 · 자세 · 축 · 표지 자리). Writer 를 다시 돌려 무대가 옮겨지면 바뀐다(검토 낮음 7).
+ *   영어 이름처럼 나중에 덧붙는 글은 넣지 않는다 — 글만 바뀌어 다시 설계하지 않게.
+ */
+export function stageFingerprint(stage: SceneStage | null | undefined): string {
+  if (!stage) return ''
+  const st = (c: StageCharacterState) => [c.character_id, c.x, c.y, c.facing_deg, c.posture]
+  return hash(JSON.stringify([
+    stage.beats.map((b) => [b.beat, b.characters.map(st), (b.end_characters ?? []).map(st)]),
+    stage.axis ? [stage.axis.from, stage.axis.to] : null,
+    stage.camera_side,
+    stage.landmarks.map((l) => [l.id, l.x, l.y]),
+  ]))
+}
+
+/**
+ * 설계 열쇠 — 그림에 들어가는 이 샷의 것(이야기 · 인물 · 크기 · 사람이 고른 앵글)과 무대 판이 바뀌면 다시 설계한다.
+ *   앞뒤 샷은 열쇠에 넣지 않는다(다시 그릴 때마다 부르지 않게).
+ */
+export function addedShotDesignKey(parts: { story: string; people: readonly string[]; shotType: string; height: string | null; stage?: string }): string {
+  return `v${ADDED_DESIGN_VERSION}:${hash(JSON.stringify([parts.story.trim(), [...parts.people].sort(), parts.shotType, parts.height ?? '', parts.stage ?? '']))}`
 }
 
 const stateText = (c: StageCharacterState) =>

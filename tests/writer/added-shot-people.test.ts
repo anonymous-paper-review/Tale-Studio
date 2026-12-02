@@ -2,10 +2,15 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { Scene, Shot } from '@/types'
 import type { SceneStage } from '@/lib/writer/types/pipeline'
+import { readFileSync } from 'node:fs'
 
-const db = vi.hoisted(() => ({ inserts: [] as Array<Record<string, unknown>> }))
+const db = vi.hoisted(() => ({ inserts: [] as Array<Record<string, unknown>>, rows: [] as Array<Record<string, unknown>> }))
 vi.mock('sonner', () => ({ toast: { success: vi.fn(), error: vi.fn(), info: vi.fn(), warning: vi.fn() } }))
-vi.mock('@/lib/shots-cache', async (importOriginal) => ({ ...await importOriginal<typeof import('@/lib/shots-cache')>(), invalidateShots: vi.fn(async () => undefined) }))
+vi.mock('@/lib/shots-cache', async (importOriginal) => ({
+  ...await importOriginal<typeof import('@/lib/shots-cache')>(),
+  invalidateShots: vi.fn(async () => undefined),
+  loadShotsResult: vi.fn(async () => ({ data: db.rows, error: null })),
+}))
 vi.mock('@/lib/supabase/client', () => ({
   createClient: () => ({
     from: (table: string) => {
@@ -115,5 +120,33 @@ describe('인물 칸에 소품 id 가 남은 더한 샷의 채우기', () => {
     expect(spec?.screen_layout?.characters.map((c) => c.character_id).sort()).toEqual(['doshik', 'seoyun'])
     expect(spec?.camera_setup).toBeTruthy()
     expect(filled?.character_appearance_keys).toEqual({ seoyun: 'current', doshik: 'current', black_umbrella: 'current' })
+  })
+})
+
+describe('창에서 고른 앵글 · 설계 뒤 카드 칩(검토 rev-w-addshot 낮음 4 · 6)', () => {
+  // 왜: 검토 낮음 4 — 창에서 일부러 고른 눈높이는 처음 값(고르지 않음)과 같아, 한 샷 설계가 하이 · 로 앵글로 덮었다. 고른 것을 샷에 남긴다.
+  it('[+ 샷 추가] 창에서 앵글을 일부러 고르고 더한 샷은 사람이 고른 앵글 표시를 남기고, 고르지 않은 샷은 남기지 않는다', async () => {
+    const camera = { horizontal: 0, vertical: 0, pan: 0, tilt: 0, roll: 0, zoom: 0 }
+    await writer.getState().addShot('sc_01', { afterShotId: 'sh_01_02', fields: { shotType: 'MS', camera, actionDescription: '도식이 돌아본다' }, angleChosen: true })
+    await writer.getState().addShot('sc_01', { afterShotId: 'sh_01_02', fields: { shotType: 'MS', camera, actionDescription: '도식이 돌아본다' } })
+    expect((db.inserts[0].static_spec as { added_fill?: { height_chosen?: boolean } } | undefined)?.added_fill?.height_chosen).toBe(true)
+    expect(db.inserts[1]).not.toHaveProperty('static_spec')
+  })
+
+  // 왜: 위 표시는 창이 넘긴다 — 사람이 앵글 칸을 바꿨을 때만(처음 값 그대로면 고르지 않은 것, 빛과 같은 규칙).
+  it('[+ 샷 추가] 창은 앵글 칸을 사람이 바꿨을 때만 고른 앵글로 넘긴다', () => {
+    const dialog = readFileSync('src/features/writer/add-item-dialog.tsx', 'utf8')
+    expect(dialog).toContain('setAngleTouched(true)')
+    expect(dialog).toContain('angleChosen: angleTouched')
+  })
+
+  // 왜: 검토 낮음 6 — 러프 길이 설계로 앵글을 바꿔도 카드 칩은 더한 직후 값(눈높이)으로 남았다. 러프를 다시 불러올 때 칩도 지금 칸으로 바꾼다.
+  it('러프를 다시 불러올 때 더한 샷의 카드 칩(앵글 · 색온도)도 지금 설계 칸으로 바꾼다', async () => {
+    const added = { ...shot('sh_01_09', 'sc_01', 3), stageDesign: { cameraAngle: 'eye_level', cameraMotion: null, colorTempK: 5000, neighborFill: true as const } }
+    writer.setState({ shots: [...writer.getState().shots, added] })
+    db.rows = [{ shot_id: 'sh_01_09', source: 'manual', rough_storyboard: null, previz_video: null, dynamic_spec: null,
+      static_spec: { camera_angle: 'high_angle', lighting: { color_temp_kelvin: 5500 }, added_fill: { version: 1, from: null, side: null, beat: null, lighting_from: null } } }]
+    await writer.getState().refreshShotMedia('p-people')
+    expect(writer.getState().shots.find((s) => s.shotId === 'sh_01_09')?.stageDesign).toMatchObject({ cameraAngle: 'high_angle', colorTempK: 5500 })
   })
 })

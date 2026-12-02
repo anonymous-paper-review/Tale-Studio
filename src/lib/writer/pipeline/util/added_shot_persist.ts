@@ -14,7 +14,12 @@ import {
   isFillableAddedShot,
   type AddedShotRow,
 } from '@/lib/writer/pipeline/stage/added_shot'
-import { ADDED_DESIGN_VERSION, type StoredAddedDesign } from '@/lib/writer/pipeline/stage/added_shot_design'
+import {
+  ADDED_DESIGN_VERSION,
+  storedAddedDesignOf,
+  type AddedDesignFailure,
+  type StoredAddedDesign,
+} from '@/lib/writer/pipeline/stage/added_shot_design'
 
 const SHOT_COLUMNS =
   'shot_id, scene_id, source, sort_order, shot_type, characters, character_appearance_keys, camera_config, lighting_config, static_spec, dynamic_spec, design_ref, action_description, action_description_native'
@@ -117,12 +122,17 @@ export async function refillAddedShots(
     names = new Map(rowsOf.map((c) => [c.character_id, c.name || c.character_id]))
   }
 
-  // 한 샷 설계(w1202 B, 러프 길만) — 열쇠가 맞는 설계가 없는 이야기 있는 더한 샷만, 한꺼번에 · 같은 마감으로.
+  // 한 샷 설계(w1202 B, 러프 길만) — 열쇠가 맞는 설계가 없고 실패를 기억하지 않는 이야기 있는 더한 샷만, 한꺼번에 · 같은 마감으로.
+  //   마감이 0 이면(요청 시간이 모자란다) 부르지 않고 실패로도 남기지 않는다(검토 낮음 1).
+  const now = Date.now()
   const designs = new Map<string, StoredAddedDesign>()
-  const needDesign = opts?.design ? targets.filter((t) => addedShotNeedsDesign(t, people)) : []
+  const failures = new Map<string, AddedDesignFailure>()
+  const needDesign = opts?.design && opts.design.timeoutMs > 0
+    ? targets.filter((t) => addedShotNeedsDesign(t, people, stageByScene.get(t.scene_id ?? '') ?? null, now))
+    : []
   if (needDesign.length && opts?.design) {
     try {
-      const { designAddedShot, loadAddedShotDesignRun } = await import('@/lib/writer/pipeline/util/added_shot_design_llm')
+      const { designAddedShotOnce, loadAddedShotDesignRun } = await import('@/lib/writer/pipeline/util/added_shot_design_llm')
       const deadline = Date.now() + opts.design.timeoutMs
       const [run, { data: propRows }] = await Promise.all([
         loadAddedShotDesignRun(projectId),
@@ -141,9 +151,22 @@ export async function refillAddedShots(
           lensVocabulary: run.lensByScene.get(target.scene_id ?? '') ?? null,
         })
         if (!input) return
-        const result = await designAddedShot(projectId, input, run, { deadline })
+        const result = await designAddedShotOnce(projectId, input, run, { deadline })
         if (result) designs.set(target.shot_id, { version: ADDED_DESIGN_VERSION, key: input.key, model: result.model, out: result.design })
+        // 답이 없었다(실패 · 늦음 · 쓸 수 없는 답) — 그 열쇠를 잠깐 기억해 그릴 때마다 마감까지 기다리지 않는다(검토 낮음 1).
+        else failures.set(target.shot_id, { key: input.key, reason: 'no_answer', at: Date.now() })
       }))
+      // 같은 샷을 다른 요청이 먼저 설계해 저장했으면(같은 열쇠) 그 설계를 쓴다 — 러프와 저장된 설계가 갈리지 않게(검토 낮음 3).
+      if (designs.size) {
+        const { data: latest } = await supabaseAdmin.from('shots').select('shot_id, static_spec').eq('project_id', projectId).in('shot_id', [...designs.keys()])
+        for (const row of (latest ?? []) as Array<{ shot_id: string; static_spec: unknown }>) {
+          const theirs = storedAddedDesignOf(row.static_spec)
+          const target = targets.find((t) => t.shot_id === row.shot_id)
+          if (!theirs || !target || theirs.key !== designs.get(row.shot_id)?.key) continue
+          designs.set(row.shot_id, theirs)
+          target.static_spec = row.static_spec
+        }
+      }
     } catch (e) {
       console.warn('[added-shot fill] design skipped:', e instanceof Error ? e.message : e)
     }
@@ -163,8 +186,10 @@ export async function refillAddedShots(
         stage: stageByScene.get(target.scene_id ?? '') ?? null,
         format: formatText,
         people,
-        // 이번에 설계했으면 그 답, 아니면 저장된 답 중 열쇠가 같은 것(fillAddedShot 이 고른다).
+        now,
+        // 이번에 설계했으면 그 답, 답이 없었으면 그 기록 — 둘 다 아니면 저장된 것 중 열쇠가 같은 것(fillAddedShot 이 고른다).
         ...(designs.has(target.shot_id) ? { design: designs.get(target.shot_id) } : {}),
+        ...(failures.has(target.shot_id) ? { design: null, designFailure: failures.get(target.shot_id) } : {}),
       })
       if (!fill) continue
       const storedKeys = (target.character_appearance_keys ?? {}) as Record<string, string>
