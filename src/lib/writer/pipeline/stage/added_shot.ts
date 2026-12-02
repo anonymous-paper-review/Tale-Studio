@@ -9,6 +9,9 @@
 //   - 빛: 앞(없으면 뒤) 샷의 빛. 사람이 [+ 샷 추가] 창에서 빛을 고른 샷은 빌리지 않는다.
 //   - 빌리지 않는 것: 움직임(dynamic_spec) · 소품 자리 · 구도 겹 · 초점 · 심도 · 색감 — 그 샷 · 그 카메라만의 것이다.
 //   채운 칸은 static_spec 에 파이프라인과 같은 모양으로 두고 표시 added_fill 을 붙인다(새 DB 칸 없음). 약속: tests/writer/added-shot-fill.test.ts
+//   한 샷 설계(w1202 B · stage/added_shot_design): 러프 길이 이야기가 있는 더한 샷을 글 모델로 설계하면 그 답(added_fill.design)을 재료로
+//   같은 무대 계산을 한다 — 시작 · 끝 상태 · 카메라 · 구도 겹 · 초점 · 소품 자리가 그 샷의 것이 된다. 열쇠(이야기 · 인물 · 크기 · 앵글)가 같으면
+//   다시 계산할 때도 저장된 답을 쓴다(모델 없이). 인물 칸에 섞인 소품 id 는 사람 맞추기에서 뺀다(w1202 A2, people).
 import type {
   CompassDir,
   SceneStage,
@@ -26,6 +29,14 @@ import { isDefaultLighting } from '@/lib/writer/shot-config-from-design'
 import { angleOfCamera } from '@/lib/writer/shot-edit'
 import { ADDED_FILL_VERSION, isAddedFillSpec } from '@/lib/writer/pipeline/stage/added_fill_mark'
 import { ADD_SHOT_START_LIGHTING } from '@/lib/writer/add-shot-defaults'
+import {
+  addedShotDesignKey,
+  storedAddedDesignOf,
+  type AddedShotDesign,
+  type AddedShotDesignInput,
+  type DesignNeighbor,
+  type StoredAddedDesign,
+} from '@/lib/writer/pipeline/stage/added_shot_design'
 
 export { ADDED_FILL_VERSION, isAddedFillSpec }
 
@@ -56,6 +67,8 @@ export interface AddedFillMark {
   beat: number | null
   /** 빛을 이은 샷 id. */
   lighting_from: string | null
+  /** 한 샷 설계로 채웠으면 그 답(w1202 B) — 다시 계산할 때 모델 없이 쓰는 재료. */
+  design?: StoredAddedDesign
 }
 
 export interface AddedShotFill {
@@ -73,6 +86,10 @@ export interface AddedShotFillInput {
   stage?: unknown
   /** 프로젝트 화면 비율(settings.format). */
   format?: string | null
+  /** 프로젝트 인물 표의 id — 주면 인물 칸 중 이 사람들만 자리를 채운다(소품 id 를 사람으로 세지 않는다, w1202 A2). 비었으면 가르지 않는다. */
+  people?: readonly string[]
+  /** 한 샷 설계 답(w1202 B) — 주지 않으면 저장된 답 중 열쇠가 지금과 같은 것을 쓴다. null 이면 설계 없이 채운다. */
+  design?: StoredAddedDesign | null
 }
 
 const isRecord = (v: unknown): v is Record<string, unknown> => !!v && typeof v === 'object' && !Array.isArray(v)
@@ -187,16 +204,25 @@ function directionOf(row: AddedShotRow | undefined): CompassDir | null {
   return isCompassDir(setup.from_direction) ? setup.from_direction : null
 }
 
-/** 무대 계산 하나 — 그 샷 인물의 자리 · 자세 · 카메라. 못 채우면 null. */
-function stagePlacement(
+/** 이어 시작하는 상태 — 앞(없으면 뒤) 파이프라인 샷의 그 순간(장부 핀 규칙). 무대가 없거나 그 샷 인물이 무대에 없으면 null. */
+interface PlacementBase {
+  stage: SceneStage
+  /** 그 순간 무대 인물 전원의 상태(그 샷 인물 밖의 인물도 — 시야 가림 · 축 계산에 쓴다). */
+  chosen: StageCharacterState[]
+  ref: AddedShotRow | undefined
+  side: 'end' | 'start'
+  beatUsed: number
+  postureSilent: boolean
+}
+
+function placementBase(
   shot: AddedShotRow,
   characters: string[],
   before: readonly AddedShotRow[],
   after: readonly AddedShotRow[],
   sceneShots: readonly AddedShotRow[],
   stageValue: unknown,
-  format: string | null | undefined,
-): { spec: ShotStaticSpec; mark: Pick<AddedFillMark, 'from' | 'side' | 'beat'>; issues: string[] } | null {
+): PlacementBase | null {
   const raw = parseStage(stageValue)
   if (!raw || !characters.length) return null
   const stage = normalizeStageTransitions(raw)
@@ -227,7 +253,7 @@ function stagePlacement(
   }
   // 한 사람 샷은 글의 자세 낱말이 이긴다(오너 2026-09-08 #posture-authority 와 같은 규칙).
   //   여러 사람 샷의 글이 자세를 말하면(“두 사람이 일어난다”) 누구 자세인지 모른다 — 자리는 채우고 자세 낱말은 비워 글을 따르게 한다(리드 2026-11-27 검토 결정).
-  const text = [shot.action_description_native, shot.action_description].find((t): t is string => typeof t === 'string' && !!t.trim())
+  const text = storyOf(shot)
   const textPosture = characters.length === 1 ? postureFromPoseText(text)?.posture ?? null : null
   const postureSilent = characters.length > 1 && mentionsPosture(text)
   const chosen: StageCharacterState[] = states.start.map((startState) => {
@@ -239,54 +265,86 @@ function stagePlacement(
     const { note, ...rest } = base
     return { ...rest, posture, ...(note && ENGLISH_TEXT.test(note) ? { note } : {}) }
   })
+  return { stage, chosen, ref, side, beatUsed: states.beatUsed, postureSilent }
+}
+
+const sameState = (a: StageCharacterState, b: StageCharacterState | undefined) =>
+  !!b && a.x === b.x && a.y === b.y && a.facing_deg === b.facing_deg && a.posture === b.posture
+
+/**
+ * 무대 계산 하나 — 그 샷 인물의 자리 · 자세 · 카메라. 못 채우면 null.
+ *   design(한 샷 설계 답, w1202 B)이 있으면 그 시작 · 끝 상태 · 카메라 · 구도 겹 · 초점 · 소품 자리로, 없으면 빌린 상태 그대로 계산한다.
+ *   화면 자리 · 180° 축 · 자세 권한은 어느 쪽이든 파이프라인 계산(applyStageToShots)이 한다.
+ */
+function stagePlacement(
+  shot: AddedShotRow,
+  characters: string[],
+  before: readonly AddedShotRow[],
+  after: readonly AddedShotRow[],
+  sceneShots: readonly AddedShotRow[],
+  stageValue: unknown,
+  format: string | null | undefined,
+  design: AddedShotDesign | null,
+): { spec: ShotStaticSpec; mark: Pick<AddedFillMark, 'from' | 'side' | 'beat'>; issues: string[] } | null {
+  const placed = placementBase(shot, characters, before, after, sceneShots, stageValue)
+  if (!placed) return null
+  const { stage, ref, side, beatUsed } = placed
+  // 설계는 모델이 이야기를 읽고 자세를 정했다 — 빌린 자세 낱말을 비우는 규칙(여러 사람 샷)은 빌린 상태에만 건다.
+  const postureSilent = design ? false : placed.postureSilent
+  const keep = new Set(characters)
+  const designed = (list: readonly StageCharacterState[] | undefined, id: string) => (keep.has(id) ? list?.find((d) => d.character_id === id) : undefined)
+  const chosen = design ? placed.chosen.map((c) => designed(design.start, c.character_id) ?? c) : placed.chosen
+  const ended = design ? chosen.map((c) => designed(design.end, c.character_id) ?? c) : null
+  const moves = !!ended && ended.some((e, i) => !sameState(e, chosen[i]))
 
   // 카메라: 이은 샷의 방향(없으면 무대 기본), 높이 = 사람이 고른 앵글(없으면 눈높이), 렌즈 = 같은 씬 같은 크기 샷 → 이은 샷 → 35mm.
+  //   설계가 있으면 방향 · 높이(사람이 고른 앵글이 없을 때) · 렌즈 · 피사체 · 어깨 너머 · 시점은 설계 답을 쓴다.
   const shotType = shotTypeOf(shot) || 'MS'
   const sameSize = [...before, ...after].find((s) => shotTypeOf(s) === shotType && lensOf(s))
-  const lens = lensOf(sameSize) ?? lensOf(ref) ?? LENS_DEFAULT
+  const lens = design?.camera.lens_mm ?? lensOf(sameSize) ?? lensOf(ref) ?? LENS_DEFAULT
   const angle = angleOfCamera(isRecord(shot.camera_config) ? (shot.camera_config as Parameters<typeof angleOfCamera>[0]) : null)
-  const height: ShotCameraSetup['height'] = angle === 'low' ? 'low' : angle === 'high' ? 'high' : 'eye'
-  const beatUsed = states.beatUsed
-  const single: SceneStage = { ...stage, beats: [{ beat: beatUsed, characters: chosen }], ledger: undefined }
+  const height: ShotCameraSetup['height'] = angle === 'low' ? 'low' : angle === 'high' ? 'high' : design?.camera.height ?? 'eye'
+  const single: SceneStage = { ...stage, beats: [{ beat: beatUsed, characters: chosen, ...(moves && ended ? { end_characters: ended } : {}) }], ledger: undefined }
   const base: ShotStaticSpec = {
     shot_id: shot.shot_id,
     lens_mm: lens,
     shot_type: shotType,
     camera_angle: height === 'eye' ? 'eye_level' : `${height}_angle`,
-    depth_of_field: 'medium',
-    framing: { rule: 'thirds', layers: {}, focal_point: '' },
+    depth_of_field: design?.depth_of_field ?? 'medium',
+    framing: design ? { rule: design.framing.rule, layers: design.framing.layers, focal_point: design.framing.focal_point } : { rule: 'thirds', layers: {}, focal_point: '' },
     lighting: { key_fill_ratio: '', color_temp_kelvin: 0, quality: 'soft', key_direction: '' },
     character_blocking: [],
-    prop_placement: [],
+    prop_placement: design ? design.props : [],
     palette_emphasis: [],
     texture_notes: '',
     color_grading_intent: '',
-    first_frame_prompt: '',
+    first_frame_prompt: design?.first_frame ?? '',
   }
+  const designSubject = design?.camera.subject
+  const subject = designSubject === 'group' ? 'group' : designSubject?.length ? (designSubject.length === 1 ? designSubject[0] : designSubject) : characters.length === 1 ? characters[0] : characters
   const setup: ShotCameraSetup = {
-    subject: characters.length === 1 ? characters[0] : characters,
-    from_direction: directionOf(ref) ?? defaultCameraSetup(base, single, chosen).from_direction,
+    subject,
+    from_direction: design?.camera.from_direction ?? directionOf(ref) ?? defaultCameraSetup(base, single, chosen).from_direction,
     height,
     lens_mm: lens,
-    over_shoulder_of: null,
+    over_shoulder_of: design?.camera.over_shoulder_of ?? null,
     axis_cross: 'none',
     end: null,
-    pov_of: null,
+    pov_of: design?.camera.pov_of ?? null,
   }
-  const design: ShotDesign = {
+  const shotDesign: ShotDesign = {
     intent: {
       shot_id: shot.shot_id, scene_id: String(shot.scene_id ?? ''), story_beat_ref: beatUsed, dramatic_purpose: '', duration_seconds: 5,
       duration_justification: '', audience_focus: '', shot_position_in_scene: 'developing', source_beats: [beatUsed],
     },
     static_spec: { ...base, camera_setup: setup },
-    // 움직임은 베끼지 않는다 — 멈춘 카메라 · 동작 없음.
+    // 움직임은 베끼지 않는다 — 멈춘 카메라 · 동작 없음(설계한 끝 상태는 무대의 END 로만 싣는다, 영상 칸은 쓰지 않는다).
     dynamic_spec: { shot_id: shot.shot_id, camera_motion: { type: 'static', speed: 'slow', magnitude: 'minimal' }, character_motion: [], motion_prompt: '' },
   }
-  const applied = applyStageToShots([design], single, null, { aspect: aspectRatioOf(format) })
+  const applied = applyStageToShots([shotDesign], single, null, { aspect: aspectRatioOf(format) })
   const out = applied.shots[0]?.static_spec
   if (!out?.screen_layout) return null
   // 그 샷 인물만 남긴다 — 다른 씬 인물은 자리 목록에도 "그리지 말 것"에도 넣지 않는다(나중에 그 인물을 더해도 막지 않게).
-  const keep = new Set(characters)
   const layout = out.screen_layout
   const startOf = new Map(layout.characters.map((c) => [c.character_id, c.start] as const))
   // 자세를 비울 때는 자세 낱말 · 메모 없이 깊이만 적는다(“in the midground”) — 러프 인물 줄 · 실사 인물 줄이 글의 자세를 따른다.
@@ -305,13 +363,113 @@ function stagePlacement(
         ...(layout.axis_corrected ? { axis_corrected: true } : {}),
         characters: layout.characters
           .filter((c) => keep.has(c.character_id) && !c.distant)
-          .map(({ character_id, start }) => ({ character_id, start: postureSilent ? withoutPosture(start) : start })),
+          // 설계한 끝 상태가 있으면 END 배치도 남긴다(러프 끝 장 "Positions at END") — 빌린 상태는 지금처럼 시작만.
+          .map(({ character_id, start, end }) => ({ character_id, start: postureSilent ? withoutPosture(start) : start, ...(moves && end ? { end } : {}) })),
         issues,
       },
     },
     mark: { from: ref?.shot_id ?? null, side, beat: beatUsed },
     issues,
   }
+}
+
+/** 이 샷의 이야기(사람 글 먼저). */
+function storyOf(shot: AddedShotRow): string {
+  return [shot.action_description_native, shot.action_description].find((t): t is string => typeof t === 'string' && !!t.trim())?.trim() ?? ''
+}
+
+/** 사람이 고른 앵글 — 눈높이는 고르지 않은 것과 같다. */
+function heightChoiceOf(shot: AddedShotRow): 'low' | 'high' | null {
+  const angle = angleOfCamera(isRecord(shot.camera_config) ? (shot.camera_config as Parameters<typeof angleOfCamera>[0]) : null)
+  return angle === 'low' || angle === 'high' ? angle : null
+}
+
+/** 지금 이 샷의 설계 열쇠 — 이야기 · 자리를 채울 인물 · 크기 · 사람이 고른 앵글. */
+function designKeyOf(shot: AddedShotRow, characters: readonly string[]): string {
+  return addedShotDesignKey({ story: storyOf(shot), people: characters, shotType: shotTypeOf(shot) || 'MS', height: heightChoiceOf(shot) })
+}
+
+/** 그 샷 칸에 저장된 설계 중 열쇠가 지금과 같은 것 — 다르면(이야기 · 인물 · 크기 · 앵글을 고쳤다) null. */
+function currentStoredDesign(shot: AddedShotRow, characters: readonly string[]): StoredAddedDesign | null {
+  const stored = storedAddedDesignOf(shot.static_spec)
+  return stored && stored.key === designKeyOf(shot, characters) ? stored : null
+}
+
+/** 그 샷 인물 — 인물 표를 받았으면 그 사람들만(인물 칸에 섞인 소품 id 를 사람으로 세지 않는다). */
+function peopleOf(shot: AddedShotRow, people: readonly string[] | undefined): { all: string[]; people: string[] } {
+  const all = strings(shot.characters)
+  const table = people?.length ? new Set(people) : null
+  return { all, people: table ? all.filter((id) => table.has(id)) : all }
+}
+
+const clip = (text: string, max: number) => (text.length > max ? `${text.slice(0, max).trim()}…` : text)
+const textOf = (v: unknown): string => (typeof v === 'string' ? v.replace(/\s+/g, ' ').trim() : '')
+
+/** 지시문에 싣는 앞뒤 샷 한 줄 — 크기 · 카메라 · 인물 화면 자리 · 첫 프레임(없으면 이야기) · 움직임. */
+function describeNeighbor(row: AddedShotRow, relation: 'prev' | 'next'): DesignNeighbor {
+  const spec = isRecord(row.static_spec) ? row.static_spec : {}
+  const setup = isRecord(spec.camera_setup) ? spec.camera_setup : {}
+  const camera = [setup.from_direction, setup.height, typeof setup.lens_mm === 'number' ? `${setup.lens_mm}mm` : null]
+    .filter((v): v is string => typeof v === 'string' && !!v)
+    .join(' ') || '(모름)'
+  const place = (p: unknown): string => {
+    if (!isRecord(p)) return ''
+    const x = typeof p.screen_x === 'number' ? `x ${Math.round(p.screen_x * 100) / 100}` : ''
+    return [x, textOf(p.facing), textOf(p.posture)].filter(Boolean).join(' ')
+  }
+  const lay = isRecord(spec.screen_layout) && Array.isArray(spec.screen_layout.characters) ? (spec.screen_layout.characters as unknown[]) : []
+  const people = lay
+    .filter(isRecord)
+    .map((c) => `${textOf(c.character_id)} 화면 ${place(c.start) || '?'}${isRecord(c.end) ? ` → 끝 ${place(c.end)}` : ''}`)
+    .join('; ')
+  const dyn = isRecord(row.dynamic_spec) ? row.dynamic_spec : null
+  const first = textOf(spec.first_frame_prompt) || storyOf(row)
+  const motion = textOf(dyn?.motion_prompt) || textOf(storedAddedDesignOf(row.static_spec)?.out.motion)
+  return { relation, shot_id: row.shot_id, shot_type: shotTypeOf(row) || 'MS', camera, people, first: clip(first, 300), motion: clip(motion, 200) }
+}
+
+/**
+ * 한 샷 설계 지시문 재료(w1202 B) — 이야기가 있고 무대 위에서 자리를 채울 수 있는 더한 샷만. 아니면 null(모델을 부르지 않는다).
+ *   앞뒤 샷은 출처와 상관없이(파이프라인 샷 · 더한 샷) 보드 순서로 같은 씬 앞 2샷 · 뒤 1샷. 이어 시작하는 상태는 채우기와 같은 규칙.
+ */
+export function addedShotDesignInputOf(
+  input: AddedShotFillInput & { names?: ReadonlyMap<string, string>; props?: ReadonlyArray<{ id: string; name: string }>; lensVocabulary?: readonly number[] | null },
+): AddedShotDesignInput | null {
+  const { shot } = input
+  if (!isFillableAddedShot(shot)) return null
+  const story = storyOf(shot)
+  if (!story) return null
+  const scene = input.sceneShots.filter((s) => (s.scene_id ?? null) === (shot.scene_id ?? null))
+  const at = scene.findIndex((s) => s.shot_id === shot.shot_id)
+  const lends = (s: AddedShotRow) => s.shot_id !== shot.shot_id && !isFillableAddedShot(s)
+  const before = (at >= 0 ? scene.slice(0, at) : scene).filter(lends).reverse()
+  const after = (at >= 0 ? scene.slice(at + 1) : []).filter(lends)
+  const { people } = peopleOf(shot, input.people)
+  const placed = placementBase(shot, people, before, after, scene, input.stage)
+  if (!placed) return null
+  const keep = new Set(people)
+  const prevRows = (at >= 0 ? scene.slice(0, at) : []).slice(-2).reverse()
+  const nextRows = at >= 0 ? scene.slice(at + 1, at + 2) : []
+  return {
+    shotId: shot.shot_id,
+    shotType: shotTypeOf(shot) || 'MS',
+    story,
+    people: people.map((id) => ({ id, name: input.names?.get(id) ?? id })),
+    stage: placed.stage,
+    base: placed.chosen.filter((c) => keep.has(c.character_id)),
+    baseFrom: { shotId: placed.ref?.shot_id ?? null, side: placed.ref ? placed.side : null },
+    neighbors: [...prevRows.map((r) => describeNeighbor(r, 'prev')), ...nextRows.map((r) => describeNeighbor(r, 'next'))],
+    props: input.props ?? [],
+    lensVocabulary: input.lensVocabulary ?? null,
+    heightLocked: heightChoiceOf(shot),
+    key: designKeyOf(shot, people),
+  }
+}
+
+/** 저장된 설계가 지금 열쇠와 같아 다시 부를 필요가 없는가(이야기가 빈 샷 · 채울 수 없는 샷도 부르지 않는다). */
+export function addedShotNeedsDesign(shot: AddedShotRow, people?: readonly string[]): boolean {
+  if (!isFillableAddedShot(shot) || !storyOf(shot)) return false
+  return !currentStoredDesign(shot, peopleOf(shot, people).people)
 }
 
 /**
@@ -328,16 +486,19 @@ export function fillAddedShot(input: AddedShotFillInput): AddedShotFill | null {
   const lends = (s: AddedShotRow) => s.shot_id !== shot.shot_id && !isFillableAddedShot(s)
   const before = (at >= 0 ? scene.slice(0, at) : scene).filter(lends).reverse()
   const after = (at >= 0 ? scene.slice(at + 1) : []).filter(lends)
-  const characters = strings(shot.characters)
+  // 자리를 채울 인물 = 인물 칸 중 사람(인물 표를 받았을 때) — 모습 키는 인물 칸 전부와 짝을 맞춘다(실사 일괄의 계약 검사).
+  const { all: listed, people: characters } = peopleOf(shot, input.people)
 
   // 모습 키: 같은 씬 가까운 앞 샷 → 뒤 샷 → 지금 값 → 'current'. 키는 지금 인물 목록과 정확히 같게(실사 일괄의 계약 검사).
   const character_appearance_keys = Object.fromEntries(
-    characters.map((id) => [id, [...before, ...after].map((s) => keyOf(s, id)).find((k): k is string => !!k) ?? keyOf(shot, id) ?? 'current']),
+    listed.map((id) => [id, [...before, ...after].map((s) => keyOf(s, id)).find((k): k is string => !!k) ?? keyOf(shot, id) ?? 'current']),
   )
 
   const lightingSource = lightingUntouched(shot.lighting_config) ? [...before, ...after].find((s) => lightingOf(s)) : undefined
   const lighting = lightingSource ? lightingOf(lightingSource) : null
-  const placement = stagePlacement(shot, characters, before, after, scene, input.stage, input.format)
+  // 한 샷 설계 — 받은 답, 아니면 저장된 답 중 열쇠(이야기 · 인물 · 크기 · 앵글)가 지금과 같은 것(w1202 B).
+  const design = input.design === undefined ? currentStoredDesign(shot, characters) : input.design
+  const placement = stagePlacement(shot, characters, before, after, scene, input.stage, input.format, design?.out ?? null)
 
   const mark: AddedFillMark = {
     version: ADDED_FILL_VERSION,
@@ -345,6 +506,7 @@ export function fillAddedShot(input: AddedShotFillInput): AddedShotFill | null {
     side: placement?.mark.side ?? null,
     beat: placement?.mark.beat ?? null,
     lighting_from: lightingSource?.shot_id ?? null,
+    ...(design && placement ? { design } : {}),
   }
   let static_spec: Record<string, unknown> | null = null
   if (placement) {
@@ -354,8 +516,11 @@ export function fillAddedShot(input: AddedShotFillInput): AddedShotFill | null {
       shot_type: s.shot_type,
       lens_mm: s.lens_mm,
       camera_angle: s.camera_angle,
-      // 무대 칸의 조건(rough-storyboard isRichStaticSpec) — 구도 겹 · 초점은 그 샷의 것이라 비워 둔다.
-      framing: { layers: {} },
+      // 무대 칸의 조건(rough-storyboard isRichStaticSpec). 빌린 칸은 구도 겹 · 초점이 그 샷의 것이라 비워 두고,
+      //   한 샷 설계는 그 샷의 구도 겹 · 초점 · 심도 · 소품 자리 · 첫 프레임을 싣는다.
+      ...(design
+        ? { framing: s.framing, depth_of_field: s.depth_of_field, prop_placement: s.prop_placement, first_frame_prompt: s.first_frame_prompt }
+        : { framing: { layers: {} } }),
       ...(lighting ? { lighting } : {}),
       character_blocking: s.character_blocking,
       camera_setup: s.camera_setup,

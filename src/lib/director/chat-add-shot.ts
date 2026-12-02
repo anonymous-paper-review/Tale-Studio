@@ -20,29 +20,16 @@ import { notifyIfQuotaExceeded } from '@/lib/generation-quota-toast'
 import { pollGenerationJob } from '@/lib/generation-jobs-client'
 import { invalidateShots } from '@/lib/shots-cache'
 import { translate } from '@/lib/i18n/translate'
+import { inheritedShotPeople, scenePeople, type CastManifest, type SceneCastMember } from '@/lib/writer/scene-people'
 import type { AppLocale } from '@/lib/locale'
 
 type BoardShot = { shotId: string; sceneId: string }
 type BoardManifest = { scenes: ReadonlyArray<{ sceneId: string }> } | null | undefined
 type AddShotUpdate = Extract<DirectorCanvasUpdate, { type: 'addShot' }>
 
-export interface SceneCastMember {
-  id: string
-  name: string
-}
-
-type CastManifest = {
-  scenes: ReadonlyArray<{ sceneId: string; charactersPresent?: readonly string[] }>
-  characters?: ReadonlyArray<{ characterId: string; name: string }>
-} | null | undefined
-
-/** 그 씬 등장 목록 중 인물 표(characters)에 있는 사람(id · 이름) — 등장 목록에 섞인 소품(휴대폰 · 쪽지 · 시계)은 뺀다(혼자 정한 것 12a). 없는 씬이면 null. */
-function scenePeople(manifest: CastManifest, sceneId: string): SceneCastMember[] | null {
-  const scene = manifest?.scenes.find((candidate) => candidate.sceneId === sceneId)
-  if (!scene) return null
-  const people = new Map((manifest?.characters ?? []).map((character) => [character.characterId, character.name]))
-  return [...new Set(scene.charactersPresent ?? [])].flatMap((id) => (people.has(id) ? [{ id, name: people.get(id)! }] : []))
-}
+// 사람 거르기는 모든 샷 더하기 길이 같이 쓴다(w1202 A) — lib/writer/scene-people 로 옮겼다.
+export type { SceneCastMember }
+export { inheritedShotPeople }
 
 /**
  * 씬 노드 id → 그 씬 인물 목록(결정 12) — Director 채팅 맥락의 "cast:" 줄과 서버 거르기에 같이 싣는다.
@@ -57,15 +44,6 @@ export function directorSceneCast(nodes: readonly DirectorNode[], manifest: Cast
     if (people) cast.set(node.id, people)
   }
   return cast
-}
-
-/**
- * Lumi 가 인물을 주지 않았거나(서버가 목록 밖 이름을 모두 걸러 칸이 빠진 것 포함) 새 샷이 물려받는 인물 — 채팅에 실은 그 씬 인물 목록(사람만, 소품 빼고).
- * 인물 표가 비어 사람을 가를 수 없으면 undefined: 칸을 비워 보드 [+ 샷 추가]처럼 씬 등장 목록을 물려받는다(혼자 정한 것 12c · 12f, 검토 rev-director-r2 2-2).
- */
-export function inheritedShotPeople(manifest: CastManifest, sceneId: string): string[] | undefined {
-  if ((manifest?.characters ?? []).length === 0) return undefined
-  return scenePeople(manifest, sceneId)?.map((member) => member.id)
 }
 
 export type DirectorShotPlace =

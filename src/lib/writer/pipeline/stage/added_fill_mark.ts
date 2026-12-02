@@ -8,3 +8,23 @@ export function isAddedFillSpec(spec: unknown): boolean {
   const mark = (spec as { added_fill?: unknown }).added_fill
   return !!mark && typeof mark === 'object' && !Array.isArray(mark)
 }
+
+/**
+ * 러프 칸 재료(w1202 B) — 한 샷 설계로 채운 더한 샷은 영상 움직임 칸(dynamic_spec)이 없어도 설계한 움직임 한 줄을 끝 장 재료로 싣는다.
+ *   채운 더한 샷의 끝 장은 "시작과 거의 같은 멈춘 그림"이었다. 영상 칸은 쓰지 않는다(영상은 지금처럼).
+ *   그 밖의 샷은 받은 그대로 — 파이프라인 샷의 러프 칸은 한 글자도 안 바뀐다. 약속: tests/writer/added-shot-design.test.ts
+ */
+export function addedDesignRoughSpec<S, D>(staticSpec: S, dynamicSpec: D | null | undefined): { staticSpec: S; dynamicSpec?: D } {
+  if (dynamicSpec) return { staticSpec, dynamicSpec }
+  const mark = (staticSpec as { added_fill?: { design?: { out?: { motion?: unknown } } } } | null)?.added_fill
+  const motion = mark?.design?.out?.motion
+  if (!isAddedFillSpec(staticSpec) || typeof motion !== 'string' || !motion.trim()) return { staticSpec, dynamicSpec: undefined }
+  const shotId = (staticSpec as { shot_id?: unknown }).shot_id
+  const synthesized = {
+    shot_id: typeof shotId === 'string' ? shotId : '',
+    camera_motion: { type: 'static', speed: 'slow', magnitude: 'minimal' },
+    character_motion: [],
+    motion_prompt: motion.trim(),
+  }
+  return { staticSpec, dynamicSpec: synthesized as unknown as D }
+}

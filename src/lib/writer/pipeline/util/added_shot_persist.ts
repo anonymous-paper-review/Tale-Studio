@@ -2,9 +2,19 @@
 //   부르는 곳: 샷을 더한 직후(POST /api/writer/added-shot-fill) · 러프를 그리기 직전(api/writer/rough-storyboard — 고친 뒤 옛 자리가 남지 않게).
 //   쓰는 행 = 사람이 더한 샷(source 'manual') 중 파이프라인 설계가 없고 설계 칸이 비었거나 이 채우기가 채운 행뿐 — 쓰기 조건에도 같은 거르개를 건다.
 //   같은 입력이면 같은 값이라 두 곳이 동시에 돌아도 같은 값을 쓴다. 약속: tests/writer/added-shot-fill.test.ts
+//   한 샷 설계(w1202 B): 러프 길만 opts.design 을 켠다 — 이야기가 있는 더한 샷에 열쇠가 맞는 설계가 없으면 글 모델로 그 샷만 설계해 저장한다
+//   (마감 안에 답이 없으면 지금 채우기). 샷을 더한 직후의 채우기는 모델을 부르지 않고, 저장된 설계(열쇠가 같으면)를 재료로 같은 값을 계산한다.
+//   인물 표를 읽어(또는 받아) 인물 칸에 섞인 소품 id 를 사람으로 세지 않는다(w1202 A2). 약속: tests/writer/added-shot-design.test.ts
 import { supabaseAdmin } from '@/lib/supabase/admin'
 import type { Json } from '@/types/database'
-import { fillAddedShot, isFillableAddedShot, type AddedShotRow } from '@/lib/writer/pipeline/stage/added_shot'
+import {
+  addedShotDesignInputOf,
+  addedShotNeedsDesign,
+  fillAddedShot,
+  isFillableAddedShot,
+  type AddedShotRow,
+} from '@/lib/writer/pipeline/stage/added_shot'
+import { ADDED_DESIGN_VERSION, type StoredAddedDesign } from '@/lib/writer/pipeline/stage/added_shot_design'
 
 const SHOT_COLUMNS =
   'shot_id, scene_id, source, sort_order, shot_type, characters, character_appearance_keys, camera_config, lighting_config, static_spec, dynamic_spec, design_ref, action_description, action_description_native'
@@ -14,6 +24,15 @@ export interface AddedShotPreloaded {
   rows: readonly AddedShotRow[]
   stageByScene: ReadonlyMap<string, unknown>
   format: string | null
+  /** 프로젝트 인물 표의 id — 넘기면 다시 읽지 않는다(없으면 사람을 가르지 않는다). */
+  people?: readonly string[]
+  /** 인물 id → 보이는 이름(설계 지시문용). */
+  names?: ReadonlyMap<string, string>
+}
+
+export interface AddedShotRefillOptions {
+  /** 러프 길만 켠다 — 한 샷 설계(글 모델). timeoutMs 안에 답이 없으면 지금 채우기로 간다. */
+  design?: { timeoutMs: number }
 }
 
 export interface AddedShotRefill {
@@ -45,6 +64,7 @@ export async function refillAddedShots(
   projectId: string,
   shotIds: readonly string[],
   preloaded?: AddedShotPreloaded,
+  opts?: AddedShotRefillOptions,
 ): Promise<Map<string, AddedShotRefill>> {
   const out = new Map<string, AddedShotRefill>()
   if (!shotIds.length) return out
@@ -86,6 +106,49 @@ export async function refillAddedShots(
     formatText = typeof format === 'string' ? format : null
   }
 
+  // 사람 가르기(w1202 A2) — 러프 길은 인물 표를 넘긴다. 넘기지 않은 미리 읽기는 지금처럼 가르지 않는다(다시 읽지 않게).
+  let people: readonly string[] | undefined = preloaded?.people
+  let names: ReadonlyMap<string, string> | undefined = preloaded?.names
+  if (!preloaded) {
+    const { data: chars, error: charErr } = await supabaseAdmin.from('characters').select('character_id, name').eq('project_id', projectId)
+    if (charErr) throw new Error(`added-shot fill: characters read failed: ${charErr.message}`)
+    const rowsOf = (chars ?? []) as Array<{ character_id: string; name?: string | null }>
+    people = rowsOf.map((c) => c.character_id)
+    names = new Map(rowsOf.map((c) => [c.character_id, c.name || c.character_id]))
+  }
+
+  // 한 샷 설계(w1202 B, 러프 길만) — 열쇠가 맞는 설계가 없는 이야기 있는 더한 샷만, 한꺼번에 · 같은 마감으로.
+  const designs = new Map<string, StoredAddedDesign>()
+  const needDesign = opts?.design ? targets.filter((t) => addedShotNeedsDesign(t, people)) : []
+  if (needDesign.length && opts?.design) {
+    try {
+      const { designAddedShot, loadAddedShotDesignRun } = await import('@/lib/writer/pipeline/util/added_shot_design_llm')
+      const deadline = Date.now() + opts.design.timeoutMs
+      const [run, { data: propRows }] = await Promise.all([
+        loadAddedShotDesignRun(projectId),
+        supabaseAdmin.from('props').select('prop_id, name').eq('project_id', projectId),
+      ])
+      const props = ((propRows ?? []) as Array<{ prop_id: string; name?: string | null }>).map((p) => ({ id: p.prop_id, name: p.name || p.prop_id }))
+      await Promise.all(needDesign.map(async (target) => {
+        const input = addedShotDesignInputOf({
+          shot: target,
+          sceneShots: rows.filter((row) => row.scene_id === target.scene_id),
+          stage: stageByScene.get(target.scene_id ?? '') ?? null,
+          format: formatText,
+          people,
+          names,
+          props,
+          lensVocabulary: run.lensByScene.get(target.scene_id ?? '') ?? null,
+        })
+        if (!input) return
+        const result = await designAddedShot(projectId, input, run, { deadline })
+        if (result) designs.set(target.shot_id, { version: ADDED_DESIGN_VERSION, key: input.key, model: result.model, out: result.design })
+      }))
+    } catch (e) {
+      console.warn('[added-shot fill] design skipped:', e instanceof Error ? e.message : e)
+    }
+  }
+
   for (const target of targets) {
     // 읽은 값 — 계산 · 쓰기에 실패하면 이 값을 돌려준다(러프는 DB 에 있는 그 칸으로 그린다).
     const stored = (): AddedShotRefill => ({
@@ -99,6 +162,9 @@ export async function refillAddedShots(
         sceneShots: rows.filter((row) => row.scene_id === target.scene_id),
         stage: stageByScene.get(target.scene_id ?? '') ?? null,
         format: formatText,
+        people,
+        // 이번에 설계했으면 그 답, 아니면 저장된 답 중 열쇠가 같은 것(fillAddedShot 이 고른다).
+        ...(designs.has(target.shot_id) ? { design: designs.get(target.shot_id) } : {}),
       })
       if (!fill) continue
       const storedKeys = (target.character_appearance_keys ?? {}) as Record<string, string>

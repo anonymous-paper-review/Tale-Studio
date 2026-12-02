@@ -107,9 +107,11 @@ describe('Director 씬 팝업의 [+ 샷](결정 13)', () => {
   })
 
   // 왜: 단추에는 요청 글이 없다 — 보드 [+ 샷 추가]처럼 이야기는 비우고 인물은 씬 인물을 물려받는다. 빈 이야기는 러프를 그릴 근거가 없어 그 까닭을 알린다(혼자 정한 것 13a · 13b).
-  it('[+ 샷]으로 만든 샷은 이야기가 비고 인물은 씬 인물을 물려받아 러프를 그리지 않고, Writer 콘티에서 이야기를 적으면 그린다고 알린다', async () => {
+  it('[+ 샷]으로 만든 샷은 이야기가 비고 인물은 씬 인물 중 사람만(소품 빼고) 물려받아 러프를 그리지 않고, Writer 콘티에서 이야기를 적으면 그린다고 알린다', async () => {
+    // (w1202 A: 씬 등장 목록에 섞인 소품을 인물 칸에 받으면 실사 일괄 전체가 409 로 멈췄다 — 인물 표에 있는 사람만 물려받는다.)
+    writer.setState({ sceneManifest: { ...manifest, scenes: manifest.scenes.map((s) => ({ ...s, charactersPresent: [...s.charactersPresent, 'phone'] })), characters: [{ characterId: 'park_su_min', name: '박수민' }, { characterId: 'liam', name: 'Liam' }] } as never })
     await addSceneShotFromDirector(nodeIds.sc_02, 'ko')
-    expect(db.inserts[0]).toEqual(expect.objectContaining({ action_description: '', characters: ['park_su_min', 'liam'] }))
+    expect(db.inserts[0]).toEqual(expect.objectContaining({ action_description: '', characters: ['park_su_min', 'liam'], character_appearance_keys: { park_su_min: 'current', liam: 'current' } }))
     expect(fetchMock.mock.calls.some(([url]) => String(url).startsWith('/api/writer/rough-storyboard'))).toBe(false)
     const line = translate('ko', "Added the new shot as {shot}. Write its story in Writer's rough storyboard to draw it.", { shot: '씬 2 · 샷 4' })
     expect(line).toBe('새 샷을 씬 2 · 샷 4 자리에 넣었어요. Writer 콘티에서 이야기를 적으면 그려요.')

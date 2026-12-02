@@ -91,6 +91,20 @@ interface EligibleShot {
 
 class CharacterAppearanceContractError extends Error {}
 
+/**
+ * 인물 칸에 섞인 소품 id(w1202 A — 보드 [+ 샷 추가] · 씬 팝업 · 우클릭이 씬 등장 목록을 그대로 물려받던 샷, 운영에도 있다): 소품 표에 있고
+ *   인물 표에 없는 id 는 사람으로 세지 않는다. 예전에는 그 id 를 인물로 찾다 일괄 전체가 409 "Character appearance contract error"(영어 토스트)로 멈췄다.
+ *   인물 표에도 소품 표에도 없는 id 는 지금처럼 계약 오류다(지워진 인물 등). 약속: tests/director/still-batch-prop-cast.test.ts
+ */
+async function loadPropOnlyIds(projectId: string): Promise<Set<string>> {
+  const [{ data: propRows }, { data: charRows }] = await Promise.all([
+    supabaseAdmin.from('props').select('prop_id').eq('project_id', projectId),
+    supabaseAdmin.from('characters').select('character_id').eq('project_id', projectId),
+  ])
+  const people = new Set((charRows ?? []).map((c) => c.character_id as string))
+  return new Set((propRows ?? []).map((p) => p.prop_id as string).filter((id) => !!id && !people.has(id)))
+}
+
 function requireCharacterAppearanceKeys(value: unknown, shotId: string): Record<string, string> {
   if (!value || typeof value !== 'object' || Array.isArray(value)) {
     throw new CharacterAppearanceContractError(`Character appearance contract error: shot ${shotId} has no character_appearance_keys snapshot`)
@@ -229,6 +243,7 @@ export async function POST(req: NextRequest) {
     // 장면 글자 줄(결정 11)만 내용 검사에 걸려 줄을 뺀 샷 — 그 샷은 이번에 그려진다(러프 칸의 말로). 그래서 위 건너뜀(아직 못 그려
     //   선행 자료를 기다렸다 다시 도는 샷)과 따로 돌려준다 — 화면은 건너뜀을 받으면 기다렸다 그 샷을 다시 그린다(검토 rev-other-r2 중간 2).
     const skippedSceneWriting: Array<{ shotId: string; reason: 'scene_writing_blocked' }> = []
+    const propOnlyIds = await loadPropOnlyIds(projectId)
     for (const s of rows ?? []) {
       if (wanted && !wanted.has(s.shot_id as string)) continue
       // 기본은 빈칸만(교체는 개별 재생성 소관). force 면 이미 있는 것도 다시 만든다 —
@@ -246,8 +261,11 @@ export async function POST(req: NextRequest) {
         skipped.push({ shotId: s.shot_id as string, reason: 'missing_rough_storyboard' })
         continue
       }
-      const characterAppearanceKeys = requireCharacterAppearanceKeys(s.character_appearance_keys, s.shot_id as string)
-      const characters = ((s.characters as string[]) ?? []).slice().sort()
+      // 인물 칸 · 모습 스냅샷의 소품 id 는 사람이 아니다(w1202 A) — 둘에서 같이 빼고 짝을 본다.
+      const characterAppearanceKeys = Object.fromEntries(
+        Object.entries(requireCharacterAppearanceKeys(s.character_appearance_keys, s.shot_id as string)).filter(([id]) => !propOnlyIds.has(id)),
+      )
+      const characters = ((s.characters as string[]) ?? []).filter((id) => !propOnlyIds.has(id)).sort()
       if (
         characters.some((characterId) => !characterAppearanceKeys[characterId]) ||
         Object.keys(characterAppearanceKeys).some((characterId) => !characters.includes(characterId))
@@ -282,7 +300,8 @@ export async function POST(req: NextRequest) {
               reflection: isReflectionShot(s, [...castNames.values()].flat()),
               staticHold: roughIsStaticHold(s),
               // 한 샷 길과 같은 규칙 — 인물 목록이 빈 샷이고, 샷에 나오는 인물도 찾지 못했다.
-              noPeople: Array.isArray(s.characters) && s.characters.length === 0 && extras.length === 0,
+              //   소품만 있는 샷도 사람이 없다(w1202 A — 인물 칸의 소품 id 는 뺀 목록으로 센다).
+              noPeople: Array.isArray(s.characters) && characters.length === 0 && extras.length === 0,
             }
           : null,
       })
