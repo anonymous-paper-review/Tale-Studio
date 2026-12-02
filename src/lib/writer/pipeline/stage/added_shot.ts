@@ -307,10 +307,22 @@ function stagePlacement(
   const solve = (camera: DesignCamera | null) => solvePlacement(placed, shot, characters, before, after, format, design, camera)
   if (!design) return solve(null).result
   let camera: DesignCamera = { ...design.camera, subject: design.camera.subject === 'group' ? [...characters] : design.camera.subject }
+  const asked = new Set(camera.subject ?? [])
+  let triedLenderDirection = false
   // 빠진 인물을 피사체에 더해 다시 — 더하면 다른 인물이 빠질 수 있어(시점 주인을 피사체로 돌리면 남은 사람이 화면 밖) 더 나아가지 않을 때까지, 인물 수만큼.
-  for (let attempt = 0; attempt <= characters.length; attempt++) {
+  //   더한 인물이 다른 인물과 화면에서 겹치면(피사체끼리는 시야 가림을 보지 않는다 — 축 위 방향에서 한 사람이 다른 사람을 가린다, 재검토 낮음 1)
+  //   설계 방향 대신 앞 샷 방향(없으면 무대 기본)으로 한 번 더 계산하고, 그래도 겹치면 이 설계로는 못 잡은 것으로 본다.
+  for (let attempt = 0; attempt <= characters.length + 1; attempt++) {
     const tried = solve(camera)
-    if (tried.result || !tried.missing.length) return tried.result
+    if (tried.result) {
+      const added = (camera.subject ?? []).filter((id) => !asked.has(id))
+      if (!added.length || !overlapsOthers(tried.result, added)) return tried.result
+      if (triedLenderDirection) return null
+      triedLenderDirection = true
+      camera = { ...camera, from_direction: null }
+      continue
+    }
+    if (!tried.missing.length) return null
     const missing = new Set(tried.missing)
     const subject = [...new Set([...(camera.subject ?? []), ...tried.missing])]
     const next: DesignCamera = {
@@ -324,6 +336,18 @@ function stagePlacement(
     camera = next
   }
   return null
+}
+
+/** 화면에서 겹친다고 보는 두 인물의 화면 x 차이(화면 폭 −1~1 기준) — 0.15 = 화면 폭의 7.5%(재검토 낮음 1, 검토자 제안 값). */
+const OVERLAP_SCREEN_X = 0.15
+
+/** 더한 인물 중 누구든 이 샷의 다른 인물과 화면 x 가 거의 같은가(앞뒤로 겹쳐 한 사람이 다른 사람을 가린다). */
+function overlapsOthers(result: Placement, added: readonly string[]): boolean {
+  const xs = new Map(result.spec.screen_layout!.characters.map((c) => [c.character_id, c.start.screen_x] as const))
+  return added.some((id) => {
+    const x = xs.get(id)
+    return typeof x === 'number' && [...xs].some(([other, ox]) => other !== id && Math.abs(ox - x) < OVERLAP_SCREEN_X)
+  })
 }
 
 /** 정해진 카메라로 한 번 계산한다 — 못 채우면 화면에서 빠진(또는 자리가 숫자가 아닌) 이 샷 인물 목록과 함께 null. */
@@ -645,8 +669,9 @@ export function fillAddedShot(input: AddedShotFillInput): AddedShotFill | null {
       screen_layout: s.screen_layout,
       added_fill: mark,
     }
-  } else if (lighting || heightChosen) {
-    // 자리를 못 채워도 빛과 사람이 고른 앵글 표시는 남긴다(표시가 사라지면 다음 설계가 눈높이를 덮는다).
+  } else if (lighting || heightChosen || failure) {
+    // 자리를 못 채워도 빛 · 사람이 고른 앵글 표시 · 설계 실패 기록은 남긴다 — 표시가 사라지면 다음 설계가 눈높이를 덮고,
+    //   실패 기록이 사라지면 그릴 때마다 모델을 다시 부른다(재검토 낮음 2).
     static_spec = { shot_id: shot.shot_id, shot_type: shotTypeOf(shot) || 'MS', ...(lighting ? { lighting } : {}), added_fill: mark }
   }
   return { static_spec, character_appearance_keys }

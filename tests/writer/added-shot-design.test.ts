@@ -535,3 +535,46 @@ describe('움직임을 설계한 더한 샷의 실사(M1)', () => {
     expect(roughIsStaticHold({ source: 'manual', static_spec: plain, dynamic_spec: null, design_ref: null, rough_storyboard: rough })).toBe(true)
   })
 })
+
+describe('다시 계산의 겹침 · 실패 표시(재검토 낮음 1 · 2)', () => {
+  // 왜: 재검토 낮음 1 — 한 사람만 피사체 + 축 위 방향(E) 답을 다시 계산하면 더한 인물(도식)과 피사체(서윤)가 화면 한가운데 겹쳐(도식 등이 서윤을 가림)
+  //   지금 채우기보다 못한 구도가 설계째 남았다. 두 사람이 다 있는지만이 아니라 겹치지 않는지까지 본다(겹침 = 화면 x 차이 0.15 미만).
+  it('다시 계산으로 더한 인물이 다른 인물과 화면에서 겹치면 앞 샷 방향으로 다시 계산해, 두 사람이 겹치지 않게 놓는다', () => {
+    const spec = fillWith(designOf({ camera: { ...BASE_OUT.camera, subject: ['seoyun'], from_direction: 'E' } }))
+    const xs = spec!.screen_layout!.characters.map((c) => c.start.screen_x)
+    expect(xs).toHaveLength(2)
+    expect(Math.abs(xs[0] - xs[1])).toBeGreaterThanOrEqual(0.15)
+    expect(spec?.added_fill?.design).toBeTruthy()
+  })
+
+  // 왜: 앞 샷 방향으로도 겹치면 그 설계로는 쓸 만한 구도가 없다 — 설계를 버리고 지금 채우기로 채우며, 그 열쇠를 실패로 남겨 다시 부르지 않는다.
+  it('앞 샷 방향으로 다시 계산해도 겹치면 설계를 버리고 지금 채우기로 채우며, 그 열쇠를 실패로 남긴다', () => {
+    const stacked = designOf({
+      camera: { ...BASE_OUT.camera, subject: ['seoyun'], pov_of: 'doshik' },
+      start: [
+        { character_id: 'seoyun', x: 0, y: 0, facing_deg: 0, posture: 'standing' },
+        { character_id: 'doshik', x: 0, y: 0.05, facing_deg: 0, posture: 'standing' },
+      ],
+    })
+    const spec = fillWith(stacked)
+    const plain = fillWith(null)
+    expect(spec?.screen_layout).toEqual(plain?.screen_layout)
+    expect(spec?.added_fill?.design).toBeUndefined()
+    expect(spec?.added_fill?.design_failed?.reason).toBe('unplaceable')
+  })
+
+  // 왜: 재검토 낮음 2 — 설계 자리도 지금 채우기 자리도 못 잡고 빛 · 고른 앵글 표시도 없으면 칸이 비어 실패가 저장되지 않아, 그릴 때마다 모델을 다시 불렀다.
+  it('설계 자리도 지금 채우기 자리도 못 잡고 빛 · 고른 앵글 표시도 없어도, 실패 표시를 남겨 다음 그리기에 모델을 다시 부르지 않는다', async () => {
+    const broken = structuredClone(STAGE)
+    for (const b of broken.beats) for (const c of [...b.characters, ...(b.end_characters ?? [])]) c.x = Number.NaN
+    seed(addedShot('sh_01_09', STORY), [])
+    db.tables.scenes[0].stage = broken
+    llm.reply = { ...structuredClone(REPLY), start: [], end: [] }
+    await refillAddedShots(PROJECT, ['sh_01_09'], undefined, DESIGN)
+    await refillAddedShots(PROJECT, ['sh_01_09'], undefined, DESIGN)
+    expect(llm.calls).toHaveLength(1)
+    const spec = stored('sh_01_09').static_spec as { screen_layout?: unknown; added_fill?: { design_failed?: { reason: string } } }
+    expect(spec.screen_layout).toBeUndefined()
+    expect(spec.added_fill?.design_failed?.reason).toBe('unplaceable')
+  })
+})
