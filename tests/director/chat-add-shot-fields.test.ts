@@ -1,4 +1,4 @@
-// Director 채팅 샷 만들기가 크기 · 대사도 받는지 — 서버가 콘티 샷 더하기와 같은 크기 목록 · 같은 대사 검사(말하는 사람은 그 씬 인물 · 내레이션)로 거르는지 검사한다 (리드 2026-12-02 — Director addShot 도 대사 · 크기를 받는다, w-addshot 분석 ②)
+// Director 채팅 샷 만들기가 크기 · 대사도 받는지 — 서버가 콘티 샷 더하기와 같은 크기 목록 · 같은 대사 검사(말하는 사람은 그 씬 인물 · 내레이션)로 거르는지 검사한다 (리드 2026-12-02 — Director 채팅 샷 만들기도 대사 · 크기를 받는다)
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 const mocks = vi.hoisted(() => ({
@@ -45,8 +45,8 @@ beforeEach(() => {
   mocks.resolveChatLocale.mockResolvedValue({ locale: 'ko', switched: null })
 })
 
-describe('검토 rev-w-chat', () => {
-  // 왜(낮음 2): 그 씬에 나오지 않는 인물의 대사 줄은 빼는데 아무 말이 없어, Lumi 답 "지수의 대사도 같이 넣었어요"가 그대로 남았다 —
+describe('Director 채팅 샷 만들기는 넣지 못한 대사 줄을 알리고 글이 빈 대사 줄은 거른다', () => {
+  // 왜: 그 씬에 나오지 않는 인물의 대사 줄은 빼는데 아무 말이 없어, Lumi 답 "지수의 대사도 같이 넣었어요"가 그대로 남았다 —
   //   Storyboard 채팅처럼 뺀 인물을 답 끝에 한 줄로 알린다(Director 는 그 씬 인물 목록으로 거르므로 "그 씬에 나오지 않는 인물"이라고 말한다).
   it('Director 채팅 샷 만들기에서 그 씬 밖 화자의 대사 줄을 빼면 답 끝에 그 인물의 대사 줄은 넣지 않았다고 알린다', async () => {
     const res = await respond([{
@@ -57,7 +57,7 @@ describe('검토 rev-w-chat', () => {
     expect(res.reply).toContain('(그 씬에 나오지 않는 인물 `jisu` 의 대사 줄은 넣지 않았어요.)')
   })
 
-  // 왜(낮음 3): 모델이 글이 빈 대사 줄을 내면 새 샷에 빈 대사 줄이 저장됐다 — 새 샷 대사에서만 뺀다(콘티 공용 검사는 그대로). 남는 줄이 없으면 칸을 싣지 않는다.
+  // 왜: 모델이 글이 빈 대사 줄을 내면 새 샷에 빈 대사 줄이 저장됐다 — 새 샷 대사에서만 뺀다(콘티 공용 검사는 그대로). 남는 줄이 없으면 칸을 싣지 않는다.
   it('Director 채팅 샷 만들기의 대사에서 글이 빈 줄은 빼고, 남는 줄이 없으면 대사 칸을 싣지 않는다', async () => {
     const [some, none] = await validated([
       { type: 'addShot', sceneId: SCENE, story: '여자가 말한다.', tempId: 'H1', dialogueLines: [{ characterId: 'tired_woman', text: '' }, { characterId: 'tired_woman', text: '가자.' }, { characterId: null, text: '   ' }] },
