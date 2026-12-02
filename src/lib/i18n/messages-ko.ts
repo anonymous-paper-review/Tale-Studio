@@ -560,13 +560,12 @@ export const KO: Record<string, string> = {
   // Director 는 Storyboard 뒤라 Writer 에서 씬을 만들 수 없다(2026-12-02 Writer 잠금) — 까닭만 알린다.
   "There's no scene to add the shot to.": '샷을 넣을 씬이 없어요.',
   // Storyboard 가 열리면 샷 이야기는 어디서도 못 고친다(2026-12-02 Writer 잠금) — 이야기 없는 샷은 지우고 이야기와 함께 다시 더한다.
-  "The rough storyboard for {shot} wasn't drawn because the shot has no story. Delete the shot and add it again with what happens in it.": '{shot} 러프를 그리지 않았어요: 샷에 이야기가 없어요. 그 샷을 지우고 무슨 일이 일어나는지 함께 말해 다시 더해 주세요.',
+  "The rough storyboard for {shot} wasn't drawn because the shot has no story. Delete the shot and add it again with what happens in it.": '{shot} 콘티 그림을 그리지 않았어요: 샷에 이야기가 없어요. 그 샷을 지우고 무슨 일이 일어나는지 함께 말해 다시 더해 주세요.',
   // Director 채팅이 이야기 · 이름 없이 샷을 만들려 할 때(2026-12-02) — 더하지 않는다.
   "I didn't add the shot because it has no story. Tell me what happens in it.": '이야기가 없어서 샷을 더하지 않았어요. 이 샷에서 무슨 일이 일어나는지 알려 주세요.',
   // Director 채팅 샷 만들기에서 그 씬 밖 화자의 대사 줄을 뺐을 때 · Director 에서 만든 씬의 샷에 대사가 왔을 때(검토 rev-w-chat 낮음 2).
   "Lines by people who aren't in that scene were left out: {ids}.": '그 씬에 나오지 않는 인물 {ids} 의 대사 줄은 넣지 않았어요.',
   "A shot in a scene made in Director can't have dialogue, so its lines weren't added.": 'Director 에서 만든 씬의 샷에는 대사를 넣을 수 없어 그 줄은 넣지 않았어요.',
-  // 러프 다시 시도는 Writer 콘티 카드에 있다(잠긴 콘티에도 남는다 — w-lock). Storyboard 카드에는 없다(2026-12-02).
   "I couldn't find where to put the new shot, so I didn't add it. Tell me the shot number, like 'before shot 3'.": "새 샷을 넣을 자리를 못 찾아서 넣지 않았어요. '샷 3 앞에'처럼 샷 번호로 말해 주세요.",
   // ── writer 스테이지: writer-generation-view ──
   "The scene story draft is ready. Please review it on the screen.\nIf there's anything you'd like to change, type it in the input box below, or press Enter with it empty to confirm and move to the next step.": '씬 스토리 초안이 준비됐어요. 화면에서 검토해 주세요.\n고치고 싶은 부분이 있으면 아래 입력창에 적어 주시고, 없으시면 비어 있는 상태로 Enter를 입력해 주세요. 바로 확정하고 다음 단계로 넘어갈게요.',
@@ -3790,6 +3789,7 @@ export const KO: Record<string, string> = {
   //   (2026-12-02 — 그리러 Writer 로 보내지 않는다. 예전 '{shot}은(는) 콘티 그림이 없어요. Writer 콘티에서 그린 뒤 다시 부탁해 주세요.')
   '{shot} has no rough storyboard yet. Ask again once it is drawn.': '{shot}은(는) 아직 콘티 그림이 없어요. 콘티 그림이 그려지면 다시 부탁해 주세요.',
   "{shot} has no story, so its rough storyboard can't be drawn.": '{shot}은(는) 이야기가 없어 콘티 그림을 그릴 수 없어요.',
+  // 반복 실패로 멈춘 콘티 그림 — 다시 그리기는 Writer 콘티의 그 카드 [패널 생성](잠긴 콘티에도 있다). Storyboard · Director 채팅이 같이 쓴다(2026-12-02, 검토 rev-w-lock).
   "Drawing the rough storyboard for {shot} stopped after repeated failures. Press Generate panel on its card in Writer's rough storyboard.": '{shot}은(는) 콘티 그림이 여러 번 실패해 멈췄어요. Writer 콘티에서 그 카드의 [패널 생성]을 눌러 주세요.',
   "Couldn't redraw {shot}. Please ask again.": '{shot}을(를) 다시 그리지 못했어요. 다시 부탁해 주세요.',
   // Storyboard 채팅은 이야기 · 샷은 바꾸지 않고 대사만 대사 도구로 고친다(오너 2026-11-27 N3 · Q1) — 새 영상부터 한 줄은 DIALOGUE_EDIT_NOTE(Director 와 같은 한 줄).
