@@ -61,6 +61,8 @@ const NUMBER_LINE = '새 샷을 씬 1 · 샷 4 자리에 넣었어요. 뒤 샷 �
 
 let modelReply = ''
 let modelUpdates: unknown[] = []
+/** 서버가 답 끝에 붙여 따로도 돌려주는 안내 줄. */
+let modelNotices: string[] = []
 /** stage: writer = Storyboard 화면 채팅, conti = Writer 콘티 채팅(Storyboard 가 열리기 전). */
 async function ask(stage: 'writer' | 'conti', text: string, reply: string, updates: unknown[]) {
   project.setState({ currentStage: stage, reachedStage: stage === 'conti' ? 'conti' : 'writer' })
@@ -77,9 +79,10 @@ beforeEach(() => {
   vi.clearAllMocks()
   db.inserts.length = 0
   db.orderUpdates.length = 0
+  modelNotices = []
   vi.stubGlobal('fetch', vi.fn(async (input: unknown) => {
     const url = String(input)
-    if (url === '/api/writer/chat') return Response.json({ reply: modelReply, updates: modelUpdates })
+    if (url === '/api/writer/chat') return Response.json({ reply: modelReply, updates: modelUpdates, notices: modelNotices })
     return Response.json({ ok: true })
   }))
   chat.getState().reset()
@@ -114,6 +117,19 @@ describe('혼자 정한 것', () => {
     expect(lastReply()).not.toContain('자리에 넣었어요')
     expect(lastReply()).toContain('새 샷')
     expect(lastReply()).not.toContain('넣었어요.')
+  })
+
+  // 왜(검토 rev-w-chat 낮음 7 덧붙임): 실행 결과(못 한 것)가 답 전체를 바꾸면 서버가 붙인 안내(이야기 없음 · 확정 · 등장인물 아님 등)도 모델 답과 같이 사라졌다 —
+  //   답을 실행 결과로 바꿀 때도 서버 안내 줄은 그 아래에 남긴다. 바뀌지 않은 답에는 이미 있으니 두 번 붙이지 않는다.
+  it('Storyboard 채팅 답이 실행 결과로 바뀌어도 서버가 붙인 안내 줄은 그 아래에 남고, 바뀌지 않은 답에는 두 번 붙지 않는다', async () => {
+    const notice = '이야기가 없어서 샷을 더하지 않았어요. 이 샷에서 무슨 일이 일어나는지 알려 주세요.'
+    modelNotices = [notice]
+    await ask('writer', '샷 4 뒤에 수민이 휴대폰을 보는 샷 하나 추가해 줘', `샷 4 뒤에 넣었어요.\n\n${notice}`, [{ ...ADD_AFTER_SHOT_3, afterShotId: 'sh_02_04' }])
+    expect(db.inserts).toEqual([])
+    expect(lastReply()).not.toContain('샷 4 뒤에 넣었어요.')
+    expect(lastReply()).toContain(notice)
+    await ask('writer', '샷 3 뒤에 수민이 휴대폰을 보는 샷 하나 추가해 줘', `샷 3 뒤에 넣을게요.\n\n${notice}`, [ADD_AFTER_SHOT_3])
+    expect(lastReply().split(notice)).toHaveLength(2)
   })
 
   // 왜(혼자 정한 것 — 번호 줄은 Storyboard 채팅에만): 콘티 채팅 답은 지금 그대로 둔다 — 이번 요청은 Storyboard · Director 에서 샷 더하기다.
