@@ -85,6 +85,9 @@ describe('Storyboard 채팅의 실사 그림 요청', () => {
   // 왜(혼자 정한 것 j): 콘티 채팅은 Artist 앞이라 실사를 못 그린다 — 표시를 싣지 않고, 답에 그림 요청이 섞여도 맡기지 않는다.
   it('Writer 콘티 채팅 요청에는 실사 그림 도구 표시가 없고 그림 요청도 맡기지 않는다', async () => {
     at('conti')
+    // 2026-12-02 기대 바꿈(오너 "storyboard 넘어오면 writer에서 수정 못 하게"): Storyboard 가 열린 프로젝트의 콘티 채팅은 아무것도 보내지 않는다
+    //   (tests/chat/conti-lock-chat.test.ts) — 콘티 채팅이 요청을 보내는 때(Storyboard 가 열리기 전)로 본다. 예전엔 도달 단계 writer 그대로 보냈다.
+    project.setState({ reachedStage: 'artist' })
     await chat.getState().sendMessage('샷 2 다시 그려줘')
     const body = JSON.parse(String((chatRequests()[0][1] as RequestInit).body))
     expect(body.storyboardImages).toBeUndefined()

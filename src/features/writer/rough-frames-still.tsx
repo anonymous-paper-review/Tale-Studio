@@ -28,6 +28,7 @@ export function RoughFramesStill({
   panel,
   onRegenerated,
   confirmRedraw,
+  readOnly = false,
 }: {
   projectId: string
   shotId: string
@@ -35,6 +36,8 @@ export function RoughFramesStill({
   onRegenerated: () => void
   /** 다시 만들기 전에 물을 기회 — 연출 편집기에 저장하지 않은 화살표가 있으면 연출 장 다시 만들기 전에 묻는다(검토 a 54016e65). */
   confirmRedraw?: (frame: RoughFrameKey, proceed: () => void) => void
+  /** 보기만(오너 2026-12-02 — Storyboard 가 열린 프로젝트의 콘티 샷 창): 세 장만 보이고 [이 장만 다시 만들기]는 없다. */
+  readOnly?: boolean
 }) {
   const t = useT()
   const [busy, setBusy] = useState<RoughFrameKey | null>(null)
@@ -86,17 +89,19 @@ export function RoughFramesStill({
             </span>
           </div>
           {/* 세 칸 폭에 맞춰 줄을 바꾼다 — 영어 "Regenerate this frame only"가 칸을 넘어 옆 단추와 겹쳤다(2026-10-31 QA). */}
-          <Button
-            size="sm"
-            variant="outline"
-            className="h-auto min-h-8 w-full whitespace-normal py-1.5 leading-tight"
-            disabled={busy !== null}
-            onClick={() => (confirmRedraw ? confirmRedraw(frame, () => void regenerate(frame)) : void regenerate(frame))}
-            title={t('Redraw only this frame (1 image generation). The other two stay as they are.')}
-          >
-            {busy === frame ? <Loader2 className="size-3.5 animate-spin" /> : <RefreshCw className="size-3.5" />}
-            {t('Regenerate this frame only')}
-          </Button>
+          {readOnly ? null : (
+            <Button
+              size="sm"
+              variant="outline"
+              className="h-auto min-h-8 w-full whitespace-normal py-1.5 leading-tight"
+              disabled={busy !== null}
+              onClick={() => (confirmRedraw ? confirmRedraw(frame, () => void regenerate(frame)) : void regenerate(frame))}
+              title={t('Redraw only this frame (1 image generation). The other two stay as they are.')}
+            >
+              {busy === frame ? <Loader2 className="size-3.5 animate-spin" /> : <RefreshCw className="size-3.5" />}
+              {t('Regenerate this frame only')}
+            </Button>
+          )}
         </figure>
       ))}
     </div>

@@ -10,6 +10,8 @@
 //   v3(2026-11-03 오너 "v3로 적용"): 테두리 대신 면 색 · 둥근 그림 칸 · 묶음 고르기는 선택 카드(OptionCard) · [시작 | 연출]은 눌린 칸 탭. 동작 · 글은 그대로.
 //   W5(오너 2026-11-26 "화면 막는 창 대신 카드에 기다림"): [적용 · 러프 다시 그리기] · [연출만 다시 만들기]는 저장하고 그리기를 맡긴 뒤 창을 닫는다 —
 //   그리는 동안은 그 카드에만 기다림이 보이고 화면 · 채팅 · 레일은 잠그지 않는다. 그리는 중인 카드는 다시 그리는 단추가 꺼진다(대사만 저장은 된다).
+//   readOnly(오너 2026-12-02 "storyboard 넘어오면 writer에서 수정 못 하게 막아줘. (producer가 잠긴 것처럼)"): Storyboard 가 열린 프로젝트의 콘티는
+//   보기만 되는 창 — 세 장 · 이야기 · 인물 · 배경 · 대사 · 샷 타입 · 길이를 보이고, 고치는 칸 · 다시 그리기 · [적용]이 없다(단추는 [닫기] 하나).
 import { useState } from 'react'
 import { ArrowRight, Minus, Plus, RefreshCw, X } from 'lucide-react'
 import { toast } from 'sonner'
@@ -52,12 +54,14 @@ function draftOf(shot: Shot): Draft {
   }
 }
 
-export function StoryboardShotDialog({ shotId, panel, onOpenChange, drawing = false }: {
+export function StoryboardShotDialog({ shotId, panel, onOpenChange, drawing = false, readOnly = false }: {
   shotId: string | null
   panel: RoughStoryboardImage | null
   onOpenChange: (open: boolean) => void
   /** 그 샷을 지금 그리는 중(보드가 안다) — 다시 그리는 단추를 끈다(W5). */
   drawing?: boolean
+  /** Storyboard 가 열린 프로젝트의 콘티(contiLockedAt) — 보기만 되는 창으로 연다(오너 2026-12-02). */
+  readOnly?: boolean
 }) {
   const t = useT()
   // 창 머리의 샷 이름은 화면 언어("씬 2 · 샷 8" · "Scene 2 · Shot 8", 오너 2026-11-14 답 7).
@@ -230,6 +234,68 @@ export function StoryboardShotDialog({ shotId, panel, onOpenChange, drawing = fa
       <span className="pointer-events-none absolute bottom-2 right-2 rounded-[6px] bg-black/45 px-1.5 py-px text-micro font-semibold text-foreground">{caption}</span>
     </div>
   )
+
+  // 보기만 되는 창(오너 2026-12-02 — Storyboard 가 열린 프로젝트의 콘티). 고치는 창과 같은 두 칸 모양에 글만 놓는다.
+  if (readOnly) {
+    const speakerOf = (id: string | null) => (id ? sceneManifest?.characters.find((c) => c.characterId === id)?.name ?? id : t('Narration'))
+    const viewNote = t('The rough storyboard is confirmed, so you can view this shot but not change it.')
+    return (
+      <Dialog open={!!shotId} onOpenChange={(open) => { if (!open) onOpenChange(false) }}>
+        <DialogContent frame="work" className="flex max-h-[92vh] flex-col gap-0 p-0 sm:max-w-[1080px]" data-testid="shot-view">
+          <DialogHeader className="shrink-0 border-b border-border-subtle px-6 py-4">
+            <DialogTitle>{label}</DialogTitle>
+            <DialogDescription>{viewNote}</DialogDescription>
+          </DialogHeader>
+          <div className="grid min-h-0 flex-1 grid-cols-1 overflow-y-auto md:grid-cols-[minmax(0,1.3fr)_minmax(0,1fr)] md:overflow-hidden">
+            <div className="flex min-w-0 flex-col gap-3 p-6 md:overflow-y-auto">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="font-num text-label font-semibold text-foreground">{label}</span>
+                <span className="font-num text-meta text-subtle-foreground">{t('{seconds}s', { seconds: shot.durationSeconds })} · {shot.shotType} · {angleLabel}</span>
+              </div>
+              {bigFrame(frames?.start, t('Start'))}
+              {completed && panel ? (
+                <RoughFramesStill key={`still-${shot.shotId}-${panel.generatedAt}`} projectId={projectId} shotId={shot.shotId} panel={panel} onRegenerated={() => {}} readOnly />
+              ) : null}
+            </div>
+            <div className="flex min-w-0 flex-col gap-5 border-t border-border-subtle p-6 md:overflow-y-auto md:border-l md:border-t-0">
+              <Field title={t('Story (action)')}>
+                <p className="whitespace-pre-wrap text-body text-foreground">{shot.actionDescription}</p>
+              </Field>
+              <Field title={t('Characters')}>
+                {castNames.length ? (
+                  <div className="flex flex-wrap gap-1.5">{castNames.map((name) => <span key={name} className="rounded-full bg-card px-3 py-1 text-caption text-foreground">{name}</span>)}</div>
+                ) : <p className="text-caption text-muted-foreground">{t('No one appears in this shot')}</p>}
+              </Field>
+              <Field title={t('Background')}>
+                <span className="self-start rounded-full bg-card px-3 py-1 text-caption text-foreground">{location?.name ?? scene?.location ?? t('None')}</span>
+              </Field>
+              <Field title={t('Dialogue')}>
+                {shot.dialogueLines.length ? (
+                  <ul className="flex flex-col gap-1.5">
+                    {shot.dialogueLines.map((line, index) => (
+                      <li key={index} className="text-label">
+                        <span className="mr-1.5 font-semibold text-foreground">{speakerOf(line.characterId ?? null)}</span>
+                        <span className="text-muted-foreground">&ldquo;{line.text}&rdquo;</span>
+                      </li>
+                    ))}
+                  </ul>
+                ) : <p className="text-caption text-muted-foreground">{t('No dialogue')}</p>}
+              </Field>
+              <Field title={t('Shot type (camera focus)')}>
+                <p className="text-label text-foreground">{shot.shotType} <span className="text-muted-foreground">· {t(SHOT_TYPE_DESCRIPTIONS[shot.shotType] ?? shot.shotType)}</span></p>
+              </Field>
+              <Field title={t('Length')}>
+                <p className="font-num text-label tabular-nums text-foreground">{t('{seconds}s', { seconds: shot.durationSeconds })}</p>
+              </Field>
+            </div>
+          </div>
+          <DialogFooter className="shrink-0 border-t border-border-subtle px-6 py-3">
+            <Button variant="ghost" onClick={() => onOpenChange(false)}>{t('Close')}</Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+    )
+  }
 
   const groupCard = (key: 'start' | 'direction', title: string, sub: string) => (
     <OptionCard

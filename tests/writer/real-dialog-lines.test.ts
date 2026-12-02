@@ -1,4 +1,4 @@
-// Storyboard 카드를 누르면 뜨는 샷 팝업에 대사가 늘 보이고 줄을 눌러 그 자리에서 고치는지 — 대사 없는 샷도 "대사" 자리와 "대사 없음", 말하는 사람은 보드 카드와 같은 이름, 여기서 고치기 · 채팅이나 Writer 콘티 안내, 공유 보기, 한국어 · 영어 — 를 검사한다 (오너 2026-11-27 P1 · Q1 · 검토 rev-flow-2-2)
+// Storyboard 카드를 누르면 뜨는 샷 팝업에 대사가 늘 보이고 줄을 눌러 그 자리에서 고치는지 — 대사 없는 샷도 "대사" 자리와 "대사 없음", 말하는 사람은 보드 카드와 같은 이름, 여기서 고치기 · 채팅 안내, 공유 보기, 한국어 · 영어 — 를 검사한다 (오너 2026-11-27 P1 · Q1 · 검토 rev-flow-2-2 · 2026-12-02 Writer 잠금)
 import { createElement, type ReactNode } from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
@@ -64,8 +64,10 @@ import { translate } from '@/lib/i18n/translate'
 
 // 이 시험을 위해 지은 보드 — 샷 a 는 대사 두 줄(미나 · 내레이션), 샷 b 는 대사가 없다(빈 줄 하나만).
 const conti = { url: 'https://x/rough.png', status: 'completed', errorMessage: null, generatedAt: 1, frames: { start: 'https://x/s.png', direction: 'https://x/d.png', end: 'https://x/e.png' } }
-const TAB_HINT = "Click a line to edit it here. To change who speaks or to add or delete lines, use the chat or Writer's rough storyboard."
-const ADD_HINT = "To add dialogue, use the chat or Writer's rough storyboard."
+// 2026-12-02 기대 바꿈(오너 "storyboard 넘어오면 writer에서 수정 못 하게"): Storyboard 가 열리면 Writer 콘티는 보기만 된다 — 줄 더하기 · 빼기 · 말하는 사람은 채팅에서.
+//   (예전 기대: "…use the chat or Writer's rough storyboard." · "To add dialogue, use the chat or Writer's rough storyboard.")
+const TAB_HINT = 'Click a line to edit it here. To change who speaks or to add or delete lines, use the chat.'
+const ADD_HINT = 'To add dialogue, use the chat.'
 const TAB_HINT_OLD = 'You can also edit the dialogue right in the Dialogue tab of this screen.'
 /** 정적 그리기가 쓰는 글자 꼴 — 따옴표 ' 는 &#x27; 로 나온다. */
 const shown = (text: string) => text.replaceAll('&', '&amp;').replaceAll("'", '&#x27;').replaceAll('"', '&quot;')
@@ -111,9 +113,10 @@ describe('Storyboard 샷 팝업의 대사', () => {
     expect(block).toContain(translate('ko', 'No dialogue'))
   })
 
-  // 왜(오너 Q1 "추천대로" — 팝업 대사 칸에서 줄을 누르면 바로 고치기, 글만): 팝업이 곧 고치는 곳이다. 말하는 사람 · 줄 더하기 · 빼기는 팝업에 없다 — 채팅(Q1-c)이나 Writer 콘티.
+  // 왜(오너 Q1 "추천대로" — 팝업 대사 칸에서 줄을 누르면 바로 고치기, 글만): 팝업이 곧 고치는 곳이다. 말하는 사람 · 줄 더하기 · 빼기는 팝업에 없다 — 채팅(Q1-c)에서(Storyboard 가 열리면 Writer 콘티는 보기만).
   //   (2026-11-27 이름 바꿈 · 오너 Q1 — 옛 이름 '대사가 있는 샷의 팝업은 이 화면의 대사 탭에서 바로 고칠 수 있다고 안내한다')
-  it('대사가 있는 샷의 팝업은 줄을 누르면 여기서 바로 고친다고, 말하는 사람 · 줄 더하기 · 빼기는 채팅이나 Writer 콘티에서 한다고 안내한다', () => {
+  //   (2026-12-02 이름 바꿈 · Writer 잠금 — 옛 이름 '대사가 있는 샷의 팝업은 줄을 누르면 여기서 바로 고친다고, 말하는 사람 · 줄 더하기 · 빼기는 채팅이나 Writer 콘티에서 한다고 안내한다')
+  it('대사가 있는 샷의 팝업은 줄을 누르면 여기서 바로 고친다고, 말하는 사람 · 줄 더하기 · 빼기는 채팅에서 한다고 안내한다', () => {
     const block = dialogueBlock(dialog('a'))
     expect(block).toContain(translate('ko', TAB_HINT))
     expect(block).not.toContain(translate('ko', ADD_HINT))
@@ -121,9 +124,10 @@ describe('Storyboard 샷 팝업의 대사', () => {
     expect(translate('ko', TAB_HINT)).not.toBe(TAB_HINT)
   })
 
-  // 왜(검토 3번 · 오너 Q1): 팝업 · 대사 탭은 이미 있는 줄의 글만 고친다 — 대사 없는 샷에 대사를 넣는 곳은 채팅이나 Writer 콘티다.
+  // 왜(검토 3번 · 오너 Q1): 팝업 · 대사 탭은 이미 있는 줄의 글만 고친다 — 대사 없는 샷에 대사를 넣는 곳은 채팅이다(Storyboard 가 열리면 Writer 콘티는 보기만).
   //   (2026-11-27 이름 바꿈 · 오너 Q1 — 옛 이름 '대사가 없는 샷의 팝업은 대사 탭 안내 대신, 대사는 Writer 콘티에서 넣는다고 안내한다')
-  it('대사가 없는 샷의 팝업은 대사는 채팅이나 Writer 콘티에서 넣는다고 안내한다', () => {
+  //   (2026-12-02 이름 바꿈 · Writer 잠금 — 옛 이름 '대사가 없는 샷의 팝업은 대사는 채팅이나 Writer 콘티에서 넣는다고 안내한다')
+  it('대사가 없는 샷의 팝업은 대사는 채팅에서 넣는다고 안내한다', () => {
     const block = dialogueBlock(dialog('b'))
     expect(block).toContain(translate('ko', ADD_HINT))
     expect(block).not.toContain(translate('ko', TAB_HINT))

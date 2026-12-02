@@ -103,8 +103,11 @@ describe('Storyboard 샷 상세', () => {
   //   [화살표 고치기]로 고친다 — 안내에서 화살표를 뺀다. (옛 이름: '상세에는 이야기 · 화살표 · 대사는 Writer 콘티에서 고친다는 안내가 있다')
   //   2026-11-27 문장 바꿈(오너 Q1 "추천대로 · 채팅창에서도"): 대사는 이제 이 창의 대사 칸 · 채팅에서도 고친다 — 안내에서 대사를 뺀다(대사 칸 안내가 말한다).
   //   (옛 이름: '상세에는 이야기 · 대사는 Writer 콘티에서 고친다는 안내가 있다')
-  it('상세에는 이야기는 Writer 콘티에서 고친다는 안내가 있다', () => {
-    expect(dialog('b')).toContain('이야기는 Writer 콘티에서 고쳐요.')
+  //   2026-12-02 문장 바꿈(오너 "storyboard 넘어오면 writer에서 수정 못 하게 막아줘"): Storyboard 가 열리면 Writer 콘티는 보기만 된다 —
+  //   샷 이야기는 확정이라 어디서도 고치지 않는다. (옛 이름: '상세에는 이야기는 Writer 콘티에서 고친다는 안내가 있다')
+  it('상세 맨 아래에는 샷 이야기가 Storyboard 로 넘어오면서 확정됐다는 안내가 있고 Writer 에서 고치라고 하지 않는다', () => {
+    expect(dialog('b')).toContain('샷 이야기는 Storyboard로 넘어오면서 확정됐어요.')
+    expect(dialog('b')).not.toContain('이야기는 Writer 콘티에서 고쳐요.')
     expect(dialog('b')).not.toContain('이야기 · 화살표 · 대사는 Writer 콘티에서 고쳐요.')
   })
 

@@ -242,14 +242,15 @@ describe('대사 탭 바로 고치기 — 누르기 · 끝내기', () => {
   })
 
   // 왜: 리드 지시(빈 글은 저장하지 않고 원래 글로) — 실수로 다 지운 것과 줄 지우기를 구분한다.
-  //   줄 지우기는 콘티에서는 샷 고치기 창, Storyboard(이 시험의 화면)에서는 채팅이나 Writer 콘티다 — Storyboard 연필은 줄을 못 지우는 샷 팝업을 연다
+  //   줄 지우기는 콘티에서는 샷 고치기 창, Storyboard(이 시험의 화면)에서는 채팅이다 — Storyboard 연필은 줄을 못 지우는 샷 팝업을 연다
   //   (2026-11-27 기대 바꿈 · 오너 Q1 "Storyboard 대사 탭의 틀린 안내 바로잡기" — 예전 기대 '…연필 단추로 샷 고치기 창을 여세요.').
   it('대사 글을 다 지우고 끝내면 저장하지 않고 원래 글로 되돌린다', () => {
     props(lineRow(FIRST)).onStart()
     props(lineRow(FIRST)).onDraftChange('   ')
     props(lineRow(FIRST)).onCommit('key')
     expect(saves.calls).toEqual([])
-    expect(toast.info).toHaveBeenCalledWith('빈 대사는 저장하지 않아요. 줄을 지우려면 채팅이나 Writer 콘티에서 지워요.')
+    // 2026-12-02 기대 바꿈(Writer 잠금 — Storyboard 의 줄 지우기는 채팅에서, 예전 기대 '…채팅이나 Writer 콘티에서 지워요.').
+    expect(toast.info).toHaveBeenCalledWith('빈 대사는 저장하지 않아요. 줄을 지우려면 채팅에서 지워요.')
     expect(props(lineRow(FIRST))).toMatchObject({ state: { kind: 'idle' }, text: '아, 민호는 또야?' })
   })
 

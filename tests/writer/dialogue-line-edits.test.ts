@@ -187,12 +187,14 @@ describe('대사 줄 바로 고치기 — 대사 탭 · 두 팝업 공용', () =
   })
 
   // 왜(오너 Q1 — Storyboard 대사 탭의 틀린 안내 바로잡기): Writer 콘티의 연필은 줄을 지울 수 있는 샷 고치기 창을 열지만,
-  //   Storyboard 의 연필은 대사 줄 글만 고치는 샷 팝업을 연다 — Storyboard · Director 에서는 줄 지우기를 채팅이나 Writer 콘티에서 한다.
-  it('줄을 다 지웠을 때 알림은 화면마다 줄을 지우는 곳을 말한다 — Writer 콘티 대사 탭은 연필 단추로 여는 샷 고치기 창, Storyboard 대사 탭 · Storyboard 샷 팝업 · Director 샷 상세는 채팅이나 Writer 콘티', () => {
+  //   Storyboard 의 연필은 대사 줄 글만 고치는 샷 팝업을 연다 — Storyboard · Director 에서는 줄 지우기를 채팅에서 한다(Storyboard 가 열리면 Writer 콘티는 보기만).
+  //   2026-12-02 이름 · 기대 바꿈(오너 "storyboard 넘어오면 writer에서 수정 못 하게"): Storyboard 가 열리면 Writer 콘티는 보기만 된다 — Storyboard · Director 의 줄 지우기는 채팅에서.
+  //   (옛 이름 '…Storyboard 대사 탭 · Storyboard 샷 팝업 · Director 샷 상세는 채팅이나 Writer 콘티', 옛 기대 '…채팅이나 Writer 콘티에서 지워요.' · "…use the chat or Writer's rough storyboard.")
+  it('줄을 다 지웠을 때 알림은 화면마다 줄을 지우는 곳을 말한다 — Writer 콘티 대사 탭은 연필 단추로 여는 샷 고치기 창, Storyboard 대사 탭 · Storyboard 샷 팝업 · Director 샷 상세는 채팅', () => {
     expect(translate('ko', emptyLineNoticeKey('conti'))).toBe('빈 대사는 저장하지 않아요. 줄을 지우려면 연필 단추로 샷 고치기 창을 여세요.')
     for (const screen of ['storyboard', 'director'] as const) {
-      expect(translate('ko', emptyLineNoticeKey(screen)), screen).toBe('빈 대사는 저장하지 않아요. 줄을 지우려면 채팅이나 Writer 콘티에서 지워요.')
-      expect(translate('en', emptyLineNoticeKey(screen)), screen).toBe("Empty lines are not saved. To delete a line, use the chat or Writer's rough storyboard.")
+      expect(translate('ko', emptyLineNoticeKey(screen)), screen).toBe('빈 대사는 저장하지 않아요. 줄을 지우려면 채팅에서 지워요.')
+      expect(translate('en', emptyLineNoticeKey(screen)), screen).toBe('Empty lines are not saved. To delete a line, use the chat.')
     }
   })
 })

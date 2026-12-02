@@ -45,6 +45,7 @@ import { MarkdownText } from '@/components/layout/markdown-text'
 import { scrubInternalIdsInProse } from '@/lib/display-names'
 import { enterAcceptsCard } from '@/lib/chat-enter-key'
 import { roughRedrawOfferHere } from '@/lib/writer/chat-rough-redraw'
+import { contiChatInput } from '@/lib/writer/conti-lock'
 import { boardShotLabels } from '@/lib/writer/board-summary'
 import { MentionTextarea, type MentionItem } from '@/components/layout/mention-textarea'
 import { ChatProgressPin } from '@/components/layout/chat-progress-pin'
@@ -721,7 +722,11 @@ export function GlobalChat() {
   const stageSupported = CHAT_SUPPORTED_STAGES.has(currentStage)
   // 응답 대기 중에도 다음 답변을 적을 수 있고, 중복 전송만 막는다.
   const sceneEditActive = sceneStoryEdit?.projectId === projectId ? sceneStoryEdit : null
-  const inputLocked = !stageSupported || sceneEditActive?.mode === 'manual'
+  // Storyboard 가 열린 프로젝트의 Writer 콘티 채팅은 입력을 잠그고 어디서 하는지 자리 글로 알린다(오너 2026-12-02 "storyboard 넘어오면 writer에서 수정 못 하게") —
+  //   산문 잠금의 채팅 칸과 같은 모양. 보내는 길(sendMessage)도 같은 조건으로 막는다(lib/writer/conti-lock).
+  const reachedStage = useProjectStore((s) => s.reachedStage)
+  const contiInput = contiChatInput(currentStage, reachedStage)
+  const inputLocked = !stageSupported || sceneEditActive?.mode === 'manual' || contiInput.locked
   const sendDisabled = inputLocked || loading
   // (loading 중 disabled 해제 시 재포커스하던 #b3 effect 제거 — 이제 입력창이 잠기지 않아
   //  포커스를 잃을 일이 없다. 남겨두면 다른 곳으로 옮긴 포커스를 도로 뺏는다.)
@@ -1906,15 +1911,17 @@ export function GlobalChat() {
                   disabled={inputLocked}
                   ghost={composeHint && input === composeHint.token && composeHint.hint ? composeHint.hint : undefined}
                   placeholder={
-                    choices
-                      ? t('Choose above or type your answer…')
-                      : sceneGateActive
-                        ? treatmentDraft && !producerLocked
-                          ? t('Type your changes, or press Enter as-is to hand over to Writer')
-                          : t('Type your changes, or press Enter as-is to confirm the scenes')
-                        : canSendAttachments
-                          ? t("Tell us how to use it, or leave it blank and we'll fold it into the story")
-                          : t(STAGE_PLACEHOLDER[currentStage])
+                    contiInput.placeholder
+                      ? t(contiInput.placeholder)
+                      : choices
+                        ? t('Choose above or type your answer…')
+                        : sceneGateActive
+                          ? treatmentDraft && !producerLocked
+                            ? t('Type your changes, or press Enter as-is to hand over to Writer')
+                            : t('Type your changes, or press Enter as-is to confirm the scenes')
+                          : canSendAttachments
+                            ? t("Tell us how to use it, or leave it blank and we'll fold it into the story")
+                            : t(STAGE_PLACEHOLDER[currentStage])
                   }
                   className={cn(
                     'max-h-[13.625rem] min-h-9 w-full resize-none border-0 bg-transparent px-0 py-2 text-chat leading-5 shadow-none placeholder:text-subtle-foreground focus-visible:border-transparent focus-visible:ring-0 md:text-chat dark:bg-transparent [scrollbar-width:none] [&::-webkit-scrollbar]:hidden',

@@ -70,8 +70,10 @@ const WRITER_SHOTS = [
   { shotId: 'sh_01_02', sceneId: 'sc_01', sortOrder: 0, dialogueLines: [{ characterId: 'mina', text: '가자, 버스 온다.' }, { characterId: null, text: '그날 밤은 길었다.' }] },
   { shotId: 'sh_01_03', sceneId: 'sc_01', sortOrder: 1, dialogueLines: [{ characterId: 'mina', text: '  ' }] },
 ] as unknown as Shot[]
-const EDIT_HINT = "Click a line to edit it here. To change who speaks or to add or delete lines, use the chat or Writer's rough storyboard. New videos use the edited dialogue."
-const ADD_HINT = "To add dialogue, use the chat or Writer's rough storyboard. New videos use the added dialogue."
+// 2026-12-02 기대 바꿈(오너 "storyboard 넘어오면 writer에서 수정 못 하게"): Storyboard 가 열리면 Writer 콘티는 보기만 된다 — 줄 더하기 · 빼기 · 말하는 사람은 채팅에서.
+//   (예전 기대: "…use the chat or Writer's rough storyboard. New videos use the edited dialogue." · "To add dialogue, use the chat or Writer's rough storyboard. New videos use the added dialogue.")
+const EDIT_HINT = 'Click a line to edit it here. To change who speaks or to add or delete lines, use the chat. New videos use the edited dialogue.'
+const ADD_HINT = 'To add dialogue, use the chat. New videos use the added dialogue.'
 const LOADING = 'Loading the dialogue…'
 const FAILED = "Couldn't load the dialogue."
 const RETRY = 'Load it again'
@@ -157,9 +159,10 @@ describe('Director 샷 상세의 대사', () => {
     expect(block).not.toContain(ko(ADD_HINT))
   })
 
-  // 왜(검토 3번 · 오너 Q1): 상세 · 대사 탭은 이미 있는 줄의 글만 고친다 — 대사 없는 샷에 대사를 넣는 곳은 채팅이나 Writer 콘티다.
+  // 왜(검토 3번 · 오너 Q1): 상세 · 대사 탭은 이미 있는 줄의 글만 고친다 — 대사 없는 샷에 대사를 넣는 곳은 채팅이다(Storyboard 가 열리면 Writer 콘티는 보기만).
   //   (2026-11-27 이름 바꿈 · 오너 Q1 — 옛 이름 '대사가 없는 샷의 상세는 "대사 없음"과 함께 대사는 Writer 콘티에서 넣는다는 안내를 달고, 대사 탭에서 고친다는 안내는 달지 않는다')
-  it('대사가 없는 샷의 상세는 "대사 없음"과 함께 대사는 채팅이나 Writer 콘티에서 넣는다는 안내를 달고, 줄을 고친다는 안내는 달지 않는다', () => {
+  //   (2026-12-02 이름 바꿈 · Writer 잠금 — 옛 이름 '대사가 없는 샷의 상세는 "대사 없음"과 함께 대사는 채팅이나 Writer 콘티에서 넣는다는 안내를 달고, 줄을 고친다는 안내는 달지 않는다')
+  it('대사가 없는 샷의 상세는 "대사 없음"과 함께 대사는 채팅에서 넣는다는 안내를 달고, 줄을 고친다는 안내는 달지 않는다', () => {
     const block = dialogueBlock(render('sh_01_03'))
     expect(block).toContain(ko('Dialogue'))
     expect(block).toContain(ko('No dialogue'))
@@ -178,7 +181,7 @@ describe('Director 샷 상세의 대사', () => {
   })
 
   // 왜(검토 rev-flow-2-4 — 시험이 없던 끄는 때): Writer 에서 지운 샷을 가리키는 Director 샷은 영상에도 대사가 실리지 않고 고칠 Writer 대사도 없다 —
-  //   "채팅이나 Writer 콘티에서 넣어요"라고 하면 넣어도 이 샷에는 들어가지 않는다.
+  //   "채팅에서 넣어요"라고 하면 넣어도 이 샷에는 들어가지 않는다.
   it('Director 샷 상세에서 Writer 샷이 지워진 샷은 "대사 없음"만 보이고 넣을 곳 · 고칠 곳 안내를 싣지 않는다', () => {
     const block = dialogueBlock(render('sh_gone'))
     expect(block).toContain(ko('No dialogue'))
