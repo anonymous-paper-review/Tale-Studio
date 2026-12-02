@@ -226,11 +226,12 @@ export function StoryboardShotDialog({ shotId, panel, onOpenChange, drawing = fa
 
   // 큰 그림 — 장 전체가 보이게(자르지 않음, w-live 찾은 것 3). 창 왼쪽 칸은 높이가 정해진 세로 줄이라 overflow-hidden 상자가 줄어들며
   //   세로(9:16) 장의 위쪽 띠만 남았다(잠기기 전 고치는 창도 같은 상자 — 전부터 있던 것). 상자는 줄어들지 않고(shrink-0),
-  //   그림은 높이를 넘지 않게 맞춰(세로 장은 높이에 맞추고 가운데, 가로 장은 폭에 맞춘다) 비율 그대로 보인다.
+  //   그림 칸은 폭을 채우되 높이를 넘지 않고, 그림은 그 칸 안에 비율 그대로 들어간다(object-contain — 세로 장은 높이에 맞춰 가운데,
+  //   가로 장은 폭에 맞춘다). 썸네일이 작아도 폭까지 키운다(w-auto 면 가로 장이 썸네일 크기로 작아졌다).
   const bigFrame = (url: string | null | undefined, caption: string) => (
     <div className="relative flex shrink-0 justify-center overflow-hidden rounded-[14px] bg-art-placeholder">
       {url && panel ? (
-        <ThumbImage src={withCacheBust(url, panel.generatedAt)} alt={caption} className="block h-auto max-h-[46vh] w-auto max-w-full object-contain" />
+        <ThumbImage src={withCacheBust(url, panel.generatedAt)} alt={caption} className="block h-auto max-h-[46vh] w-full object-contain" />
       ) : (
         <div className="flex aspect-video w-full items-center justify-center text-caption text-muted-foreground">{t('Not sketched yet')}</div>
       )}
