@@ -17,10 +17,9 @@ import {
   getChildShots,
   useDirectorCanvasStore,
 } from '@/stores/director-store'
-import { useLocaleStore } from '@/stores/locale-store'
 import type { SceneNodeData } from '@/types/director'
 import { useT } from '@/lib/i18n'
-import { addSceneShotFromDirector } from '@/lib/director/add-scene-shot'
+import { openSceneShotAdd, useDirectorShotStoryStore } from '@/lib/director/add-scene-shot'
 
 type Props = {
   nodeId: string
@@ -31,7 +30,6 @@ export function SceneNodePopup({ nodeId, data }: Props) {
   const t = useT()
   const closePopup = useDirectorCanvasStore((s) => s.closePopup)
   const updateNodeData = useDirectorCanvasStore((s) => s.updateNodeData)
-  const locale = useLocaleStore((s) => s.locale)
   const openDeleteConfirm = useDirectorCanvasStore(
     (s) => s.openDeleteConfirm,
   )
@@ -68,8 +66,11 @@ export function SceneNodePopup({ nodeId, data }: Props) {
 
   const handleAddShot = () => {
     commit()
-    // 결정 13(오너 2026-12-01): 보드 씬이면 채팅과 같은 길로 그 씬 맨 끝에 Storyboard 샷을, Director 에서 만든 씬이면 지금처럼 캔버스 샷(lib/director/add-scene-shot).
-    void addSceneShotFromDirector(nodeId, locale)
+    // 결정 13(오너 2026-12-01) · 2026-12-02 Writer 잠금: 보드 씬이면 이 팝업을 닫고 "이 샷에서 무슨 일이 일어나나요?" 창을 연다 — 창의 [샷 추가]가 채팅과 같은 길로
+    //   그 씬 맨 끝에 Storyboard 샷을 더한다. Director 에서 만든 씬이면 지금처럼 캔버스 샷을 바로 만든다(lib/director/add-scene-shot).
+    void openSceneShotAdd(nodeId).then(() => {
+      if (useDirectorShotStoryStore.getState().sceneNodeId === nodeId) closePopup()
+    })
   }
 
   const handleDelete = () => {

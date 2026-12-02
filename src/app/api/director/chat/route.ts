@@ -25,13 +25,15 @@ import { persistChatTraceBestEffort } from '@/lib/chat-trace-server'
 import { prepareChatTools, rejectedToolCallIds } from '@/lib/chat-tools/protocol'
 import { supabaseAdmin } from '@/lib/supabase/admin'
 import { parseDialogueLanguage, type DialogueLanguage } from '@/lib/writer/pipeline/util/output-language'
+import { SHOT_TYPES, pickDialogueLines } from '@/lib/writer-chat-updates'
 
 // Director 채팅의 대사 고치기(오너 2026-11-27 3차 "대사 수정 기능을 채팅창에서도") — 콘티 · Storyboard 채팅과 같은 앱 도구(대사 자원)로만 고친다.
 //   앱 도구를 켠 요청에만 싣는다. 대사는 영상 고치기의 바꿀 점과 섞지 않는다(리드 3차). 고친 대사는 새로 만드는 영상(Take)부터 들어간다.
 //   도구가 대사만 고친다는 말이 샷 더하기(addShot)까지 막는 말로 읽히지 않게 적는다(오너 2026-12-02 "director … 샷 추가 가능하게 해줘"). 약속: tests/director/chat-add-shot-guide.test.ts
+//   새 샷의 대사 · 크기는 샷 만들기(addShot)에 같이 싣는다(리드 2026-12-02) — 이미 있는 샷의 대사만 대사 도구로. 약속: tests/director/chat-add-shot-fields.test.ts
 const DIRECTOR_DIALOGUE_TOOL_GUIDE = `
 <dialogue_tool>
-- A storyboard shot's dialogue (spoken lines and narration) is changed only with the app tools: read_project with resource "dialogue", then edit_project with that shot's complete dialogueLines. Keep every unchanged line with all of its fields; characterId null means narration; use only character IDs that appear in the read rows. You can change a line's text or its speaker, add lines and remove lines (removing a line waits for the user's approval).
+- An existing storyboard shot's dialogue (spoken lines and narration) is changed only with the app tools: read_project with resource "dialogue", then edit_project with that shot's complete dialogueLines. A new shot carries its own lines in its addShot (see <add_shot_rule>). Keep every unchanged line with all of its fields; characterId null means narration; use only character IDs that appear in the read rows. You can change a line's text or its speaker, add lines and remove lines (removing a line waits for the user's approval).
 - Dialogue rows use the storyboard shot ids and boardLabel, not the canvas node ids. Find the shot the user names through boardLabel. A shot added on the Director canvas has no dialogue row: say that its dialogue can't be changed in this chat.
 - Never put a dialogue change in updateShot, or in the "change" of generateVideos or generateImage. The tools here change only dialogue, never a shot's story or prompt. Adding a shot is not a tool call: use the addShot update (see <add_shot_rule>).
 - After a saved dialogue edit, the app itself adds one line saying that the changed dialogue goes into videos made from now on and that Takes already made keep their dialogue. Never write that yourself — not even in other words — even if earlier replies in this conversation did. Do not remake videos unless the user asks.
@@ -141,7 +143,8 @@ Destructive — opens confirmation modal (NOT immediate):
 - "story": what happens in the new shot, one or two sentences in the conversation language. The storyboard card shows it.
 - "characters": the ids of the people seen on screen in the new shot, taken from the cast line of that scene in the node tree. Leave out voices heard off-screen and objects. Give [] when no person is seen.
 - Never state the new shot's number and never say where it lands on the board: the app counts it and tells the user.
-- addShot carries no dialogue. When the user also wants a line in the new shot, add the shot and say that they can ask for the line once the new shot appears (it then has a dialogue row). Never promise to add it later yourself.
+- "shotType": only when the user asks for a shot size, one of ECU, CU, MCU, MS, MFS, FS, WS, EWS, OTS, POV, TRACK, 2S (a close-up is CU, a wide shot is WS). Otherwise leave it out.
+- "dialogueLines": when the user gives a line for the new shot, put it in the addShot: [{"characterId":"<an id from the cast line of that scene, or null for narration>","text":"..."}]. Write the line in the project's dialogue language. The dialogue of a shot that already exists is changed only with the dialogue tool.
 </add_shot_rule>
 
 <video_request_rule>
@@ -372,6 +375,22 @@ function pickShotCharacters(raw: unknown, cast: SceneCastList | undefined): stri
 }
 
 /**
+ * 새 샷의 대사(리드 2026-12-02 — Director 샷 만들기도 대사를 받는다) — 콘티 샷 더하기와 같은 검사(pickDialogueLines)에, 말하는 사람은 그 씬 인물 목록 안
+ * (이름으로 적었으면 그 씬의 그 이름 하나뿐인 인물로) 또는 내레이션(null)만. 목록 밖 화자의 줄은 줄째 뺀다. 빈 목록이거나 남는 줄이 없으면 칸을 싣지 않는다.
+ */
+function pickShotDialogue(raw: unknown, cast: SceneCastList | undefined): ReturnType<typeof pickDialogueLines> {
+  if (!Array.isArray(raw)) return undefined
+  const named = raw.map((line) => {
+    const rec = asObj(line)
+    if (!rec || typeof rec.characterId !== 'string' || !cast || cast.ids.has(rec.characterId)) return line
+    const ids = cast.idsByName.get(castNameKey(rec.characterId))
+    return ids?.length === 1 ? { ...rec, characterId: ids[0] } : line
+  })
+  const lines = pickDialogueLines(named, cast?.ids)
+  return lines && lines.length > 0 ? lines : undefined
+}
+
+/**
  * 씬 노드 id → 그 씬 인물 목록(화면이 보낸 것). 화면이 목록을 보냈는데 그 씬이 없으면 빈 목록 — 모르는 씬의 이름은 거른다.
  * castNames(인물 id → 보이는 이름)를 같이 보냈으면 이름으로도 찾는다(12d). 옛 화면은 이름을 안 보낸다 — id 로만 맞춘다.
  */
@@ -419,6 +438,9 @@ function validateCanvasUpdates(raw: unknown[], castOf: (sceneId: unknown) => Sce
           //   앞 · 뒤를 둘 다 줘도 버리지 않는다 — 화면이 "넣을 자리를 못 찾았어요"라고 말한다(말없이 사라지거나 맨 뒤로 가지 않게).
           const story = asChangeNote(rec.story)
           const characters = pickShotCharacters(rec.characters, castOf(rec.sceneId))
+          // 크기 · 대사(리드 2026-12-02): 크기는 콘티와 같은 목록 안의 것만(말하지 않으면 비워 둔다), 대사는 그 씬 인물 · 내레이션 줄만.
+          const shotType = typeof rec.shotType === 'string' && SHOT_TYPES.has(rec.shotType) ? rec.shotType : undefined
+          const dialogueLines = pickShotDialogue(rec.dialogueLines, castOf(rec.sceneId))
           out.push({
             type: 'addShot',
             sceneId: rec.sceneId,
@@ -426,6 +448,8 @@ function validateCanvasUpdates(raw: unknown[], castOf: (sceneId: unknown) => Sce
             ...(asString(rec.prompt) ? { prompt: rec.prompt } : {}),
             ...(story ? { story } : {}),
             ...(characters ? { characters } : {}),
+            ...(shotType ? { shotType } : {}),
+            ...(dialogueLines ? { dialogueLines } : {}),
             ...(asNonEmptyString(rec.beforeShotId) ? { beforeShotId: asNonEmptyString(rec.beforeShotId) } : {}),
             ...(asNonEmptyString(rec.afterShotId) ? { afterShotId: asNonEmptyString(rec.afterShotId) } : {}),
             ...(asString(rec.tempId) ? { tempId: rec.tempId } : {}),

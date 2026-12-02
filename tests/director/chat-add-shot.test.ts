@@ -350,21 +350,44 @@ describe('Director 채팅으로 샷 만들기 — 검토 rev-director 4 · 5 · 
   })
 
   // 왜: 러프 요청이 받아져도 서버가 그 샷을 건너뛰면(이야기 없음 · 반복 실패) 아무 말이 없었다 — Director 에는 러프를 그릴 보드가 없어 사람이 알아야 한다(검토 8).
+  //   2026-12-02 기대 바뀜(오너 Writer 잠금): Storyboard 가 열리면 샷 이야기는 어디서도 못 고치니 "말해 주세요" 대신 지우고 이야기와 함께 다시 더하라고 하고,
+  //   Storyboard 카드에는 러프 다시 시도가 없어(잠긴 콘티에는 남는다 — w-lock) "Storyboard 에서 다시 시도" 대신 Writer 콘티의 다시 시도를 말한다.
   it('새 샷 러프를 서버가 건너뛰면(이야기 없음 · 반복 실패) 그 샷 번호와 까닭을 채팅에 알린다', async () => {
     db.roughSkip = 'no_info'
     await ask('샷3 앞에 샷 만들어줘', [{ type: 'addShot', sceneId: nodeIds.sc_02, story: '수민이 휴대폰을 집어 든다.', beforeShotId: nodeIds.sh_02_03 }])
     await new Promise((resolve) => setTimeout(resolve, 0))
-    const noInfo = translate('ko', "The rough storyboard for {shot} wasn't drawn because the shot has no story. Tell me what happens in it.", { shot: '씬 2 · 샷 3' })
-    expect(noInfo).toBe('씬 2 · 샷 3 러프를 그리지 않았어요: 샷에 이야기가 없어요. 그 샷에서 무슨 일이 일어나는지 말해 주세요.')
+    // 옛 기대: "… Tell me what happens in it." = '… 그 샷에서 무슨 일이 일어나는지 말해 주세요.'
+    const noInfo = translate('ko', "The rough storyboard for {shot} wasn't drawn because the shot has no story. Delete the shot and add it again with what happens in it.", { shot: '씬 2 · 샷 3' })
+    expect(noInfo).toBe('씬 2 · 샷 3 러프를 그리지 않았어요: 샷에 이야기가 없어요. 그 샷을 지우고 무슨 일이 일어나는지 함께 말해 다시 더해 주세요.')
     expect(lines()).toContain(noInfo)
 
     db.roughSkip = 'gave_up'
     await ask('샷 1 앞에 샷 만들어줘', [{ type: 'addShot', sceneId: nodeIds.sc_01, story: '수민이 부엌에 들어온다.', beforeShotId: nodeIds.sh_01_01 }])
     await new Promise((resolve) => setTimeout(resolve, 0))
-    const gaveUp = translate('ko', 'The rough storyboard for {shot} stopped after repeated failures. Press Retry on that card in Storyboard.', { shot: '씬 1 · 샷 1' })
-    expect(gaveUp).toBe('씬 1 · 샷 1 러프 그리기가 여러 번 실패해 멈췄어요. Storyboard 에서 그 카드의 다시 시도를 눌러 주세요.')
+    // 옛 기대: "… Press Retry on that card in Storyboard." = '… Storyboard 에서 그 카드의 다시 시도를 눌러 주세요.'
+    const gaveUp = translate('ko', "The rough storyboard for {shot} stopped after repeated failures. Press Retry on that card in Writer's rough storyboard.", { shot: '씬 1 · 샷 1' })
+    expect(gaveUp).toBe('씬 1 · 샷 1 러프 그리기가 여러 번 실패해 멈췄어요. Writer 콘티에서 그 카드의 다시 시도를 눌러 주세요.')
     expect(lines()).toContain(gaveUp)
     expect(polled.jobIds).toEqual([])
+  })
+})
+
+describe('Director 채팅으로 만든 새 샷의 크기 · 대사 · 이야기(2026-12-02)', () => {
+  // 왜(리드 2026-12-02 — Director addShot 도 크기 · 대사를 받는다): 서버가 거른 크기 · 대사를 콘티 · Storyboard 샷 더하기와 같은 저장(writer-store addShot)에 싣는다 —
+  //   "클로즈업으로, '이제 내려야지'라고 말하는 샷"이 MS · 대사 없는 샷으로 저장되지 않게.
+  it('Director 채팅이 크기 · 대사를 준 샷을 더하면 그 크기 · 대사로 Storyboard 샷을 저장한다', async () => {
+    await ask("샷 3 앞에 수민이 '여보세요?' 하고 전화를 받는 클로즈업 샷 만들어줘", [
+      { type: 'addShot', sceneId: nodeIds.sc_02, story: '수민이 전화를 받는다.', shotType: 'CU', dialogueLines: [{ characterId: 'park_su_min', text: '여보세요?' }], beforeShotId: nodeIds.sh_02_03, tempId: 'H1' },
+    ])
+    expect(db.inserts).toEqual([expect.objectContaining({ shot_id: 'sh_02_04', shot_type: 'CU', dialogue_lines: [{ characterId: 'park_su_min', text: '여보세요?' }] })])
+  })
+
+  // 왜(혼자 정한 것 · 2026-12-02 Writer 잠금): Storyboard 가 열리면 샷 이야기는 어디서도 못 고친다 — 이야기 없이 더한 샷은 러프를 그릴 수 없는 채로 남는다.
+  //   모델이 이야기 · 이름 없이 샷을 만들려 하면 더하지 않고, 무슨 일이 일어나는지 알려 달라고 한다(이름만 주면 지금처럼 이름을 이야기로 쓴다 — 위 시험).
+  it('Director 채팅이 이야기 · 이름 없이 샷을 만들려 하면 Storyboard 샷을 더하지 않고 무슨 일이 일어나는지 알려 달라고 한다', async () => {
+    await ask('샷 3 앞에 샷 하나 만들어줘', [{ type: 'addShot', sceneId: nodeIds.sc_02, beforeShotId: nodeIds.sh_02_03 }])
+    expect(db.inserts).toEqual([])
+    expect(saidAll()).toContain('이야기가 없어서 샷을 더하지 않았어요. 이 샷에서 무슨 일이 일어나는지 알려 주세요.')
   })
 })
 

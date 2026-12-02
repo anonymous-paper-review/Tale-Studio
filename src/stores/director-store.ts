@@ -1493,6 +1493,10 @@ export type DirectorCanvasUpdate =
       story?: string
       /** 화면에 보이는 인물(그 씬 인물 목록 안, 서버가 거름 — 결정 12). 빈 목록 = 사람 없는 샷, 없으면 씬 인물을 물려받는다. */
       characters?: string[]
+      /** 크기(콘티와 같은 목록, 서버가 거름 — 2026-12-02). 없으면 비워 둔다. */
+      shotType?: string
+      /** 새 샷 대사(그 씬 인물 · 내레이션 줄만, 서버가 거름 — 2026-12-02). */
+      dialogueLines?: Array<{ characterId: string | null; text: string; emotion?: string; delivery?: string; durationHint?: number; plannedTiming?: string }>
       /** 넣을 자리 — 이 샷 바로 앞 · 뒤(노드 id 또는 보드 샷 id). 둘 다 오면 자리를 못 찾은 것으로 본다(lib/director/chat-add-shot). */
       beforeShotId?: string
       afterShotId?: string
