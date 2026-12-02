@@ -80,6 +80,7 @@ To add a new shot, emit (in the updates block):
 - Place: "after Shot 3" or "${KO_AFTER_SHOT_3}" → "afterShotId": that shot's exact id. "before Shot 3" or "${KO_BEFORE_SHOT_3}" → "beforeShotId": that shot's exact id. Give only one of the two.
 - The shot you place it next to must be in the same scene as the new shot: put that shot's scene id in "sceneId". "afterShotId": null puts the new shot at the start of that scene. With no place, leave both out and the shot goes to the end of that scene.
 - If you cannot tell which shot or scene the user means, emit clarify alone; never add the shot somewhere else.
+- Never add a shot without an actionDescription. If the user did not say what happens in the new shot, ask what happens in it instead of adding it.
 - "actionDescription": what happens in the new shot, one or two sentences in the conversation language. "characters": the character IDs of the people seen on screen in it. Add "shotType" (ECU,CU,MCU,MS,MFS,FS,WS,EWS,OTS,POV,TRACK,2S) or "durationSeconds" only when the user asks for them.
 - When the user gives a line for the new shot, put it in the addShot as "dialogueLines": [{"characterId":"<characterId, or null for narration>","text":"..."}]. An existing shot's dialogue is changed only with the dialogue tool.
 - For several new shots in a row, give each its own tempId and place the next one after the previous one's tempId.
@@ -104,6 +105,12 @@ Use clarify alone when you cannot tell which shot the user means (2-4 candidates
  *  Storyboard 로 넘어오면 Writer 콘티도 보기만 된다(2026-12-02 Writer 잠금) — 콘티로 보내지 않고 확정됐다고만 한다. */
 export function storyboardTextNotice(locale: AppLocale): string {
   return translate(locale, "Storyboard doesn't change the story of existing shots or scenes. They were confirmed when the project moved on to Storyboard.")
+}
+
+/** 이야기가 빈 샷 더하기를 떨궜다 — 무슨 일이 일어나는지 알려 달라고 한다(리드 2026-12-02 — Director 채팅 · 단추와 같은 규칙 · 같은 말).
+ *  Storyboard 로 넘어오면 콘티가 잠겨 이야기를 적을 곳이 없어, 이야기 없이 더한 샷은 러프를 그릴 수 없는 채로 남는다. */
+export function storyboardStorylessAddNotice(locale: AppLocale): string {
+  return translate(locale, "I didn't add the shot because it has no story. Tell me what happens in it.")
 }
 
 /** 모델이 대사 고침을 대사 도구 대신 답의 JSON 으로 내 떨궜다 — 대사가 저장되지 않았다고 알린다(검토 rev-flow-2-4 낮음 4).
@@ -162,19 +169,23 @@ export function storyboardOnlyUpdates(
   allowedCharacterIds: ReadonlySet<string> | undefined,
   droppedCharacterIds: string[],
   images: readonly StoryboardImageUpdate[],
-): { updates: unknown[]; droppedTextEdits: number; droppedDialogueShotIds: string[]; droppedStory: boolean } {
+): { updates: unknown[]; droppedTextEdits: number; droppedDialogueShotIds: string[]; droppedStory: boolean; storylessAdds: number } {
   const typeOf = (u: unknown) => (!!u && typeof u === 'object' ? (u as { type?: unknown }).type : undefined)
   const sceneOf = (u: unknown) => String((u as { sceneId?: unknown }).sceneId)
   const validated = validateWriterUpdates([...raw], allowedCharacterIds, [])
   // 되묻기는 답 전체의 정지 신호다(콘티와 같다) — 질문만 넘기고, 섞여 온 고치기는 버린 것으로 세지 않는다.
-  if (validated.some((u) => typeOf(u) === 'clarify')) return { updates: withStoryboardImageUpdates(validated, images), droppedTextEdits: 0, droppedDialogueShotIds: [], droppedStory: false }
+  if (validated.some((u) => typeOf(u) === 'clarify')) return { updates: withStoryboardImageUpdates(validated, images), droppedTextEdits: 0, droppedDialogueShotIds: [], droppedStory: false, storylessAdds: 0 }
   const newSceneIds = new Set(raw.flatMap((u) => {
     const tempId = typeOf(u) === 'addScene' ? (u as { tempId?: unknown }).tempId : undefined
     return typeof tempId === 'string' ? [tempId] : []
   }))
-  const keptAdd = (u: unknown) => typeOf(u) === 'addShot' && !newSceneIds.has(sceneOf(u))
+  // 이야기가 빈 샷 더하기는 넘기지 않는다(리드 2026-12-02 — Director 채팅 · 단추와 같은 규칙). 버린 글 고치기로 세지 않고 따로 알린다.
+  const hasStory = (u: unknown) => { const text = (u as { actionDescription?: unknown }).actionDescription; return typeof text === 'string' && text.trim() !== '' }
+  const addInScene = (u: unknown) => typeOf(u) === 'addShot' && !newSceneIds.has(sceneOf(u))
+  const keptAdd = (u: unknown) => addInScene(u) && hasStory(u)
+  const storylessAdds = validated.filter((u) => addInScene(u) && !hasStory(u)).length
   const adds = validateWriterUpdates(raw.filter(keptAdd), allowedCharacterIds, droppedCharacterIds)
-  const dropped = validated.filter((u) => !keptAdd(u))
+  const dropped = validated.filter((u) => !addInScene(u))
   const droppedDialogueShotIds: string[] = []
   let droppedStory = false
   for (const edit of dropped) {
@@ -183,7 +194,7 @@ export function storyboardOnlyUpdates(
     if (keys?.includes('dialogueLines')) droppedDialogueShotIds.push(String(id))
     if (!keys || keys.some((key) => key !== 'dialogueLines')) droppedStory = true
   }
-  return { updates: withStoryboardImageUpdates(adds, images), droppedTextEdits: dropped.length, droppedDialogueShotIds, droppedStory }
+  return { updates: withStoryboardImageUpdates(adds, images), droppedTextEdits: dropped.length, droppedDialogueShotIds, droppedStory, storylessAdds }
 }
 
 /** 이번 차례에 대사 도구(edit_project · 대사 자원)로 고친 샷 — 끝 답 JSON 이 같은 샷의 대사 고침을 되풀이해도 "저장하지 않았어요"라고 하지 않는다

@@ -25,7 +25,7 @@ import {
   type ChatLlmUsage,
 } from '@/lib/chat-trace'
 import { persistChatTraceBestEffort } from '@/lib/chat-trace-server'
-import { STORYBOARD_DIALOGUE_TOOL_GUIDE, STORYBOARD_IMAGE_TOOL_GUIDE, dialogueToolTargets, pickStoryboardImageUpdates, storyboardChatSystem, storyboardDialogueNotSavedNotice, storyboardImageStatusSection, storyboardOnlyUpdates, storyboardTextNotice, withStoryboardImageUpdates } from '@/lib/storyboard/chat-image-tool'
+import { STORYBOARD_DIALOGUE_TOOL_GUIDE, STORYBOARD_IMAGE_TOOL_GUIDE, dialogueToolTargets, pickStoryboardImageUpdates, storyboardChatSystem, storyboardDialogueNotSavedNotice, storyboardImageStatusSection, storyboardStorylessAddNotice, storyboardOnlyUpdates, storyboardTextNotice, withStoryboardImageUpdates } from '@/lib/storyboard/chat-image-tool'
 
 // #dialogue-language-chat(2026-08-27 오너): 챗으로 대사를 새로 쓰거나 고칠 때도 파이프라인과
 //   같은 대사 언어를 따른다 — 단, 사용자가 그 메시지에서 명시적으로 다른 언어를 요구하면 요청이
@@ -200,6 +200,8 @@ function parseAgenticResponse(
   /** 떨군 것에 대사 고침이 섞인 샷 · 이야기 · 샷 고침이 섞였나 — 답 끝 안내를 고른다(검토 rev-flow-2-4 낮음 4). */
   droppedDialogueShotIds: string[]
   droppedStory: boolean
+  /** 이야기가 빈 샷 더하기를 떨군 수 — 0 보다 크면 무슨 일이 일어나는지 알려 달라고 한다(2026-12-02). */
+  storylessAdds: number
   parseStatus: string
   rawUpdateCount: number
   validUpdateCount: number
@@ -209,6 +211,7 @@ function parseAgenticResponse(
   let droppedTextEdits = 0
   let droppedDialogueShotIds: string[] = []
   let droppedStory = false
+  let storylessAdds = 0
   const { reply, updates, raw, status } = parseFencedUpdates(
     text,
     'writer/chat',
@@ -220,6 +223,7 @@ function parseAgenticResponse(
       droppedTextEdits = picked.droppedTextEdits
       droppedDialogueShotIds = picked.droppedDialogueShotIds
       droppedStory = picked.droppedStory
+      storylessAdds = picked.storylessAdds
       return picked.updates
     },
     locale,
@@ -231,6 +235,7 @@ function parseAgenticResponse(
     droppedTextEdits,
     droppedDialogueShotIds,
     droppedStory,
+    storylessAdds,
     parseStatus: status,
     rawUpdateCount: raw.length,
     validUpdateCount: updates.length,
@@ -387,6 +392,7 @@ async function handlePost(req: Request, context: ChatRecoveryContext) {
       droppedCharacterIds,
       droppedDialogueShotIds,
       droppedStory,
+      storylessAdds,
       parseStatus,
       rawUpdateCount,
       validUpdateCount,
@@ -403,6 +409,8 @@ async function handlePost(req: Request, context: ChatRecoveryContext) {
       //   떨군 것에 대사가 섞였으면 대사가 저장되지 않았다고도 알린다 — 대사만 떨궜으면 이야기 · 샷 안내는 붙이지 않는다(대사는 여기서 고칠 수 있다, rev-flow-2-4 낮음 4).
       //   이번 차례에 대사 도구로 고친 샷의 되풀이는 세지 않는다 — 그 결과는 화면의 실행 결과가 알린다(재검토 71db3c21 낮음).
       droppedStory ? storyboardTextNotice(replyLocale) : null,
+      // 이야기가 빈 샷 더하기는 더하지 않고 이야기를 묻는다(2026-12-02 — Director 채팅 · 단추와 같은 말).
+      storylessAdds > 0 ? storyboardStorylessAddNotice(replyLocale) : null,
       droppedDialogueShotIds.some((shotId) => !dialogueToolTargets(toolMessages).has(shotId)) ? storyboardDialogueNotSavedNotice(replyLocale) : null,
     ].filter((notice): notice is string => !!notice)
     const replyOut = notices.length ? `${reply}\n\n${notices.join('\n\n')}` : reply
