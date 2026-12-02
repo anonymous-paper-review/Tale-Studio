@@ -21,15 +21,13 @@ import { useWriterRoomStore, writerRightChatHidden } from '@/stores/writer-room-
 import { ChatBackground } from '@/components/layout/chat-background'
 import { StudioTopBar } from '@/components/layout/studio-top-bar'
 import { STAGE_PERSONA } from '@/lib/lumi'
-import { stageFrameClass } from '@/lib/studio-frame'
+import { phoneChatStartsCollapsed, stageFrameClass, studioShellInsets } from '@/lib/studio-frame'
+import { usePhoneScreen } from '@/hooks/use-phone-screen'
 import { useIdleTimeout } from '@/hooks/use-idle-timeout'
 import { useArtistLockPoll } from '@/hooks/use-artist-lock-poll'
 import { readLastProjectId, writeLastProjectId } from '@/lib/session-restore'
 import {
   STAGES,
-  SHELL_INSET,
-  SHELL_RAIL_WIDTH,
-  CHAT_COLLAPSED_RAIL,
   isBoardStage,
 } from '@/lib/constants'
 import type { StageId } from '@/types'
@@ -63,6 +61,7 @@ export default function StudioLayout({
   const chatWidth = useChatUiStore((s) => s.chatWidth)
   const chatCollapsed = useChatUiStore((s) => s.collapsed)
   const narrowScreen = useNarrowScreen()
+  const phone = usePhoneScreen()
   const viewportWidth = useViewportWidth()
   useIdleTimeout()
   useArtistLockPoll()
@@ -199,6 +198,11 @@ export default function StudioLayout({
   // Editor 는 작업 영역 기준 — 연 채팅이 밀어 작업 영역이 최소 폭보다 좁아지면 1100px 보다 넓어도 위에 덮는다(검토 c ① 낮음 1).
   const editorChatOverlay = shownStage === 'editor' && editorChatOverlays(viewportWidth, chatWidth)
   const stageTheme = STAGE_PERSONA[shownStage]
+  const insets = studioShellInsets({ phone, onEntry, stage: shownStage, chatCollapsed, narrowScreen, editorChatOverlay, chatWidth })
+  // 휴대폰으로 스튜디오에 들어오면 채팅을 닫고 시작한다(모바일 시안 v0.8) — 열려 있던 채팅이 단계 화면을 덮지 않게. 들어올 때 한 번만.
+  useEffect(() => {
+    if (phoneChatStartsCollapsed(phone)) useChatUiStore.getState().setCollapsed(true)
+  }, [phone])
   useEffect(() => {
     const root = document.documentElement
     root.dataset.stage = stageTheme
@@ -215,15 +219,8 @@ export default function StudioLayout({
         className="min-h-dvh transition-[margin] duration-350 ease-out"
         // 왼쪽 레일은 INSET 만큼 띄운 둥근 패널(#shell-lift), 오른쪽 채팅은 v3 처럼 가장자리에 붙은 패널 — 본문 여백은
         //   왼쪽 INSET + 레일폭 + INSET, 오른쪽 채팅폭 + INSET. 접힘 시 폭은 열기 레일(w-11) 전용.
-        style={{
-          marginLeft: SHELL_INSET * 2 + SHELL_RAIL_WIDTH,
-          marginRight: onEntry
-            ? SHELL_INSET
-            // Director · Editor 는 접힌 레일 없이 Lumi 아이콘으로 열고(11/13 시안 D1 · E1), 좁은 화면에서는 연 채팅이 화면 위에 덮인다(오너 11/14).
-            //   Editor 는 작업 영역이 최소 폭보다 좁아질 때도 덮는다(검토 c ① 낮음 1).
-            : (shownStage === 'director' || shownStage === 'editor') && (chatCollapsed || narrowScreen || editorChatOverlay) ? SHELL_INSET
-            : SHELL_INSET + (chatCollapsed ? CHAT_COLLAPSED_RAIL : chatWidth),
-        }}
+        // 비울 자리는 lib/studio-frame 의 studioShellInsets 한 곳이 정한다 — 휴대폰은 위 진행 줄만 비우고 폭 전체를 쓴다(모바일 시안 v0.8).
+        style={{ marginLeft: insets.left, marginRight: insets.right, marginTop: insets.top }}
       >
         {/* 바깥 칸 모양은 lib/studio-frame 의 stageFrameClass 가 정한다: 높이는 보이는 화면에 고정(h-dvh),
             가로는 가림(overflow-x-hidden: 전환 슬라이드(#tab-slide, template.tsx)가 24px 를 밀고
