@@ -206,6 +206,35 @@ describe('샷 더하기 창의 [샷 추가] 단추', () => {
     expect(open(false)).toContain('(씬에서 상속, 추가 후 조정 가능)')
   })
 
+  // 왜(통합 확인 w-qa 찾은 것 1): 씬 등장 목록에 소품이 섞인 프로젝트에서 창의 등장 줄이 "미나, umbrella (씬에서 상속)"으로 보였는데,
+  //   저장되는 샷은 사람만 물려받는다(w1202 A). 창도 저장과 같은 함수로 사람만 이름으로 보인다 — 콘티 · Storyboard 두 창 모두.
+  //   인물 표가 비어 사람을 가를 수 없으면 저장처럼 씬 등장 목록 그대로 보인다.
+  it('샷 더하기 창의 등장 줄은 저장과 같은 규칙으로 씬 등장 목록 중 사람만 이름으로 보이고, 인물 표가 비면 씬 등장 목록 그대로 보인다', () => {
+    const manifest = data.writer.sceneManifest as { scenes: Array<{ charactersPresent: string[] }>; characters: unknown[] }
+    const original = structuredClone(manifest)
+    const open = (requireStory: boolean) => {
+      hooks.slots = []
+      hooks.mounted = []
+      const render = () => AddItemDialog({ open: true, mode: 'shot', contextSceneId: null, onOpenChange: () => {}, requireStory })
+      const gap = elements(commit(render)).find((node) => typeof node.props.onToggle === 'function')
+      ;(gap!.props.onToggle as (gap: unknown) => void)(gap!.props.gap)
+      return elements(commit(render)).map(textOf).join(' ')
+    }
+    try {
+      manifest.scenes[0].charactersPresent = ['mina', 'umbrella']
+      for (const requireStory of [true, false]) {
+        const text = open(requireStory)
+        expect(text).toContain('미나')
+        expect(text).not.toContain('umbrella')
+      }
+      manifest.characters = []
+      expect(open(true)).toContain('mina, umbrella')
+    } finally {
+      manifest.scenes[0].charactersPresent = original.scenes[0].charactersPresent
+      manifest.characters = original.characters
+    }
+  })
+
   // 왜: 정상 경로 고정 — 콘티(잠기기 전)는 지금처럼 자리만 고르면 스토리 없이도 더하고, 나중에 샷 창에서 스토리를 적는다.
   it('콘티의 샷 더하기 창은 지금처럼 자리만 고르면 스토리 없이도 더한다', () => {
     expect(addItemReady({ placed: true, submitting: false, mode: 'shot', requireStory: false, story: '' })).toBe(true)
