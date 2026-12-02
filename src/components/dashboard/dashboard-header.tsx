@@ -85,22 +85,23 @@ export function DashboardHeader({
   return (
     <header className="sticky top-0 z-40 bg-inherit">
       <div className={cn(DASHBOARD_CONTAINER, 'flex min-h-[78px] flex-wrap items-center justify-between gap-3 py-5 lg:flex-nowrap')}>
-        <div className="flex min-w-0 flex-wrap items-center gap-3 lg:flex-nowrap lg:gap-[89px]">
+        {/* 휴대폰(sm 미만, 모바일 시안 v0.8 · 2026-12-02): 이 묶음을 풀어 첫 줄은 로고 · 오른쪽 단추, 둘째 줄은 탭 한 줄(옆으로 밀기). */}
+        <div className="flex min-w-0 flex-wrap items-center gap-3 max-sm:contents lg:flex-nowrap lg:gap-[89px]">
           <Link href="/projects" className="flex items-center rounded-md focus-visible:outline-2 focus-visible:outline-offset-4 focus-visible:outline-ring">
             <TaleLockup size={26} />
           </Link>
-          <nav className="flex max-w-full flex-wrap items-center gap-0.5 rounded-full bg-side p-1 text-[13px] leading-4">
+          <nav className="flex max-w-full flex-wrap items-center gap-0.5 rounded-full bg-side p-1 text-[13px] leading-4 max-sm:order-last max-sm:w-full max-sm:flex-nowrap max-sm:overflow-x-auto max-sm:[scrollbar-width:none]">
             {/* 요금표를 숨겨 둔 동안(pricing-visibility) Pricing 탭을 뺀다. */}
             {TABS.filter((tab) => PRICING_PAGE_VISIBLE || tab.key !== 'pricing').map((tab) =>
               tab.key === active ? (
-                <span key={tab.key} aria-current="page" className="rounded-full bg-tab-selected px-3.5 py-[7px] font-semibold text-foreground">
+                <span key={tab.key} aria-current="page" className="shrink-0 rounded-full bg-tab-selected px-3.5 py-[7px] font-semibold text-foreground">
                   {t(tab.label)}
                 </span>
               ) : (
                 <Link
                   key={tab.key}
                   href={tab.href}
-                  className="rounded-full px-3.5 py-[7px] font-medium text-subtle-foreground transition-colors hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
+                  className="shrink-0 rounded-full px-3.5 py-[7px] font-medium text-subtle-foreground transition-colors hover:text-foreground focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-ring"
                 >
                   {t(tab.label)}
                 </Link>

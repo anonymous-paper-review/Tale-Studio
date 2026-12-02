@@ -63,6 +63,8 @@ export async function middleware(request: NextRequest) {
     isLegalPath ||
     isSignupPath ||
     pathname === '/checkout' ||
+    // 홈 화면 앱 정보(app/manifest.ts): 브라우저가 쿠키 없이 받아 간다 — 로그인으로 돌리면 설치가 앱처럼 안 열린다(2026-12-02).
+    pathname === '/manifest.webmanifest' ||
     pathname.startsWith('/login') ||
     isPublicAsset ||
     isSharePath ||

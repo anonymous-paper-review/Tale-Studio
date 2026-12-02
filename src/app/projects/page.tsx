@@ -43,6 +43,7 @@ import { ProjectListTools } from '@/features/projects/project-list-tools'
 import { ProjectCardArt } from '@/features/projects/project-card-art'
 import { SeriesDeleteWarningDialog } from '@/features/projects/next-episode-dialog'
 import { NewProjectDialog } from '@/features/projects/new-project-dialog'
+import { InstallPrompt } from '@/components/install/install-prompt'
 
 interface ProjectItem {
   id: string
@@ -123,6 +124,7 @@ function ProjectCard({
             <h3 className="min-w-0 truncate text-body font-semibold text-foreground">
               {title}
             </h3>
+            {/* 이름 바꾸기 · 지우기: PC 는 마우스를 올릴 때만, 휴대폰(마우스 없음)은 늘 보이고 손가락 크기(모바일 시안 v0.8 · 2026-12-02). */}
             <div className="flex shrink-0 items-center gap-0.5">
               <button
                 onClick={(e) => {
@@ -131,7 +133,7 @@ function ProjectCard({
                 }}
                 title={t('Rename')}
                 aria-label={t('Rename project')}
-                className="rounded-md p-1 text-subtle-foreground opacity-0 transition-opacity hover:text-foreground focus-visible:opacity-100 group-hover:opacity-100"
+                className="rounded-md p-1 text-subtle-foreground opacity-0 transition-opacity hover:text-foreground focus-visible:opacity-100 group-hover:opacity-100 [@media(hover:none)]:p-2.5 [@media(hover:none)]:opacity-100"
               >
                 <Pencil className="size-3.5" />
               </button>
@@ -142,7 +144,7 @@ function ProjectCard({
                 }}
                 title={t('Delete project')}
                 aria-label={t('Delete project')}
-                className="rounded-md p-1 text-subtle-foreground opacity-0 transition-opacity hover:text-destructive focus-visible:opacity-100 group-hover:opacity-100"
+                className="rounded-md p-1 text-subtle-foreground opacity-0 transition-opacity hover:text-destructive focus-visible:opacity-100 group-hover:opacity-100 [@media(hover:none)]:p-2.5 [@media(hover:none)]:opacity-100"
               >
                 <Trash2 className="size-3.5" />
               </button>
@@ -261,6 +263,9 @@ export default function ProjectsPage() {
           {t('New project')}
         </Button>
       </DashboardHeader>
+
+      {/* 휴대폰으로 다른 날 다시 들어오면 홈 화면에 추가를 권한다(모바일 시안 v0.8). 로그인한 사람만 오는 화면이라 여기에만 붙인다. */}
+      <InstallPrompt />
 
       {/* ── 프로젝트 그리드 ── */}
       <main className={`${DASHBOARD_CONTAINER} pb-16 pt-6`}>
