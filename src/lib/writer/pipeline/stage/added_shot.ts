@@ -450,6 +450,12 @@ export function addedShotDesignInputOf(
   const keep = new Set(people)
   const prevRows = (at >= 0 ? scene.slice(0, at) : []).slice(-2).reverse()
   const nextRows = at >= 0 ? scene.slice(at + 1, at + 2) : []
+  // 바로 앞 · 뒤 샷이 든 소품(이어짐) — 설계가 이야기에 없는 소품을 지어내지 않게 넣을 수 있는 소품을 좁힌다.
+  const propsOf = (row: AddedShotRow | undefined): string[] => {
+    const spec = row && isRecord(row.static_spec) ? row.static_spec : null
+    const list = spec && Array.isArray(spec.prop_placement) ? (spec.prop_placement as unknown[]) : []
+    return list.flatMap((p) => (isRecord(p) && typeof p.prop === 'string' && p.prop.trim() ? [p.prop.trim()] : []))
+  }
   return {
     shotId: shot.shot_id,
     shotType: shotTypeOf(shot) || 'MS',
@@ -460,6 +466,7 @@ export function addedShotDesignInputOf(
     baseFrom: { shotId: placed.ref?.shot_id ?? null, side: placed.ref ? placed.side : null },
     neighbors: [...prevRows.map((r) => describeNeighbor(r, 'prev')), ...nextRows.map((r) => describeNeighbor(r, 'next'))],
     props: input.props ?? [],
+    neighborProps: [...new Set([...propsOf(prevRows[0]), ...propsOf(nextRows[0])])],
     lensVocabulary: input.lensVocabulary ?? null,
     heightLocked: heightChoiceOf(shot),
     key: designKeyOf(shot, people),

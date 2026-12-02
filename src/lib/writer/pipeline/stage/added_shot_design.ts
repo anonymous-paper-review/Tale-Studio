@@ -69,6 +69,8 @@ export interface AddedShotDesignInput {
   /** 앞 샷(가까운 것 먼저, 둘까지) 뒤 뒤 샷(하나). */
   neighbors: readonly DesignNeighbor[]
   props: ReadonlyArray<{ id: string; name: string }>
+  /** 바로 앞 · 뒤 샷이 든 소품 id — 이어짐으로 넣을 수 있는 소품. */
+  neighborProps: readonly string[]
   lensVocabulary: readonly number[] | null
   /** 사람이 고른 앵글(로 · 하이) — 설계가 바꾸지 않는다. */
   heightLocked: 'low' | 'high' | null
@@ -209,7 +211,10 @@ const round2 = (n: number) => Math.round(n * 100) / 100
  * 모델 답 검사 — 이 샷 인물 · 무대 범위 · 소품 표 · 낱말 목록 밖은 버린다. 인물 상태가 터무니없으면(무대 밖 · 너무 먼 이동) 그 인물만 빠진다(빌린 상태로 둔다).
  *   쓸 것이 하나도 없으면 null(지금 채우기로 그린다).
  */
-export function parseAddedShotDesign(raw: unknown, input: Pick<AddedShotDesignInput, 'people' | 'stage' | 'base' | 'props' | 'lensVocabulary'>): AddedShotDesign | null {
+export function parseAddedShotDesign(
+  raw: unknown,
+  input: Pick<AddedShotDesignInput, 'people' | 'stage' | 'base' | 'props' | 'lensVocabulary' | 'story' | 'neighborProps'>,
+): AddedShotDesign | null {
   if (!isRecord(raw)) return null
   const ids = new Set(input.people.map((p) => p.id))
   const bounds = stageBounds(input.stage)
@@ -270,11 +275,20 @@ export function parseAddedShotDesign(raw: unknown, input: Pick<AddedShotDesignIn
     propIdByKey.set(p.id, p.id)
     if (p.name) propIdByKey.set(p.name, p.id)
   }
+  // 넣을 수 있는 소품 = 이야기가 말하는 것(이름 · 이름 끝 낱말 · id) + 바로 앞 · 뒤 샷이 든 것(이어짐). 그 밖은 모델이 골라도 넣지 않는다 —
+  //   고친 판 확인(사본 sh_02_04)에서 이야기에 없는 서윤의 젖은 가방을 도식에게 메게 해 러프에 그려졌다.
+  const story = input.story.toLowerCase()
+  const told = (p: { id: string; name: string }) => {
+    const name = p.name.trim().toLowerCase()
+    const head = name.split(/\s+/).at(-1) ?? ''
+    return (!!name && story.includes(name)) || (head.length >= 2 && story.includes(head)) || story.includes(p.id.toLowerCase())
+  }
+  const allowed = new Set([...input.props.filter(told).map((p) => p.id), ...input.neighborProps])
   const seenProps = new Set<string>()
   const props = (Array.isArray(raw.props) ? raw.props : []).flatMap((p) => {
     if (!isRecord(p) || typeof p.prop !== 'string') return []
     const id = propIdByKey.get(p.prop.trim())
-    if (!id || seenProps.has(id)) return []
+    if (!id || !allowed.has(id) || seenProps.has(id)) return []
     seenProps.add(id)
     return [{ prop: id, position_in_frame: englishText(p.position_in_frame, 80) || 'in frame' }]
   })

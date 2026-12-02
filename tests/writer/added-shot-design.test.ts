@@ -328,6 +328,17 @@ describe('더한 샷 한 샷 설계 — 코드가 계산하는 것', () => {
     expect(spec.first_frame_prompt).toBe(REPLY.first_frame)
   })
 
+  // 왜: 고친 판 확인(사본 sh_02_04) — 이야기에 없는 서윤의 젖은 가방을 모델이 도식에게 메게 해 러프에 가방이 그려졌다.
+  //   이야기가 말하는 소품(이름 · 이름 끝 낱말)이나 바로 앞 · 뒤 샷이 든 소품(이어짐)만 넣는다.
+  it('이야기에도 바로 앞뒤 샷에도 없는 소품은 설계가 골라도 소품 칸에 넣지 않는다', async () => {
+    llm.reply = { ...structuredClone(REPLY), props: [{ prop: 'black_umbrella', position_in_frame: 'held by Doshik' }, { prop: 'wet_backpack', position_in_frame: 'on his shoulder' }] }
+    const spec = await design(addedShot('sh_01_09', '도식이 걸음을 멈추고 뒤돌아본다'))
+    expect(spec.prop_placement?.map((p) => p.prop)).toEqual(['black_umbrella'])
+    llm.reply = { ...structuredClone(REPLY), props: [{ prop: 'wet_backpack', position_in_frame: 'in her arms' }] }
+    const told = await design(addedShot('sh_01_09', '서윤이 젖은 가방을 꼭 끌어안는다'))
+    expect(told.prop_placement?.map((p) => p.prop)).toEqual(['wet_backpack'])
+  })
+
   // 왜: 모델 답이 무대 밖으로 터무니없으면(수백 m) 화면 계산이 무너진다 — 그 인물만 빌린 자리(지금 채우기)로 둔다.
   it('모델 답의 인물 자리가 무대에서 터무니없이 멀면 그 인물은 앞 샷에서 빌린 자리로 둔다', async () => {
     const added = addedShot('sh_01_09', STORY)
