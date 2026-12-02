@@ -1,6 +1,7 @@
 // Storyboard 보드에서 샷을 더하는지 — 보드 머리 [+ 샷 추가]가 콘티와 같은 창 · 저장을 쓰고 스토리를 적어야 더하며, 더한 샷은 저장이 끝난 뒤 Storyboard 가 이어 그리는지 검사한다(오너 2026-12-02 "storyboard에서도 샷 추가 가능하게" · 리드)
 import { isValidElement, type ReactElement, type ReactNode } from 'react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
+import type { StateCreator } from 'zustand/vanilla'
 
 // 화면 함수를 직접 부른다(브라우저 없이) — conti-board-mount.test.ts 와 같은 방식: 훅은 자리 순서대로 값을 지키고, 효과는 바뀐 deps 만 다시 돈다.
 const hooks = vi.hoisted(() => ({
@@ -44,12 +45,32 @@ vi.mock('react', async (original) => {
     useEffect: effect,
     useLayoutEffect: effect,
     useSyncExternalStore: (_subscribe: unknown, snapshot: () => unknown) => snapshot(),
+    useDebugValue: () => {},
     useId: () => ':add:',
   }
 })
 
+// 상점(zustand)은 리액트 없이 고른 값을 돌려준다 — conti-board-mount.test.ts 와 같다.
+vi.mock('zustand', async () => {
+  const { createStore } = await import('zustand/vanilla')
+  const create = (initializer?: StateCreator<unknown>) => {
+    if (!initializer) return create
+    const store = createStore(initializer)
+    return Object.assign((selector?: (state: unknown) => unknown) => (selector ? selector(store.getState()) : store.getState()), store)
+  }
+  return { create }
+})
+
 const data = vi.hoisted(() => ({
   demo: false,
+  // 샷 더하기 창이 읽는 보드 — 씬 하나(미나가 나온다) · 샷 하나.
+  writer: {
+    sceneManifest: { scenes: [{ sceneId: 'sc_01', sortOrder: 0, location: 'hall', timeOfDay: 'night', mood: '', narrativeSummary: '정류장', originalTextQuote: '', charactersPresent: ['mina'], estimatedDurationSeconds: 5 }], characters: [{ characterId: 'mina', name: '미나' }], locations: [] },
+    shots: [{ shotId: 'sh_01_01', sceneId: 'sc_01', sortOrder: 0, actionDescription: '미나가 돌아본다' }],
+    addShot: async () => null,
+    addScene: async () => null,
+    loadProject: async () => {},
+  },
   fills: [] as string[],
   listeners: new Set<(event: { projectId: string; shotId: string; origin: string; saved: Promise<boolean> }) => void>(),
 }))
@@ -67,7 +88,7 @@ vi.mock('@/lib/storyboard/rough-fill-store', () => ({ useRoughFillStore: (select
 vi.mock('@/lib/writer/use-writer-status', () => ({ useWriterStatus: () => ({ status: null }) }))
 vi.mock('@/lib/shots-cache', () => ({ invalidateShots: vi.fn(async () => {}) }))
 vi.mock('@/stores/writer-store', () => ({
-  useWriterStore: Object.assign((select: (s: unknown) => unknown) => select({ loadProject: async () => {} }), { getState: () => ({ loadProject: async () => {} }) }),
+  useWriterStore: Object.assign((select: (s: unknown) => unknown) => select(data.writer), { getState: () => data.writer }),
   onShotAdded: (listener: (event: { projectId: string; shotId: string; origin: string; saved: Promise<boolean> }) => void) => {
     data.listeners.add(listener)
     return () => data.listeners.delete(listener)
@@ -166,6 +187,23 @@ describe('샷 더하기 창의 [샷 추가] 단추', () => {
     const key = 'Adding the shot draws its rough from the story right away. Write the story first to add it.'
     expect(translate('ko', key)).toBe('샷을 더하면 스토리로 러프를 바로 그려요. 스토리를 적어야 더할 수 있어요.')
     expect(translate('ko', 'Write the story on the right to add it.')).toBe('오른쪽에 스토리를 적으면 더할 수 있어요.')
+  })
+
+  // 왜: 잠긴 Writer 에는 더한 뒤 등장인물을 고칠 곳이 없다 — Storyboard 창이 "추가 후 조정 가능"이라고 하면 거짓이다(콘티 창은 지금 말 그대로).
+  it('Storyboard 의 샷 더하기 창은 씬에서 물려받는 등장인물을 보이되 더한 뒤 고칠 수 있다고 하지 않는다', () => {
+    const open = (requireStory: boolean) => {
+      hooks.slots = []
+      hooks.mounted = []
+      const render = () => AddItemDialog({ open: true, mode: 'shot', contextSceneId: null, onOpenChange: () => {}, requireStory })
+      const gap = elements(commit(render)).find((node) => typeof node.props.onToggle === 'function')
+      ;(gap!.props.onToggle as (gap: unknown) => void)(gap!.props.gap)
+      return elements(commit(render)).map(textOf).join(' ')
+    }
+    const storyboard = open(true)
+    expect(storyboard).toContain('미나')
+    expect(storyboard).toContain('(씬에서 상속)')
+    expect(storyboard).not.toContain('추가 후 조정 가능')
+    expect(open(false)).toContain('(씬에서 상속, 추가 후 조정 가능)')
   })
 
   // 왜: 정상 경로 고정 — 콘티(잠기기 전)는 지금처럼 자리만 고르면 스토리 없이도 더하고, 나중에 샷 창에서 스토리를 적는다.

@@ -714,6 +714,8 @@ export const KO: Record<string, string> = {
   'Appearing:': '등장:',
   None: '없음',
   '(inherited from the scene, adjustable after adding)': '(씬에서 상속, 추가 후 조정 가능)',
+  // Storyboard 보드의 샷 더하기 창(오너 2026-12-02) — Writer 가 잠겨 더한 뒤 등장인물을 고칠 곳이 없다.
+  '(inherited from the scene)': '(씬에서 상속)',
   'E.g. day, night, dusk': '예: 낮, 밤, 황혼',
   'A location has been selected.': '추가할 위치가 선택됐어요.',
   'Choose where to add it on the left.': '왼쪽에서 추가할 위치를 골라주세요.',

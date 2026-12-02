@@ -650,7 +650,8 @@ export function AddItemDialog({
                         {t('Appearing:')} {lockedShotSceneChars.join(', ') || t('None')}
                         <span className="text-muted-foreground/70">
                           {' '}
-                          {t('(inherited from the scene, adjustable after adding)')}
+                          {/* Storyboard(requireStory)는 Writer 가 잠겨 더한 뒤 등장인물을 고칠 곳이 없다 — "추가 후 조정 가능"을 빼고 말한다. */}
+                          {requireStory ? t('(inherited from the scene)') : t('(inherited from the scene, adjustable after adding)')}
                         </span>
                       </p>
                     )}
