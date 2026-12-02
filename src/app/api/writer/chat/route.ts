@@ -441,6 +441,8 @@ async function handlePost(req: Request, context: ChatRecoveryContext) {
       contentLocale: projectLocale,
       localeSwitched,
       reply: replyOut,
+      // 답 끝에 붙인 안내 줄을 따로도 준다 — 화면이 답을 실행 결과로 바꿔도 그 아래에 남긴다(검토 rev-w-chat 낮음 7).
+      notices,
       updates: placed.updates,
       trace,
     })

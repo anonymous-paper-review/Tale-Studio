@@ -41,9 +41,11 @@ const IMAGE = { type: 'generateImage', id: 'sh_01_02' }
 const fenced = (reply: string, updates: unknown[]) => `${reply}\n\n\`\`\`json\n${JSON.stringify({ updates })}\n\`\`\``
 const TOOLS = { chatTools: true, chatWorkflow: true, chatDomain: true, toolMessages: [] }
 
+const STORYLESS = '이야기가 없어서 샷을 더하지 않았어요. 이 샷에서 무슨 일이 일어나는지 알려 주세요.'
+const UNPLACED = "새 샷을 넣을 자리를 못 찾아서 넣지 않았어요. '샷 3 앞에'처럼 샷 번호로 말해 주세요."
 async function ask(body: Record<string, unknown>) {
   const res = await POST(new Request('http://localhost/api/writer/chat', { method: 'POST', body: JSON.stringify({ message: "@샷 2 대사를 '잘 가'로 바꾸고 다시 그려 줘", projectId: 'p1', ...body }) }))
-  return { status: res.status, json: (await res.json()) as { updates?: unknown[]; reply?: string } }
+  return { status: res.status, json: (await res.json()) as { updates?: unknown[]; reply?: string; notices?: string[] } }
 }
 const systemOf = () => (mocks.chat.mock.calls[0] as [string])[0]
 const toolsOf = () => ((mocks.chat.mock.calls[0] as unknown[])[5] as { appTools?: { tools: Array<{ name: string; input_schema?: unknown }> } }).appTools?.tools ?? []
@@ -151,6 +153,35 @@ describe('Storyboard 채팅은 실사 고치기만 한다', () => {
       { type: 'addShot', sceneId: 'sc_01', afterShotId: 'sh_01_01', actionDescription: '미나가 말한다.', dialogueLines: [{ characterId: 'mina', text: '가자.' }], tempId: 'H1' },
       { type: 'addShot', sceneId: 'sc_01', afterShotId: 'sh_01_02', actionDescription: '미나가 웃는다.', tempId: 'H2' },
     ])
+  })
+
+  // 왜(검토 rev-w-chat 낮음 7): 이야기 없는 샷(H1)과 그 뒤에 이어 붙인 샷(afterShotId 'H1')을 같이 내면 H1 만 빼고 H2 를 넘겨, 화면이 'H1' 자리를 못 찾았다 —
+  //   답 전체가 내부 이름 'H1' 이 보이는 실행 결과로 바뀌고 "이야기가 없어서…" 안내도 사라졌다. 뺀 샷의 임시 이름에 이어 붙인 샷도 같은 까닭으로 빼고 그 안내로 알린다.
+  //   자리를 못 찾아 뺀 샷에 이어 붙인 샷도 같다. 안내 줄은 답과 따로도 돌려준다(화면이 답을 실행 결과로 바꿔도 남기게).
+  it('Storyboard 채팅 답에서 이야기가 없거나 자리를 못 찾아 뺀 샷에 이어 붙인 샷도 같은 까닭으로 빼고 그 안내로 알리며, 사람에게 임시 이름을 보이지 않는다', async () => {
+    const h1 = { type: 'addShot', sceneId: 'sc_01', afterShotId: 'sh_01_01', tempId: 'H1' }
+    const h2 = { type: 'addShot', sceneId: 'sc_01', afterShotId: 'H1', actionDescription: '미나가 웃는다.', tempId: 'H2' }
+    mocks.chat.mockResolvedValue(fenced('샷 둘을 넣었어요.', [h1, h2]))
+    const first = (await ask({ storyboardImages: true })).json
+    expect(first.updates).toEqual([])
+    expect(first.reply).toContain(STORYLESS)
+    expect(first.reply).not.toMatch(/H1|H2/)
+    expect(first.notices).toEqual([STORYLESS])
+    const u1 = { type: 'addShot', sceneId: 'sc_01', beforeShotId: 'sh_01_02', afterShotId: 'sh_01_01', actionDescription: '미나가 앉는다.', tempId: 'U1' }
+    const u2 = { type: 'addShot', sceneId: 'sc_01', beforeShotId: 'U1', actionDescription: '미나가 선다.', tempId: 'U2' }
+    mocks.chat.mockResolvedValue(fenced('샷 둘을 넣었어요.', [u1, u2]))
+    const second = (await ask({ storyboardImages: true })).json
+    expect(second.updates).toEqual([])
+    expect(second.reply).toContain(UNPLACED)
+    expect(second.reply).not.toMatch(/U1|U2/)
+  })
+
+  // 왜(검토 rev-w-chat 낮음 8): 이야기 없는 샷이 하나뿐인 답도 안내가 붙어야 한다 — 앞 시험들은 둘 이상을 내서, 조건을 "1개 넘게"로 잘못 바꿔도 못 잡았다.
+  it('Storyboard 채팅 답에 이야기 없는 샷 더하기가 하나뿐이어도 그 샷은 넘기지 않고 무슨 일이 일어나는지 알려 달라고 한다', async () => {
+    mocks.chat.mockResolvedValue(fenced('샷을 넣었어요.', [{ type: 'addShot', sceneId: 'sc_01', afterShotId: 'sh_01_01' }]))
+    const { json } = await ask({ storyboardImages: true })
+    expect(json.updates).toEqual([])
+    expect(json.reply).toContain(STORYLESS)
   })
 
   // 왜(리드 2026-12-02): 모델이 이야기 없이 샷을 더하려 하면 위처럼 버려진다 — 처음부터 무슨 일이 일어나는지 모르는 샷은 더하지 말고 먼저 물어보게 한다.

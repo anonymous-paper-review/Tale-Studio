@@ -195,15 +195,37 @@ export function storyboardOnlyUpdates(
     const tempId = typeOf(u) === 'addScene' ? (u as { tempId?: unknown }).tempId : undefined
     return typeof tempId === 'string' ? [tempId] : []
   }))
-  // 이야기가 빈 샷 더하기는 넘기지 않는다(리드 2026-12-02 — Director 채팅 · 단추와 같은 규칙). 버린 글 고치기로 세지 않고 따로 알린다.
+  // 샷 더하기를 답의 차례대로 가른다 — 넘김 · 이야기 없음(리드 2026-12-02 — Director 채팅 · 단추와 같은 규칙) · 자리 못 찾음(검사 탈락: 앞 · 뒤 둘 다 · 씬 없음 —
+  //   검토 rev-w-chat 낮음 1) · 새 씬에 넣으려던 샷(이야기 · 샷 안내). 버린 샷의 임시 이름에 이어 붙인 샷(앞 · 뒤가 그 이름)도 같은 까닭으로 버린다(낮음 7) —
+  //   넘기면 화면이 그 자리를 못 찾아, 답 전체를 'H1' 같은 내부 이름이 보이는 실행 결과로 바꿨다.
   const hasStory = (u: unknown) => { const text = (u as { actionDescription?: unknown }).actionDescription; return typeof text === 'string' && text.trim() !== '' }
-  const addInScene = (u: unknown) => typeOf(u) === 'addShot' && !newSceneIds.has(sceneOf(u))
-  const keptAdd = (u: unknown) => addInScene(u) && hasStory(u)
-  const storylessAdds = validated.filter((u) => addInScene(u) && !hasStory(u)).length
-  // 검사(validateWriterUpdates)가 버린 샷 더하기 — 앞 · 뒤 둘 다 · 씬 없음. 말없이 사라지지 않게 따로 센다(검토 rev-w-chat 낮음 1).
-  const unplacedAdds = raw.filter(addInScene).length - validated.filter(addInScene).length
-  const adds = validateWriterUpdates(raw.filter(keptAdd), allowedCharacterIds, droppedCharacterIds).map(withoutBlankDialogueLines)
-  const dropped = validated.filter((u) => !addInScene(u))
+  type AddVerdict = 'storyless' | 'unplaced' | 'newScene'
+  const droppedTemp = new Map<string, AddVerdict>()
+  const keptAdds: unknown[] = []
+  let storylessAdds = 0
+  let unplacedAdds = 0
+  let newSceneAdds = 0
+  for (const u of raw) {
+    if (typeOf(u) !== 'addShot') continue
+    const rec = u as { tempId?: unknown; afterShotId?: unknown; beforeShotId?: unknown }
+    const anchor = [rec.afterShotId, rec.beforeShotId].find((value): value is string => typeof value === 'string' && droppedTemp.has(value))
+    const verdict: AddVerdict | null = newSceneIds.has(sceneOf(u)) ? 'newScene'
+      : validateWriterUpdates([u], allowedCharacterIds, []).length === 0 ? 'unplaced'
+      : !hasStory(u) ? 'storyless'
+      : anchor ? droppedTemp.get(anchor) ?? null
+      : null
+    if (!verdict) {
+      keptAdds.push(u)
+      continue
+    }
+    if (typeof rec.tempId === 'string') droppedTemp.set(rec.tempId, verdict)
+    if (verdict === 'storyless') storylessAdds += 1
+    else if (verdict === 'unplaced') unplacedAdds += 1
+    else newSceneAdds += 1
+  }
+  const adds = validateWriterUpdates(keptAdds, allowedCharacterIds, droppedCharacterIds).map(withoutBlankDialogueLines)
+  // 버린 글 고치기 — 샷 더하기가 아닌 고치기. 새 씬에 넣으려던 샷 더하기는 위에서 센 수로 이야기 · 샷 안내에 더한다.
+  const dropped = validated.filter((u) => typeOf(u) !== 'addShot')
   const droppedDialogueShotIds: string[] = []
   let droppedStory = false
   for (const edit of dropped) {
@@ -212,7 +234,8 @@ export function storyboardOnlyUpdates(
     if (keys?.includes('dialogueLines')) droppedDialogueShotIds.push(String(id))
     if (!keys || keys.some((key) => key !== 'dialogueLines')) droppedStory = true
   }
-  return { updates: withStoryboardImageUpdates(adds, images), droppedTextEdits: dropped.length, droppedDialogueShotIds, droppedStory, storylessAdds, unplacedAdds }
+  if (newSceneAdds > 0) droppedStory = true
+  return { updates: withStoryboardImageUpdates(adds, images), droppedTextEdits: dropped.length + newSceneAdds, droppedDialogueShotIds, droppedStory, storylessAdds, unplacedAdds }
 }
 
 /** 이번 차례에 대사 도구(edit_project · 대사 자원)로 고친 샷 — 끝 답 JSON 이 같은 샷의 대사 고침을 되풀이해도 "저장하지 않았어요"라고 하지 않는다

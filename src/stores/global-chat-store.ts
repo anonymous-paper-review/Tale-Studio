@@ -4167,6 +4167,13 @@ export const useGlobalChatStore = create<GlobalChatState>((set, get) => ({
       let reply = stripLegacyStageMarkers(
         typeof replyValue === 'string' ? replyValue : String(replyValue),
       )
+      // 서버가 답 끝에 붙인 안내 줄(빠진 인물 · 확정 · 이야기 없음 · 자리 못 찾음 …) — 답이 실행 결과로 바뀌어도 그 아래에 남긴다(검토 rev-w-chat 낮음 7).
+      //   바뀌지 않은 답에는 이미 있으니 다시 붙이지 않는다.
+      const serverNotices = Array.isArray(data.notices) ? (data.notices as unknown[]).filter((line): line is string => typeof line === 'string' && line.trim() !== '') : []
+      const withServerNotices = (text: string) => {
+        const missing = serverNotices.filter((line) => !text.includes(line))
+        return missing.length > 0 ? [text, ...missing].join('\n\n') : text
+      }
       // 잠긴 Producer(2026-10-01 오너 "잠금을 풀 수 없게") — 모델이 바꾸자고 한 것은 적용하지 않는다(producer-store 가드).
       //   바꾸는 제안이었으면 아래에서 모델 답 대신 "바꾸지 않았다"를 남기고, 질문 답은 그대로 둔다.
       const producerLockedTurn = stage === 'producer' && useProjectStore.getState().producerLocked
@@ -4326,7 +4333,7 @@ export const useGlobalChatStore = create<GlobalChatState>((set, get) => ({
       let appliedStructureLine = ''
       // Storyboard 채팅이 더한 샷의 번호 줄(Director 채팅과 같은 줄 — 오너 2026-12-02 "storyboard에서도 샷 추가"). 끝 답 아래에 붙인다.
       let addedShotLines: string[] = []
-      reply = guardChatToolReply(reply, toolOutcomes, contentLocale() === 'ko')
+      reply = withServerNotices(guardChatToolReply(reply, toolOutcomes, contentLocale() === 'ko'))
       // Director · Storyboard 채팅으로 대사를 고쳐 저장했으면 새로 만드는 영상부터 들어간다고 알린다(오너 3차 · Q1, 리드 "도구 하나로" — 한 줄 하나) — 모델 말에 맡기지 않는다.
       //   실행 결과(영수증) 아래에 붙인다 — 저장된 대사와 승인 기다리는 줄 빼기가 섞인 차례에 답이 영수증으로 바뀌어도 빠지지 않게(검토 rev-video-3 낮음 2).
       //   그림 요청이 있어 끝 답을 다시 만드는 길(아래 waitForLegacy)에도 같은 한 줄을 붙인다(검토 rev-flow-2-4 중간 1). 이미 그 뜻이 있으면 붙이지 않는다.
@@ -5130,7 +5137,8 @@ export const useGlobalChatStore = create<GlobalChatState>((set, get) => ({
         const guarded = guardChatToolReply(replyBeforeReceipt, toolOutcomes, contentLocale() === 'ko')
         // 답이 실행 결과로 바뀌었으면(못 한 것이 있음) 실제로 지우고 더한 것도 한 줄로 덧붙인다(리뷰 4차 후속 L2).
         const replaced = !!appliedStructureLine && guarded === chatToolReceipt(toolOutcomes, contentLocale() === 'ko')
-        const finalReply = lockedReply ?? [withDialogueNote(replaced ? `${guarded}\n${appliedStructureLine}` : guarded), ...addedShotLines].join('\n\n')
+        // 서버 안내 줄은 실행 결과 아래에 남긴다(검토 rev-w-chat 낮음 7).
+        const finalReply = lockedReply ?? [withDialogueNote(withServerNotices(replaced ? `${guarded}\n${appliedStructureLine}` : guarded)), ...addedShotLines].join('\n\n')
         set(state => ({ loading: false, messages: state.messages.map(message => message.id === replyId ? { ...message, content: finalReply } : message) }))
         if (projectId) saveChatMessage(projectId, stage, 'model', finalReply)
         pendingReplyId = null

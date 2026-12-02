@@ -74,7 +74,7 @@ function storyboardResources() {
   })
 }
 /** 모델 차례를 정해 둔다 — 차례마다 도구 호출 하나, 끝 차례는 답. 실사 · 상태 같은 다른 요청은 빈 답. */
-function replyTurns(turns: Array<Row | { reply: string; updates?: unknown[] }>) {
+function replyTurns(turns: Array<Row | { reply: string; updates?: unknown[]; notices?: string[] }>) {
   let turn = 0
   fetchMock.mockImplementation(async (input: string | URL | Request) => {
     const path = String(input)
@@ -82,7 +82,7 @@ function replyTurns(turns: Array<Row | { reply: string; updates?: unknown[] }>) 
     if (path !== '/api/writer/chat') return Response.json({})
     const next = turns[Math.min(turn, turns.length - 1)]!
     turn += 1
-    if ('reply' in next) return Response.json({ reply: next.reply, updates: next.updates ?? [] })
+    if ('reply' in next) return Response.json({ reply: next.reply, updates: next.updates ?? [], notices: next.notices ?? [] })
     return Response.json({ toolSupport: true, toolTurn: { stopReason: 'tool_use', content: [{ type: 'tool_use', ...next }] } })
   })
 }
@@ -189,6 +189,25 @@ describe('검토 rev-flow-2-4', () => {
     const content = useGlobalChatStore.getState().messages.filter((m) => m.role === 'model').at(-1)!.content
     expect(content).toContain(NOTE)
     expect(content.split(NOTE)).toHaveLength(2)
+  })
+})
+
+describe('검토 rev-w-chat 낮음 7', () => {
+  // 왜(덧붙임): 대사 도구 고침이 실패해 답이 실행 결과로 바뀌면, 서버가 답 끝에 붙인 안내(확정 · 이야기 없음 · 등장인물 아님 등)도 모델 답과 같이 사라졌다 —
+  //   실행 결과 아래에 남긴다(그림 요청이 없어 끝 답을 다시 만들지 않는 길).
+  it('Storyboard 채팅 답이 대사 도구 실패로 실행 결과로 바뀌어도 서버가 붙인 안내 줄은 그 아래에 남는다', async () => {
+    const notice = 'Storyboard에서는 기존 샷 · 씬의 이야기를 바꾸지 않아요. Storyboard로 넘어오면서 확정됐어요.'
+    replyTurns([
+      { id: 'read-1', name: 'read_project', input: { resource: 'dialogue', id: targetId } },
+      { id: 'edit-1', name: 'edit_project', input: { resource: 'dialogue', id: targetId, revision: 'stale', patch: { dialogueLines: edited } } },
+      { reply: `샷 1 대사를 바꾸고 이야기도 고쳤어요.\n\n${notice}`, notices: [notice] },
+    ])
+    await useGlobalChatStore.getState().sendMessage('샷 1 대사를 "가자."로 바꾸고 이야기도 고쳐 줘')
+    await vi.waitFor(() => expect(useGlobalChatStore.getState().loading).toBe(false))
+    expect(db.writes).toEqual([])
+    const content = useGlobalChatStore.getState().messages.filter((m) => m.role === 'model').at(-1)!.content
+    expect(content).not.toContain('샷 1 대사를 바꾸고 이야기도 고쳤어요.')
+    expect(content).toContain(notice)
   })
 })
 
