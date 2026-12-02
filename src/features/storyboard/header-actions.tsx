@@ -13,9 +13,9 @@ import { useBoardUiStore } from '@/features/writer/board-ui-store'
 import { shotName } from '@/lib/board-names'
 import { useActiveGenerationJobs } from '@/lib/generation-queue'
 import { useLocale, useT } from '@/lib/i18n'
-import { noContiNotice, noStoryNotice, realDrawingShotIds, roughDrawingNotice, storyboardRoughDrawing, storyboardStartView } from '@/lib/storyboard/real-board'
+import { noContiNotice, noStoryNotice, realDrawingShotIds, roughDrawingNotice, roughGaveUpNotice, storyboardRoughDrawing, storyboardStartView } from '@/lib/storyboard/real-board'
 import { useStoryboardRealImages } from '@/lib/storyboard/real-images-store'
-import { useRoughFillPending, useRoughFillStore } from '@/lib/storyboard/rough-fill-store'
+import { useRoughFillGaveUp, useRoughFillPending, useRoughFillStore } from '@/lib/storyboard/rough-fill-store'
 import { boardShots } from '@/lib/writer/board-summary'
 import { useDirectorCanvasStore } from '@/stores/director-store'
 import { useGlobalChatStore } from '@/stores/global-chat-store'
@@ -34,6 +34,7 @@ export function StoryboardHeaderActions() {
   const activeJobs = useActiveGenerationJobs(projectId)
   const roughPending = useRoughFillPending(projectId)
   const fillRunning = useRoughFillStore((state) => state.running && state.projectId === projectId)
+  const roughGaveUp = useRoughFillGaveUp(projectId)
   const batch = useDirectorCanvasStore(
     useShallow((state) => ({ busy: state.realBatchBusy, cancelled: state.realBatchCancelled, shotIds: state.realBatchShotIds })),
   )
@@ -49,8 +50,9 @@ export function StoryboardHeaderActions() {
     realOf: (shotId) => images[shotId],
     drawing: realDrawingShotIds(activeJobs),
     batch,
-    // 이어 그리기가 서버에 고르게 보낸 동안의 빠진 샷도 그리는 중으로 센다(카드와 같은 판정, w-live 찾은 것 1).
-    roughDrawing: storyboardRoughDrawing({ jobs: activeJobs, pending: Object.keys(roughPending), fillRunning, shots: board.map((entry) => entry.shot) }),
+    // 이어 그리기가 서버에 고르게 보낸 동안의 빠진 샷도 그리는 중으로 센다(카드와 같은 판정, w-live 찾은 것 1). 반복 실패로 멈춘 샷은 빼고 따로 센다(검토 rev-w-lock 중간 1).
+    roughDrawing: storyboardRoughDrawing({ jobs: activeJobs, pending: Object.keys(roughPending), fillRunning, shots: board.map((entry) => entry.shot), gaveUp: Object.keys(roughGaveUp) }),
+    gaveUp: new Set(Object.keys(roughGaveUp)),
   })
   const noByShot = new Map(board.map((entry) => [entry.shot.shotId, entry.shotNo]))
   const nameOf = (shotId: string) => shotName(locale, noByShot.get(shotId) ?? shotId)
@@ -60,6 +62,9 @@ export function StoryboardHeaderActions() {
     // 이야기가 빈 샷은 그릴 수 없어 뺀다(리드 2026-12-02 — 카드와 같은 사실).
     const storyNotice = noStoryNotice(locale, view.noStory.map(nameOf))
     if (storyNotice) toast.info(storyNotice)
+    // 반복 실패로 멈춘 샷은 이 화면이 저절로 그리지 않는다 — 다시 그리는 곳(Writer 콘티의 그 카드)을 알린다(검토 rev-w-lock 중간 1).
+    const gaveUpNotice = roughGaveUpNotice(locale, view.gaveUp.map(nameOf))
+    if (gaveUpNotice) toast.info(gaveUpNotice)
     const drawingNotice = roughDrawingNotice(locale, view.roughDrawing.map(nameOf))
     if (drawingNotice) toast.info(drawingNotice)
     const notice = noContiNotice(locale, view.noConti.map(nameOf))

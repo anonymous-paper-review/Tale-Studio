@@ -46,7 +46,7 @@ import {
   storyboardRealProgress,
 } from '@/lib/storyboard/real-board'
 import { useStoryboardRealImages } from '@/lib/storyboard/real-images-store'
-import { useRoughFillPending, useRoughFillStore } from '@/lib/storyboard/rough-fill-store'
+import { useRoughFillGaveUp, useRoughFillPending, useRoughFillStore } from '@/lib/storyboard/rough-fill-store'
 import { storyboardSplitState } from '@/lib/storyboard/split-wait'
 import { STAGE_PERSONA } from '@/lib/lumi'
 import { invalidateShots } from '@/lib/shots-cache'
@@ -171,7 +171,9 @@ export function RealBoardView() {
   // 카드 · 진행 줄이 보이는 "콘티 그림을 그리는 중" — 이어 그리기가 서버에 고르게 보낸 동안의 빠진 샷도 넣는다(설계 10초 남짓은 큐에 없다, w-live 찾은 것 1).
   //   이어 그리기가 시작할 샷을 고르는 데는 위의 roughDrawing(큐 + 보낸 샷)을 그대로 쓴다.
   const fillRunning = useRoughFillStore((state) => state.running && state.projectId === projectId)
-  const roughShown = storyboardRoughDrawing({ jobs: activeJobs, pending: Object.keys(roughPending), fillRunning, shots: boardShotList })
+  //   반복 실패로 멈춘 샷(이어 그리기 답)은 서버가 건너뛰니 그리는 중으로 세지 않고, 카드는 저절로 그린다고 하지 않는다(검토 rev-w-lock 중간 1).
+  const roughGaveUp = useRoughFillGaveUp(projectId)
+  const roughShown = storyboardRoughDrawing({ jobs: activeJobs, pending: Object.keys(roughPending), fillRunning, shots: boardShotList, gaveUp: Object.keys(roughGaveUp) })
   const progress = storyboardRealProgress({ shots: boardShotList, realOf: (id) => images[id], drawing, batch, roughDrawing: roughShown })
   // 나누는 중 · 다시 읽는 틈 · 멈춤 · 빈 보드 중 무엇을 보일지(lib/storyboard/split-wait).
   const split = storyboardSplitState({ status, hasShots, reloadSettled, sceneCount: sceneManifest?.scenes.length ?? 0 }, locale)
@@ -448,6 +450,7 @@ export function RealBoardView() {
                             mentioned={mentionedRefs.includes(storyboardMentionRef('shot', shot.shotId))}
                             armed={armed}
                             onOpen={() => openDetail(shot.shotId)}
+                            roughGaveUp={!!roughGaveUp[shot.shotId]}
                           />
                           </div>
                           </VersionHistoryHover>

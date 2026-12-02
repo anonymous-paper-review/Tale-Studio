@@ -21,7 +21,7 @@ import { cn } from '@/lib/utils'
 import { cardDialogue, mentionSegments, shotCardChips } from '@/lib/writer/board-card'
 import { resolveEntityNames } from '@/lib/writer/resolve-entity-names'
 import { mentionOnModifierClick, stopModifierPointerDown } from '@/lib/storyboard/mention'
-import { storyMissing, type StoryboardCardPicture, type StoryboardCardWait } from '@/lib/storyboard/real-board'
+import { storyboardNoRoughReason, type StoryboardCardPicture, type StoryboardCardWait, type StoryboardNoRoughReason } from '@/lib/storyboard/real-board'
 import type { Shot } from '@/types'
 
 export interface RealShotCardProps {
@@ -50,6 +50,8 @@ export interface RealShotCardProps {
   /** ⌘/Ctrl 를 누르고 있다 — 멘션 알약 · 붙이기 커서. */
   armed: boolean
   onOpen: () => void
+  /** Storyboard 이어 그리기 답이 이 샷을 반복 실패로 건너뛰었다(rough-fill-store gaveUp) — 콘티 그림이 없으면 저절로 그린다고 하지 않는다. */
+  roughGaveUp?: boolean
 }
 
 export function RealShotCard({
@@ -68,6 +70,7 @@ export function RealShotCard({
   mentioned,
   armed,
   onOpen,
+  roughGaveUp = false,
 }: RealShotCardProps) {
   const t = useT()
   const seconds = t('{seconds}s', { seconds: shot.durationSeconds })
@@ -129,7 +132,7 @@ export function RealShotCard({
         </Button>
       </div>
 
-      <CardPicture picture={picture} label={label} covered={wait !== 'none'} noStory={storyMissing(shot)} />
+      <CardPicture picture={picture} label={label} covered={wait !== 'none'} noRough={storyboardNoRoughReason(shot, roughGaveUp)} />
 
       {/* 샷 글 — 전문(잘라내지 않는다, 축소하면 글자도 준다). 인물 이름은 멘션 색. */}
       <p className="font-medium leading-[1.4] text-foreground" style={{ fontSize: storyFontSize }}>
@@ -184,17 +187,22 @@ export function RealShotCard({
 
 /** 카드 그림 칸 — 실사 · 콘티(꼬리표) · 없음. 그림을 눌러도 순환을 멈추지 않고 카드 누르기(상세)로 넘긴다.
  *  covered: 기다림 카드가 카드 전체를 덮고 있다(그리는 중 · 차례 기다림) — 미리 보기를 그 카드 위로 올린다(검토 r4). */
-function CardPicture({ picture, label, covered, noStory }: { picture: StoryboardCardPicture; label: string; covered: boolean; noStory: boolean }) {
+function CardPicture({ picture, label, covered, noRough }: { picture: StoryboardCardPicture; label: string; covered: boolean; noRough: StoryboardNoRoughReason }) {
   const t = useT()
   if (picture.kind === 'none') {
     // 그리러 Writer 로 보내지 않는다 — Storyboard 화면이 있으면 Writer 콘티는 잠겨 있다(리드 2026-12-02, w-live 찾은 것 1).
     //   그리는 중이면 카드 위 기다림이 덮는다. 이야기가 빈 샷은 그릴 수 없다고, 아니면 이 화면이 저절로 그린다고만 말한다.
+    //   반복 실패로 멈춘 샷은 이 화면이 그리지 않는다 — 멈춘 까닭과 다시 그리는 곳(Writer 콘티의 그 카드 [패널 생성])을 알린다(검토 rev-w-lock 중간 1).
     return (
       <div className="flex aspect-video flex-col items-center justify-center gap-1.5 rounded-[14px] bg-art-placeholder p-3 text-center">
         <ImageOff className="size-6 text-subtle-foreground" aria-hidden />
         <p className="text-caption font-medium text-muted-foreground">{t('No rough storyboard yet')}</p>
         <p className="text-micro text-subtle-foreground">
-          {noStory ? t("This shot has no story, so it can't be drawn.") : t('Storyboard draws it automatically while this screen is open.')}
+          {noRough === 'no_story'
+            ? t("This shot has no story, so it can't be drawn.")
+            : noRough === 'gave_up'
+              ? t("Drawing stopped after repeated failures. Press Generate panel on this shot's card in Writer's rough storyboard.")
+              : t('Storyboard draws it automatically while this screen is open.')}
         </p>
       </div>
     )

@@ -567,7 +567,6 @@ export const KO: Record<string, string> = {
   "Lines by people who aren't in that scene were left out: {ids}.": '그 씬에 나오지 않는 인물 {ids} 의 대사 줄은 넣지 않았어요.',
   "A shot in a scene made in Director can't have dialogue, so its lines weren't added.": 'Director 에서 만든 씬의 샷에는 대사를 넣을 수 없어 그 줄은 넣지 않았어요.',
   // 러프 다시 시도는 Writer 콘티 카드에 있다(잠긴 콘티에도 남는다 — w-lock). Storyboard 카드에는 없다(2026-12-02).
-  "The rough storyboard for {shot} stopped after repeated failures. Press Retry on that card in Writer's rough storyboard.": '{shot} 러프 그리기가 여러 번 실패해 멈췄어요. Writer 콘티에서 그 카드의 다시 시도를 눌러 주세요.',
   "I couldn't find where to put the new shot, so I didn't add it. Tell me the shot number, like 'before shot 3'.": "새 샷을 넣을 자리를 못 찾아서 넣지 않았어요. '샷 3 앞에'처럼 샷 번호로 말해 주세요.",
   // ── writer 스테이지: writer-generation-view ──
   "The scene story draft is ready. Please review it on the screen.\nIf there's anything you'd like to change, type it in the input box below, or press Enter with it empty to confirm and move to the next step.": '씬 스토리 초안이 준비됐어요. 화면에서 검토해 주세요.\n고치고 싶은 부분이 있으면 아래 입력창에 적어 주시고, 없으시면 비어 있는 상태로 Enter를 입력해 주세요. 바로 확정하고 다음 단계로 넘어갈게요.',
@@ -3758,6 +3757,7 @@ export const KO: Record<string, string> = {
   'No rough storyboard yet': '콘티 그림이 없어요',
   // Storyboard 화면이 있으면 Writer 콘티는 잠겨 있다(오너 2026-12-02) — 그리러 Writer 로 보내지 않고 이 화면이 저절로 그린다고 한다(w-live 찾은 것 1, 예전 'Writer 콘티에서 그린 뒤 [시작]을 눌러 주세요.').
   'Storyboard draws it automatically while this screen is open.': 'Storyboard 화면을 열어 두면 저절로 그려요.',
+  "Drawing stopped after repeated failures. Press Generate panel on this shot's card in Writer's rough storyboard.": '여러 번 실패해 그리기를 멈췄어요. Writer 콘티에서 이 샷 카드의 [패널 생성]을 눌러 주세요.',
   // [시작] 때 콘티 그림이 없어 빠지는 샷 알림 — 영어는 하나 · 여럿 · 넘침 셋, 한국어는 하나 · 여럿이 같은 꼴.
   //   (2026-12-02 — 그리러 Writer 로 보내지 않는다. 예전 '…Writer 콘티에서 그린 뒤 다시 [시작]을 눌러 주세요.')
   '{shots} has no rough storyboard yet, so it is left out. Press Start again once it is drawn.': '콘티 그림이 아직 없는 {shots}은(는) 빼고 만들어요. 콘티 그림이 그려지면 다시 [시작]을 눌러 주세요.',
@@ -3767,6 +3767,9 @@ export const KO: Record<string, string> = {
   "{shots} has no story, so it can't be drawn and is left out.": '이야기가 없는 {shots}은(는) 그릴 수 없어 빼고 만들어요.',
   "{shots} have no story, so they can't be drawn and are left out.": '이야기가 없는 {shots}은(는) 그릴 수 없어 빼고 만들어요.',
   "{shots} and {count} more have no story, so they can't be drawn and are left out.": '이야기가 없는 {shots} 외 {count}컷은(는) 그릴 수 없어 빼고 만들어요.',
+  "Drawing the rough storyboard for {shots} stopped after repeated failures, so it is left out. Press Generate panel on its card in Writer's rough storyboard.": '콘티 그림이 여러 번 실패해 멈춘 {shots}은(는) 빼고 만들어요. Writer 콘티에서 그 카드의 [패널 생성]을 눌러 주세요.',
+  "Drawing the rough storyboards for {shots} stopped after repeated failures, so they are left out. Press Generate panel on their cards in Writer's rough storyboard.": '콘티 그림이 여러 번 실패해 멈춘 {shots}은(는) 빼고 만들어요. Writer 콘티에서 그 카드의 [패널 생성]을 눌러 주세요.',
+  "Drawing the rough storyboards for {shots} and {count} more stopped after repeated failures, so they are left out. Press Generate panel on their cards in Writer's rough storyboard.": '콘티 그림이 여러 번 실패해 멈춘 {shots} 외 {count}컷은(는) 빼고 만들어요. Writer 콘티에서 그 카드의 [패널 생성]을 눌러 주세요.',
   // Storyboard 가 빠진 콘티 그림을 이어 그린다(리드 2026-11-26 m1126) — 그리는 중인 샷은 [시작] · 채팅 고치기에서 빼고 알린다.
   '{shots} is still getting its rough storyboard, so it is left out. Press Start again when it is drawn.': '콘티 그림을 그리는 중인 {shots}은(는) 빼고 만들어요. 다 그리면 [시작]을 다시 눌러 주세요.',
   '{shots} are still getting their rough storyboards, so they are left out. Press Start again when they are drawn.': '콘티 그림을 그리는 중인 {shots}은(는) 빼고 만들어요. 다 그리면 [시작]을 다시 눌러 주세요.',
@@ -3787,6 +3790,7 @@ export const KO: Record<string, string> = {
   //   (2026-12-02 — 그리러 Writer 로 보내지 않는다. 예전 '{shot}은(는) 콘티 그림이 없어요. Writer 콘티에서 그린 뒤 다시 부탁해 주세요.')
   '{shot} has no rough storyboard yet. Ask again once it is drawn.': '{shot}은(는) 아직 콘티 그림이 없어요. 콘티 그림이 그려지면 다시 부탁해 주세요.',
   "{shot} has no story, so its rough storyboard can't be drawn.": '{shot}은(는) 이야기가 없어 콘티 그림을 그릴 수 없어요.',
+  "Drawing the rough storyboard for {shot} stopped after repeated failures. Press Generate panel on its card in Writer's rough storyboard.": '{shot}은(는) 콘티 그림이 여러 번 실패해 멈췄어요. Writer 콘티에서 그 카드의 [패널 생성]을 눌러 주세요.',
   "Couldn't redraw {shot}. Please ask again.": '{shot}을(를) 다시 그리지 못했어요. 다시 부탁해 주세요.',
   // Storyboard 채팅은 이야기 · 샷은 바꾸지 않고 대사만 대사 도구로 고친다(오너 2026-11-27 N3 · Q1) — 새 영상부터 한 줄은 DIALOGUE_EDIT_NOTE(Director 와 같은 한 줄).
   // Storyboard 로 넘어오면 Writer 콘티도 보기만 된다(2026-12-02 Writer 잠금) — 콘티로 보내지 않고 확정됐다고만 한다. 샷 더하기 · 대사는 Storyboard 에서 한다.

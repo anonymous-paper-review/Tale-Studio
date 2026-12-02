@@ -5,6 +5,7 @@
 //   한 번에 시트 두 장까지 — 보낸 묶음이 끝나야 다음 묶음, 남은 샷이 없으면 끝(lib/writer/rough-pump-client runRoughPump).
 //   자리 부족(429) · 내용 규칙 거절은 다시 시도하지 않고 멈추고 공용 안내가 알린다(2026-09-11 오너). 화면을 떠나면 다음 묶음을 보내지 않는다.
 //   보드 · 채팅은 잠그지 않는다 — 그 카드에만 기다림(S5 · O7과 같은 결). 그린 뒤 샷을 다시 읽으면 카드가 콘티 그림을 보이고 다음 [시작]이 그 샷도 넣는다.
+//   서버가 반복 실패로 건너뛴 샷은 저장소에 그 프로젝트의 멈춘 샷으로 남긴다(검토 rev-w-lock 중간 1) — 화면이 "그리는 중" · "저절로 그려요" 대신 다시 그리는 곳을 알린다.
 //   언제 시작하는지는 아래 roughFillStart, 화면 쪽 효과는 features/storyboard/use-rough-fill. 약속: tests/writer/real-rough-fill.test.ts
 import { toast } from 'sonner'
 import { pollGenerationJob } from '@/lib/generation-jobs-client'
@@ -43,9 +44,37 @@ export function roughFillStart(input: {
 
 function markPending(projectId: string, shotIds: readonly string[]): void {
   useRoughFillStore.setState((state) => {
-    const pending = state.projectId === projectId ? { ...state.pending } : {}
+    const same = state.projectId === projectId
+    const pending = same ? { ...state.pending } : {}
     for (const id of shotIds) pending[id] = true
-    return { projectId, pending }
+    return { projectId, pending, gaveUp: same ? state.gaveUp : {} }
+  })
+}
+
+/** 한 묶음 답의 멈춘 샷 — 반복 실패로 건너뛴 샷은 남기고, 보냈거나(다시 그린다) 이미 그림이 있는 샷 · 이야기가 빈 샷은 지운다.
+ *  그리는 중(in_flight)이라는 답은 그대로 둔다 — Writer 콘티에서 다시 그리는 중이면 큐가 그리는 중을 보이고, 또 실패하면 멈춘 샷 그대로다. */
+function noteGaveUp(projectId: string, submittedIds: readonly string[], skipped: ReadonlyArray<{ shotId: string; reason: string }>): void {
+  useRoughFillStore.setState((state) => {
+    const same = state.projectId === projectId
+    const gaveUp: Record<string, true> = same ? { ...state.gaveUp } : {}
+    for (const id of submittedIds) delete gaveUp[id]
+    for (const item of skipped) {
+      if (item.reason === 'gave_up') gaveUp[item.shotId] = true
+      else if (item.reason === 'exists' || item.reason === 'no_info') delete gaveUp[item.shotId]
+    }
+    if (!same) return { projectId, pending: {}, gaveUp }
+    // 바뀐 것이 없으면 그대로 — 묶음마다 새 값을 만들어 카드 · 머리를 다시 그리지 않게.
+    const before = Object.keys(state.gaveUp)
+    return before.length === Object.keys(gaveUp).length && before.every((id) => gaveUp[id]) ? state : { gaveUp }
+  })
+}
+
+/** 답의 건너뛴 샷(모르는 꼴은 버린다). */
+function skippedOf(raw: unknown): Array<{ shotId: string; reason: string }> {
+  if (!Array.isArray(raw)) return []
+  return raw.flatMap((item) => {
+    const entry = item as { shotId?: unknown; reason?: unknown } | null
+    return entry && typeof entry.shotId === 'string' && typeof entry.reason === 'string' ? [{ shotId: entry.shotId, reason: entry.reason }] : []
   })
 }
 
@@ -75,7 +104,7 @@ async function fillRoughRound(projectId: string, locale: AppLocale): Promise<Rou
     const body = (await res.json().catch(() => null)) as {
       ok?: boolean
       error?: { message?: string }
-      data?: { submitted?: Array<{ shotId: string; jobId: string; confirmationPending?: boolean }>; remaining?: number; confirmationPending?: boolean }
+      data?: { submitted?: Array<{ shotId: string; jobId: string; confirmationPending?: boolean }>; skipped?: unknown; remaining?: number; confirmationPending?: boolean }
     } | null
     // 자리 부족(429) · 내용 규칙 거절(400) · 검사 장애(503)는 멈춤 — 공용 안내가 한 번 알린다(고정 id 라 여러 번 와도 하나).
     if (res.status === 429 || isContentPolicyBlocked(res.status, body) || isModerationUnavailable(res.status, body)) {
@@ -87,6 +116,7 @@ async function fillRoughRound(projectId: string, locale: AppLocale): Promise<Rou
     const confirmationPending = body.data?.confirmationPending === true || submitted.some((item) => item.confirmationPending)
     if (confirmationPending) toast.info(translate(locale, 'Confirming the previous rough request. It will not be submitted again.'))
     const shotIds = submitted.map((item) => item.shotId)
+    noteGaveUp(projectId, shotIds, skippedOf(body.data?.skipped))
     if (shotIds.length > 0) {
       markPending(projectId, shotIds)
       // 채팅 진행 알약 · 다른 화면도 다음 조회(4초)를 기다리지 않고 바로 켜지게.
@@ -110,7 +140,10 @@ export async function fillMissingRoughs(
   opts: { locale: AppLocale; isAborted: () => boolean },
 ): Promise<RoughPumpOutcome | 'busy'> {
   if (useRoughFillStore.getState().running) return 'busy'
-  useRoughFillStore.setState((state) => ({ running: true, projectId, pending: state.projectId === projectId ? state.pending : {} }))
+  useRoughFillStore.setState((state) => {
+    const same = state.projectId === projectId
+    return { running: true, projectId, pending: same ? state.pending : {}, gaveUp: same ? state.gaveUp : {} }
+  })
   try {
     return await runRoughPump({ generate: () => fillRoughRound(projectId, opts.locale), isAborted: opts.isAborted })
   } finally {
