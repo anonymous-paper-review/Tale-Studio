@@ -263,6 +263,15 @@ describe('빈 캔버스 우클릭 [샷 추가](오너 2026-12-01 결정 13 (B))'
 })
 
 describe('Director 에서 더한 샷의 저장이 실패할 때(검토 rev-director-r2 2-4)', () => {
+  // 왜(검토 rev-w-chat 낮음 6): 저장이 실패했는데 창이 닫히면 적은 이야기가 사라진다 — 창을 그대로 둬 같은 이야기로 다시 누를 수 있게 한다.
+  it('이야기 창의 [샷 추가] 저장이 실패하면 창을 닫지 않아 적은 이야기로 다시 누를 수 있다', async () => {
+    db.failInsert = true
+    expect(await addWithStory({ x: 1500, y: 900 })).toBeNull()
+    const open = useDirectorShotStoryStore.getState().sceneNodeId
+    const sceneNode = director.getState().nodes.find((node) => node.id === open)
+    expect(sceneNode && 'writerSceneId' in sceneNode.data ? sceneNode.data.writerSceneId : null).toBe('sc_02')
+  })
+
   // 왜: 저장을 기다리는 사이 화면 동기화가 화면에 먼저 넣은 샷으로 카드를 만들 수 있다 — 실패하면 번호 없는 그 카드가 다음 다시 읽기까지 남았다. 채팅 길처럼 저장된 보드로 다시 읽는다(혼자 정한 것 13h).
   it('[+ 샷] · 우클릭 [샷 추가]의 저장이 실패하면 넣지 못했다고 알리고, 저장된 보드로 다시 읽어 그 사이 생긴 카드를 남기지 않는다', async () => {
     db.failInsert = true

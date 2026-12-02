@@ -382,6 +382,16 @@ describe('Director 채팅으로 만든 새 샷의 크기 · 대사 · 이야기(
     expect(db.inserts).toEqual([expect.objectContaining({ shot_id: 'sh_02_04', shot_type: 'CU', dialogue_lines: [{ characterId: 'park_su_min', text: '여보세요?' }] })])
   })
 
+  // 왜(혼자 정한 것 · 검토 rev-w-chat 낮음 2 후속): Director 에서 만든 씬의 샷은 캔버스 샷이라 대사 칸이 없다 — 대사를 실어 와도 말없이 버려져
+  //   "대사도 넣었어요"라는 답만 남았다. 샷은 지금처럼 캔버스에 만들고, 대사는 넣지 못했다고 한 줄 알린다.
+  it('Director 에서 만든 씬에 대사 있는 샷을 만들어 달라면 샷은 지금처럼 캔버스에 만들고, 그 대사는 넣지 못했다고 알린다', async () => {
+    const own = director.getState().addSceneNode({ x: 900, y: 0 }, 'My scene')
+    await ask("내 씬에 '안녕'이라고 말하는 샷 만들어줘", [{ type: 'addShot', sceneId: own, label: 'hello', prompt: 'she says hello', dialogueLines: [{ characterId: null, text: '안녕.' }] }])
+    expect(db.inserts).toEqual([])
+    expect(director.getState().nodes.filter((node) => isShotData(node.data) && node.data.parentSceneNodeId === own)).toHaveLength(1)
+    expect(saidAll()).toContain('Director 에서 만든 씬의 샷에는 대사를 넣을 수 없어 그 줄은 넣지 않았어요.')
+  })
+
   // 왜(혼자 정한 것 · 2026-12-02 Writer 잠금): Storyboard 가 열리면 샷 이야기는 어디서도 못 고친다 — 이야기 없이 더한 샷은 러프를 그릴 수 없는 채로 남는다.
   //   모델이 이야기 · 이름 없이 샷을 만들려 하면 더하지 않고, 무슨 일이 일어나는지 알려 달라고 한다(이름만 주면 지금처럼 이름을 이야기로 쓴다 — 위 시험).
   it('Director 채팅이 이야기 · 이름 없이 샷을 만들려 하면 Storyboard 샷을 더하지 않고 무슨 일이 일어나는지 알려 달라고 한다', async () => {

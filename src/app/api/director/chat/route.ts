@@ -26,6 +26,7 @@ import { prepareChatTools, rejectedToolCallIds } from '@/lib/chat-tools/protocol
 import { supabaseAdmin } from '@/lib/supabase/admin'
 import { parseDialogueLanguage, type DialogueLanguage } from '@/lib/writer/pipeline/util/output-language'
 import { SHOT_TYPES, pickDialogueLines } from '@/lib/writer-chat-updates'
+import { translate } from '@/lib/i18n/translate'
 
 // Director 채팅의 대사 고치기(오너 2026-11-27 3차 "대사 수정 기능을 채팅창에서도") — 콘티 · Storyboard 채팅과 같은 앱 도구(대사 자원)로만 고친다.
 //   앱 도구를 켠 요청에만 싣는다. 대사는 영상 고치기의 바꿀 점과 섞지 않는다(리드 3차). 고친 대사는 새로 만드는 영상(Take)부터 들어간다.
@@ -378,7 +379,7 @@ function pickShotCharacters(raw: unknown, cast: SceneCastList | undefined): stri
  * 새 샷의 대사(리드 2026-12-02 — Director 샷 만들기도 대사를 받는다) — 콘티 샷 더하기와 같은 검사(pickDialogueLines)에, 말하는 사람은 그 씬 인물 목록 안
  * (이름으로 적었으면 그 씬의 그 이름 하나뿐인 인물로) 또는 내레이션(null)만. 목록 밖 화자의 줄은 줄째 뺀다. 빈 목록이거나 남는 줄이 없으면 칸을 싣지 않는다.
  */
-function pickShotDialogue(raw: unknown, cast: SceneCastList | undefined): ReturnType<typeof pickDialogueLines> {
+function pickShotDialogue(raw: unknown, cast: SceneCastList | undefined, droppedSpeakers?: string[]): ReturnType<typeof pickDialogueLines> {
   if (!Array.isArray(raw)) return undefined
   const named = raw.map((line) => {
     const rec = asObj(line)
@@ -386,8 +387,14 @@ function pickShotDialogue(raw: unknown, cast: SceneCastList | undefined): Return
     const ids = cast.idsByName.get(castNameKey(rec.characterId))
     return ids?.length === 1 ? { ...rec, characterId: ids[0] } : line
   })
-  const lines = pickDialogueLines(named, cast?.ids)
+  // 뺀 화자는 모아 답 끝에 알린다(검토 rev-w-chat 낮음 2). 글이 빈 줄은 새 샷에서만 뺀다(낮음 3 — 콘티 공용 검사는 그대로).
+  const lines = pickDialogueLines(named, cast?.ids, droppedSpeakers)?.filter((line) => line.text.trim() !== '')
   return lines && lines.length > 0 ? lines : undefined
+}
+
+/** 그 씬에 나오지 않는 인물이라 뺀 대사 줄을 알리는 한 줄(검토 rev-w-chat 낮음 2 — 콘티 · Storyboard 의 빠진 인물 알림과 같은 모양). */
+function droppedSpeakersNotice(ids: readonly string[], locale: AppLocale): string {
+  return `(${translate(locale, "Lines by people who aren't in that scene were left out: {ids}.", { ids: ids.map((id) => `\`${id}\``).join(', ') })})`
 }
 
 /**
@@ -412,7 +419,7 @@ function sceneCastOf(sceneCast: unknown, castNames?: unknown): ((sceneId: unknow
   }
 }
 
-function validateCanvasUpdates(raw: unknown[], castOf: (sceneId: unknown) => SceneCastList | undefined = () => undefined): unknown[] {
+function validateCanvasUpdates(raw: unknown[], castOf: (sceneId: unknown) => SceneCastList | undefined = () => undefined, droppedSpeakers?: string[]): unknown[] {
   const out: unknown[] = []
   for (const u of raw) {
     const rec = asObj(u)
@@ -440,7 +447,7 @@ function validateCanvasUpdates(raw: unknown[], castOf: (sceneId: unknown) => Sce
           const characters = pickShotCharacters(rec.characters, castOf(rec.sceneId))
           // 크기 · 대사(리드 2026-12-02): 크기는 콘티와 같은 목록 안의 것만(말하지 않으면 비워 둔다), 대사는 그 씬 인물 · 내레이션 줄만.
           const shotType = typeof rec.shotType === 'string' && SHOT_TYPES.has(rec.shotType) ? rec.shotType : undefined
-          const dialogueLines = pickShotDialogue(rec.dialogueLines, castOf(rec.sceneId))
+          const dialogueLines = pickShotDialogue(rec.dialogueLines, castOf(rec.sceneId), droppedSpeakers)
           out.push({
             type: 'addShot',
             sceneId: rec.sceneId,
@@ -651,14 +658,15 @@ function parseAgenticResponse(text: string, locale: AppLocale, sceneCast?: unkno
   // 펜스 추출·복구·유출 방어·신호·부분 적용 안내는 공용 가드가 담당(#p4-json-guard).
   //   새 샷 인물은 화면이 보낸 씬 인물 목록으로 거른다(결정 12) — 보이는 이름도 그 목록에서 맞춘다(12d).
   const castOf = sceneCastOf(sceneCast, castNames)
+  const droppedSpeakers: string[] = []
   const { reply, updates, raw, status } = parseFencedUpdates(
     text,
     'director/chat',
-    (rawUpdates) => validateCanvasUpdates(rawUpdates, castOf),
+    (rawUpdates) => validateCanvasUpdates(rawUpdates, castOf, droppedSpeakers),
     locale,
   )
   return {
-    reply,
+    reply: droppedSpeakers.length > 0 ? `${reply}\n\n${droppedSpeakersNotice([...new Set(droppedSpeakers)], locale)}` : reply,
     updates,
     parseStatus: status,
     rawUpdateCount: raw.length,

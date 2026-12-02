@@ -1,4 +1,4 @@
-// Director 채팅 AI 안내가 샷 더하기를 막는 말로 읽히지 않는지 — 대사 도구 안내가 "샷은 못 건드린다"로 읽히지 않고, 대사 있는 샷은 샷을 먼저 더하게 하는지 검사한다 (오너 2026-12-02 "director와 storyboard에서도 샷 추가 가능하게 해줘. (채팅창에서 막고 있어)")
+// Director 채팅 AI 안내가 샷 더하기를 막는 말로 읽히지 않는지 — 대사 도구 안내가 "샷은 못 건드린다"로 읽히지 않고, 대사 있는 샷은 그 대사 · 크기를 샷 만들기에 같이 싣게 하는지 검사한다 (오너 2026-12-02 "director와 storyboard에서도 샷 추가 가능하게 해줘. (채팅창에서 막고 있어)")
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 const mocks = vi.hoisted(() => ({

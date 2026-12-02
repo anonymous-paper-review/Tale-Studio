@@ -23,7 +23,7 @@ import { POST } from '@/app/api/director/chat/route'
 // 이 시험을 위해 지은 캔버스: 씬 노드 dn_scene 의 인물은 지친 여자(tired_woman) 하나.
 const SCENE = 'dn_scene'
 const fenced = (updates: unknown[]) => `샷을 넣을게요.\n\n\`\`\`json\n${JSON.stringify({ updates })}\n\`\`\``
-async function validated(updates: unknown[]): Promise<Array<Record<string, unknown>>> {
+async function respond(updates: unknown[]): Promise<{ reply?: string; updates?: Array<Record<string, unknown>> }> {
   mocks.llmChat.mockResolvedValue(fenced(updates))
   const res = await POST(new Request('http://test/api/director/chat', {
     method: 'POST',
@@ -33,8 +33,9 @@ async function validated(updates: unknown[]): Promise<Array<Record<string, unkno
       sceneCast: { [SCENE]: ['tired_woman'] }, castNames: { tired_woman: '지친 여자' },
     }),
   }))
-  return ((await res.json()) as { updates?: Array<Record<string, unknown>> }).updates ?? []
+  return (await res.json()) as { reply?: string; updates?: Array<Record<string, unknown>> }
 }
+const validated = async (updates: unknown[]) => (await respond(updates)).updates ?? []
 
 beforeEach(() => {
   vi.resetAllMocks()
@@ -42,6 +43,29 @@ beforeEach(() => {
   mocks.userOwnsProject.mockResolvedValue(true)
   mocks.persistTrace.mockResolvedValue(undefined)
   mocks.resolveChatLocale.mockResolvedValue({ locale: 'ko', switched: null })
+})
+
+describe('검토 rev-w-chat', () => {
+  // 왜(낮음 2): 그 씬에 나오지 않는 인물의 대사 줄은 빼는데 아무 말이 없어, Lumi 답 "지수의 대사도 같이 넣었어요"가 그대로 남았다 —
+  //   Storyboard 채팅처럼 뺀 인물을 답 끝에 한 줄로 알린다(Director 는 그 씬 인물 목록으로 거르므로 "그 씬에 나오지 않는 인물"이라고 말한다).
+  it('Director 채팅 샷 만들기에서 그 씬 밖 화자의 대사 줄을 빼면 답 끝에 그 인물의 대사 줄은 넣지 않았다고 알린다', async () => {
+    const res = await respond([{
+      type: 'addShot', sceneId: SCENE, story: '지수가 인사한다.', tempId: 'H1',
+      dialogueLines: [{ characterId: 'jisu', text: '안녕.' }, { characterId: 'tired_woman', text: '응.' }],
+    }])
+    expect(res.updates?.[0]?.dialogueLines).toEqual([{ characterId: 'tired_woman', text: '응.' }])
+    expect(res.reply).toContain('(그 씬에 나오지 않는 인물 `jisu` 의 대사 줄은 넣지 않았어요.)')
+  })
+
+  // 왜(낮음 3): 모델이 글이 빈 대사 줄을 내면 새 샷에 빈 대사 줄이 저장됐다 — 새 샷 대사에서만 뺀다(콘티 공용 검사는 그대로). 남는 줄이 없으면 칸을 싣지 않는다.
+  it('Director 채팅 샷 만들기의 대사에서 글이 빈 줄은 빼고, 남는 줄이 없으면 대사 칸을 싣지 않는다', async () => {
+    const [some, none] = await validated([
+      { type: 'addShot', sceneId: SCENE, story: '여자가 말한다.', tempId: 'H1', dialogueLines: [{ characterId: 'tired_woman', text: '' }, { characterId: 'tired_woman', text: '가자.' }, { characterId: null, text: '   ' }] },
+      { type: 'addShot', sceneId: SCENE, story: '여자가 웃는다.', tempId: 'H2', dialogueLines: [{ characterId: 'tired_woman', text: ' ' }] },
+    ])
+    expect(some?.dialogueLines).toEqual([{ characterId: 'tired_woman', text: '가자.' }])
+    expect(none && 'dialogueLines' in none).toBe(false)
+  })
 })
 
 describe('같이 정한 것', () => {

@@ -244,6 +244,8 @@ export async function placeDirectorChatShots(
     const writer = useWriterStore.getState()
     const place = planDirectorShotPlace(update, useDirectorCanvasStore.getState().nodes, writer.sceneManifest, writer.shots)
     if (place.kind === 'canvas') {
+      // Director 에서 만든 씬의 샷은 캔버스 샷이라 대사 칸이 없다 — 대사를 실어 왔으면 넣지 못했다고 알린다(검토 rev-w-chat 낮음 2 후속).
+      if (update.dialogueLines?.length) events.push({ line: translate(ctx.locale, "A shot in a scene made in Director can't have dialogue, so its lines weren't added.") })
       rest.push(update)
       continue
     }
