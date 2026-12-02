@@ -354,13 +354,15 @@ describe('Director 채팅으로 샷 만들기 — 검토 rev-director 4 · 5 · 
   //   Storyboard 카드에는 러프 다시 시도가 없어(잠긴 콘티에는 남는다 — w-lock) "Storyboard 에서 다시 시도" 대신 Writer 콘티의 다시 시도를 말한다.
   //   2026-12-02 기대 한 번 더 바뀜(리드 — 검토 rev-w-lock 중간 1 결정 (1)): 잠긴 콘티의 그 카드는 새로 열면 [다시 시도]가 아니라 [패널 생성]을 보인다 —
   //   Storyboard 의 같은 경우 말(같은 키)로 [패널 생성]을 말한다.
+  //   같은 날 이야기 없음 줄의 한국어도 화면 말('러프' → '콘티 그림')로 맞췄다 — 이웃한 두 줄이 같은 그림을 다른 말로 부르지 않게(리드, 검토 rev-w-lock 재검토 낮음 3).
   it('새 샷 러프를 서버가 건너뛰면(이야기 없음 · 반복 실패) 그 샷 번호와 까닭을 채팅에 알린다', async () => {
     db.roughSkip = 'no_info'
     await ask('샷3 앞에 샷 만들어줘', [{ type: 'addShot', sceneId: nodeIds.sc_02, story: '수민이 휴대폰을 집어 든다.', beforeShotId: nodeIds.sh_02_03 }])
     await new Promise((resolve) => setTimeout(resolve, 0))
     // 옛 기대: "… Tell me what happens in it." = '… 그 샷에서 무슨 일이 일어나는지 말해 주세요.'
+    // 옛 기대(9248a7a5): '씬 2 · 샷 3 러프를 그리지 않았어요: 샷에 이야기가 없어요. 그 샷을 지우고 무슨 일이 일어나는지 함께 말해 다시 더해 주세요.'
     const noInfo = translate('ko', "The rough storyboard for {shot} wasn't drawn because the shot has no story. Delete the shot and add it again with what happens in it.", { shot: '씬 2 · 샷 3' })
-    expect(noInfo).toBe('씬 2 · 샷 3 러프를 그리지 않았어요: 샷에 이야기가 없어요. 그 샷을 지우고 무슨 일이 일어나는지 함께 말해 다시 더해 주세요.')
+    expect(noInfo).toBe('씬 2 · 샷 3 콘티 그림을 그리지 않았어요: 샷에 이야기가 없어요. 그 샷을 지우고 무슨 일이 일어나는지 함께 말해 다시 더해 주세요.')
     expect(lines()).toContain(noInfo)
 
     db.roughSkip = 'gave_up'

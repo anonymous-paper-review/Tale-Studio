@@ -1,4 +1,4 @@
-// Storyboard 채팅의 실사 그림 요청이 반복 실패로 멈춘 샷을 그리는 중이라 하지 않고 멈춘 까닭과 Writer 콘티 카드의 [패널 생성]을 알리는지 검사한다(검토 rev-w-lock 중간 1 · 리드 2026-12-02)
+// Storyboard 채팅의 실사 그림 요청이 반복 실패로 멈춘 샷을 그리는 중이라 하지 않고 멈춘 까닭과 Writer 콘티 카드의 [패널 생성]을 알리는지 검사한다
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 const calls = vi.hoisted(() => ({
@@ -47,7 +47,7 @@ const run = (updates: Array<{ type: 'generateImage'; id?: string; change?: strin
   runStoryboardImageUpdates('p1', updates, { locale: 'ko', notify: calls.notify, traceId: 't-1' })
 
 describe('반복 실패로 멈춘 샷의 실사 그림 요청', () => {
-  // 왜(검토 rev-w-lock 중간 1): 서버는 멈춘 샷을 건너뛴다 — 이어 그리기가 돌아도 그리는 중이 아니고 "그려지면 다시 부탁하라"도 거짓이다.
+  // 왜: 서버는 멈춘 샷을 건너뛴다 — 이어 그리기가 돌아도 그리는 중이 아니고 "그려지면 다시 부탁하라"도 거짓이다.
   //   카드와 같은 사실(멈춘 까닭 · 다시 그리는 곳 Writer 콘티의 그 카드)을 그 샷 이름으로 알린다.
   it('채팅이 반복 실패로 멈춘 샷을 그리라고 하면 맡기지 않고 멈춘 까닭과 Writer 콘티 카드의 [패널 생성]을 알린다', async () => {
     useRoughFillStore.setState({ projectId: 'p1', pending: {}, gaveUp: { sh_01_03: true }, running: true })
