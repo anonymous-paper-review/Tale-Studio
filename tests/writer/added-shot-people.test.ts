@@ -68,7 +68,7 @@ describe('더한 샷이 물려받는 인물 — 사람만', () => {
     expect(db.inserts[0]).toEqual(expect.objectContaining({ characters: ['seoyun', 'doshik'], character_appearance_keys: { seoyun: 'current', doshik: 'current' } }))
   })
 
-  // 왜(통합 확인 w-qa 찾은 것 1): 샷 더하기 창의 등장 줄과 저장이 다른 규칙이라, 창은 소품 id 까지 보이는데 저장은 사람만 했다 — 한 함수로 맞춘다.
+  // 왜: 샷 더하기 창의 등장 줄과 저장이 다른 규칙이라, 창은 소품 id 까지 보이는데 저장은 사람만 했다 — 한 함수로 맞춘다.
   it('더한 샷이 물려받는 인물(창에 보이는 등장 줄 · 저장되는 인물 칸)은 한 함수로 정한다 — 인물 표가 있으면 사람만 이름과 함께, 비면 씬 등장 목록 그대로', () => {
     const manifest = { scenes: [scene('sc_01', 0, CAST)], characters: PEOPLE }
     expect(inheritedShotCast(manifest, 'sc_01')).toEqual([{ id: 'seoyun', name: '서윤' }, { id: 'doshik', name: '도식' }])
@@ -132,7 +132,7 @@ describe('인물 칸에 소품 id 가 남은 더한 샷의 채우기', () => {
   })
 })
 
-describe('창에서 고른 앵글 · 설계 뒤 카드 칩(검토 rev-w-addshot 낮음 4 · 6)', () => {
+describe('창에서 고른 앵글 · 설계 뒤 카드 칩', () => {
   // 왜: 검토 낮음 4 — 창에서 일부러 고른 눈높이는 처음 값(고르지 않음)과 같아, 한 샷 설계가 하이 · 로 앵글로 덮었다. 고른 것을 샷에 남긴다.
   it('[+ 샷 추가] 창에서 앵글을 일부러 고르고 더한 샷은 사람이 고른 앵글 표시를 남기고, 고르지 않은 샷은 남기지 않는다', async () => {
     const camera = { horizontal: 0, vertical: 0, pan: 0, tilt: 0, roll: 0, zoom: 0 }
