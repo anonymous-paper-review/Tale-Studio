@@ -27,6 +27,7 @@ import { useBoardNodeNames } from '@/features/director/hooks/use-board-node-name
 import { directorNodeLabel } from '@/features/director/node-label'
 import { ShotImageTab } from './shot-image-tab'
 import { ShotVideoTab } from './shot-video-tab'
+import { usePhoneScreen } from '@/hooks/use-phone-screen'
 
 export function DirectorShotDetail({ shotNodeId, initialTab = 'image', initialTakeId = null, openSeq, layout, onClose }: {
   shotNodeId: string
@@ -39,6 +40,7 @@ export function DirectorShotDetail({ shotNodeId, initialTab = 'image', initialTa
   onClose: () => void
 }) {
   const t = useT()
+  const phone = usePhoneScreen()
   const [tab, setTab] = useState<ShotDetailTab>(initialTab)
   // 스크롤 칸 — 노드형 패널에서는 이 맨 바깥 칸이 스크롤된다.
   const rootRef = useRef<HTMLDivElement>(null)
@@ -109,6 +111,8 @@ export function DirectorShotDetail({ shotNodeId, initialTab = 'image', initialTa
   const dialogue = shotDetailDialogue(writerShots, data.writerShotId, writerLoadFor({ loadedProjectId, loadAttempt }, canvasProjectId))
   // 고칠 Writer 샷이 있고 저장이 되는 때만 줄을 눌러 고친다(공유 보기는 저장이 되지 않는다).
   const editDialogue = dialogue.editable && data.writerShotId && !isDemoSession() ? { shotId: data.writerShotId, screen: 'director' as const } : null
+  // 휴대폰에서는 팝업이어도 두 칸(그림 | 고치기)을 나란히 두지 않고 왼쪽 패널처럼 위아래로 쌓는다(모바일 시안 v0.8 · 2026-12-02).
+  const contentLayout = phone ? 'panel' : layout
   const characterNames = new Map((sceneManifest?.characters ?? []).map((c) => [c.characterId, c.name]))
 
   return (
@@ -142,8 +146,8 @@ export function DirectorShotDetail({ shotNodeId, initialTab = 'image', initialTa
         emptyHint={editDialogue ? t('To add dialogue, use the chat. New videos use the added dialogue.') : null}
       />
       {tab === 'image'
-        ? <ShotImageTab nodeId={shotNodeId} data={data} layout={layout} makeVideo={makeVideo} />
-        : <ShotVideoTab shotNodeId={shotNodeId} data={data} layout={layout} initialTakeId={initialTakeId} />}
+        ? <ShotImageTab nodeId={shotNodeId} data={data} layout={contentLayout} makeVideo={makeVideo} />
+        : <ShotVideoTab shotNodeId={shotNodeId} data={data} layout={contentLayout} initialTakeId={initialTakeId} />}
     </div>
   )
 }

@@ -25,6 +25,7 @@
     "test:permission": "node scripts/test-suites.mjs permission",
     "test:reference": "node scripts/test-suites.mjs reference",
     "test:project": "node scripts/test-suites.mjs project",
+    "test:mobile": "node scripts/test-suites.mjs mobile",
     "test:login": "node scripts/test-suites.mjs login",
     "test:ops": "node scripts/test-suites.mjs ops",
     "test:red-team": "node scripts/test-suites.mjs red-team",

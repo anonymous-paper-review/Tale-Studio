@@ -1,4 +1,4 @@
-import type { Metadata } from 'next'
+import type { Metadata, Viewport } from 'next'
 import { Inter } from 'next/font/google'
 import localFont from 'next/font/local'
 import { Analytics } from '@vercel/analytics/next'
@@ -24,6 +24,14 @@ const pretendard = localFont({
 export const metadata: Metadata = {
   title: 'Tale Studio',
   description: 'AI Video Generation Pipeline',
+}
+
+// 휴대폰 키보드가 올라오면 화면 자체를 줄인다(모바일 시안 v0.8 · 2026-12-02) — 안드로이드 크롬은 기본으로 키보드가 화면 아래를 덮어
+//   바닥에 붙은 채팅 입력창이 가려진다. 약속: tests/mobile/studio-shell.test.ts
+export const viewport: Viewport = {
+  width: 'device-width',
+  initialScale: 1,
+  interactiveWidget: 'resizes-content',
 }
 
 export default function RootLayout({
