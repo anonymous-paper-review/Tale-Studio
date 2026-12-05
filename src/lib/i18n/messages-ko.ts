@@ -2201,6 +2201,7 @@ export const KO: Record<string, string> = {
   'This code is not valid. Check it and try again.': '코드가 맞지 않아요. 다시 확인해 주세요.',
   'This code has already been used.': '이미 사용된 코드예요.',
   'Codes can only be used on the Free plan.': '코드는 무료 플랜에서만 쓸 수 있어요.',
+  'This code is for a different plan than the one you have now.': '지금 쓰는 요금제와 다른 요금제의 코드예요.',
   'Could not apply the code. Please try again.': '코드를 적용하지 못했어요. 다시 시도해 주세요.',
   'Recent activity': '최근 내역',
   'No activity yet.': '아직 내역이 없어요.',

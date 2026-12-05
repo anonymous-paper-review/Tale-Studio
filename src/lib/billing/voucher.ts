@@ -3,6 +3,7 @@
 //   코드마다 쓸 수 있는 계정 수가 있고(10-27 코드는 1, 10-29 공용 코드는 여러 명), 한 계정은 같은 코드를 한 번만 쓴다.
 //   코드 요금제는 쓴 때로부터 30일 뒤 무료로 돌아간다(11-12) — Take 만료와 같은 시각, 정리는 /api/cron/voucher-expire.
 //   코드는 scripts/create-vouchers.mjs 가 만들어 vouchers 표(서버만 읽음)에 넣고, 쓰기는 DB 함수 redeem_voucher 한 곳이 판정한다.
+//   코드 요금제 이어 쓰기(12-05): 코드로 요금제를 쓰는 계정에 같은 요금제 코드를 넣으면 지금 끝나는 날에서 한 달 더 간다(redeem_voucher).
 //   약속: tests/billing/voucher.test.ts
 import { getPlanEntitlements } from '@/lib/plan-limits'
 
@@ -23,7 +24,7 @@ export function voucherCanBeUsed(input: VoucherUseCapacity): boolean {
 /** 정리한 코드 모양(대문자 · 숫자). 만드는 코드는 TALE + 8자이고, DB 제약도 같은 범위다. */
 export const VOUCHER_CODE_PATTERN = /^[A-Z0-9]{8,32}$/
 
-export type VoucherFailure = 'invalid' | 'used' | 'not_free'
+export type VoucherFailure = 'invalid' | 'used' | 'not_free' | 'other_plan'
 
 /** 받은 사람이 옮겨 적은 코드를 저장 모양으로 — 대소문자 · 띄어쓰기 · 하이픈을 가리지 않는다. */
 export function normalizeVoucherCode(input: unknown): string {
@@ -41,9 +42,13 @@ export function voucherTakeGrant(plan: string, now: Date, durationDays = VOUCHER
   }
 }
 
-/** 계정 화면의 코드 입력 칸 — 코드를 쓸 수 있는 무료 요금제 계정에만 보인다. 할당량 면제 계정(관리자 · 시연)은 뺀다. */
-export function showVoucherCard(account: { plan: string; unlimited: boolean }): boolean {
-  return account.plan === 'free' && !account.unlimited
+/**
+ * 계정 화면의 코드 입력 칸 — 무료 계정과 코드로 요금제를 쓰는 계정(다음 달 코드로 이어 쓰기, 12-05)에 보인다.
+ * 결제 중인 계정과 할당량 면제 계정(관리자 · 시연)은 뺀다. 코드로 받지 않은 유료 요금제는 넣어도 서버가 거절한다.
+ */
+export function showVoucherCard(account: { plan: string; unlimited: boolean; paying: boolean }): boolean {
+  if (account.unlimited || account.paying) return false
+  return true
 }
 
 /** 관리자가 등록 고객에게 직접 정할 수 있는 남은 Take 수의 상한. DB 함수 admin_set_account_takes 와 같다. */
@@ -78,5 +83,6 @@ export function voucherFailureMessage(code: unknown): string {
   if (code === 'invalid') return 'This code is not valid. Check it and try again.'
   if (code === 'used') return 'This code has already been used.'
   if (code === 'not_free') return 'Codes can only be used on the Free plan.'
+  if (code === 'other_plan') return 'This code is for a different plan than the one you have now.'
   return 'Could not apply the code. Please try again.'
 }
