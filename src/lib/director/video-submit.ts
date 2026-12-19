@@ -13,7 +13,7 @@ import { demoWriteBlock } from '@/lib/demo/guard-server'
 import {
   type FalVideoSubmitRequest,
   buildFalReferenceToVideoRequest,
-  submitFalReferenceToVideo,
+  submitVideoPreferringBytePlus,
 } from '@/lib/director/fal-video-request'
 import {
   type DialogueLine,
@@ -1387,11 +1387,13 @@ async function submitPreparedVideo(
         )
       }
       try {
-        result = await submitFalReferenceToVideo(
+        // Seedance 는 BytePlus 직접 계약이 먼저, 못 받으면 fal(오너 2026-12-19).
+        result = await submitVideoPreferringBytePlus(
           reservedSubmission.falRequest,
           resolveWebhookUrl(reservedJob.id),
           reservedJob.fal_key_id,
           moderation,
+          reservedJob.id,
         )
       } catch (error) {
         if (error instanceof AmbiguousVideoSubmissionError || isAmbiguousSubmitError(error)) {

@@ -48,6 +48,8 @@ process.env.SUPABASE_SERVICE_ROLE_KEY ??= 'test-service-role-key'
 // 2026-11-19: PortOne(국내 카드) 키도 지운다 — 셸에 키가 있으면 결제창 판정 테스트가 사람마다 달라지고, 실제 PortOne API 를 부른다.
 for (const key of Object.keys(process.env)) {
   if (key.startsWith('PORTONE_') || key.startsWith('NEXT_PUBLIC_PORTONE_')) delete process.env[key]
+  // 2026-12-19: BytePlus 영상 키도 지운다 — 셸에 키가 있으면 영상 제출 테스트가 실제 BytePlus 를 부른다(유료). 검증 파일은 vi.stubEnv 로 켠다.
+  if (key.startsWith('BYTEPLUS_')) delete process.env[key]
   if (key === 'TAKE_BILLING_MODE' || key === 'DISCORD_ALERT_WEBHOOK_URL' || key === 'CREEM_API_KEY' || key === 'CREEM_MODERATION_MODE' || key.startsWith('NEXT_PUBLIC_PADDLE_PRICE_')) delete process.env[key]
 }
 

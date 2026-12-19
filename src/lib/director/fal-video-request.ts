@@ -1,6 +1,7 @@
 // fal 영상 요청 만들기·보내기 — 첫 제출(video-submit)과 실패 후 다른 모델로 넘기기(video-fallback)가 함께 쓴다.
 import { FalUnknownKeyError, falKeyById } from '@/lib/fal/keys'
 import { assertModerationReceipt, type ModerationReceipt } from '@/lib/moderation/creem'
+import { bytePlusCallbackUrl, bytePlusModelFor, submitBytePlusVideo } from '@/lib/byteplus/video'
 import { VIDEO_MODELS, clampDuration, effectiveVideoResolution, type VideoModelKey } from '@/lib/video-models'
 
 export type FalVideoSubmitRequest = {
@@ -106,4 +107,33 @@ export async function submitFalReferenceToVideo(
     model: request.model,
     falKeyId: k.id,
   }
+}
+
+/**
+ * Seedance 는 BytePlus 직접 계약 키로 먼저 보낸다(오너 2026-12-19). 키가 없거나 Seedance 가 아니면 fal 로만 보낸다.
+ * BytePlus 가 접수를 거절하거나(동시 한도 · 사람 얼굴 · 키 오류) 닿지 않으면 같은 요청을 바로 fal 로 보낸다 —
+ * 답을 못 받은 채 끊긴 드문 경우엔 BytePlus 에도 접수됐을 수 있지만(양쪽 비용) 사용자가 실패를 보지 않는 쪽을 골랐다.
+ * BytePlus 로 접수되면 작업 행은 fal 작업 모양 그대로(provider 'fal' · 같은 fal 자리)이고 접수 번호만 'byteplus:<id>' 다 —
+ * 만들다 실패하면 video-fallback 이 그 fal 자리로 같은 요청을 다시 보낸다.
+ */
+export async function submitVideoPreferringBytePlus(
+  request: FalVideoSubmitRequest,
+  webhookUrl: string | undefined,
+  falKeyId: unknown,
+  moderation: ModerationReceipt,
+  /** 예약한 작업 번호 — BytePlus 가 끝났다고 알릴 주소에 심는다. */
+  jobId: string,
+) {
+  assertModerationReceipt(moderation, 'Video submission')
+  const bytePlusModel = bytePlusModelFor(request)
+  if (bytePlusModel) {
+    const normalizedFalKeyId = typeof falKeyId === 'string' && falKeyId.trim() ? falKeyId : null
+    try {
+      const taskId = await submitBytePlusVideo(request, bytePlusModel, bytePlusCallbackUrl(jobId))
+      return { taskId, provider: 'fal' as const, model: request.model, falKeyId: normalizedFalKeyId ?? undefined }
+    } catch (error) {
+      console.warn('[director/video] BytePlus submission refused; sending to fal instead:', error instanceof Error ? error.message : String(error))
+    }
+  }
+  return submitFalReferenceToVideo(request, webhookUrl, falKeyId, moderation)
 }

@@ -21,6 +21,7 @@ import { markDirectorVideoAttemptFailed } from '@/lib/director-video-takes'
 import { failDirectorVideoAttemptOrFallback } from '@/lib/director/video-fallback'
 import { falImageFetch, falVideoFetch } from '@/lib/writer/llm/fal'
 import { falMusicFetch } from '@/lib/fal/music'
+import { BytePlusRequestError, fetchBytePlusVideo, isBytePlusRequestId } from '@/lib/byteplus/video'
 import { isTakeBilledJobKind } from '@/lib/billing/take-cost'
 import { FalUnknownKeyError } from '@/lib/fal/keys'
 import { recordWriterObservabilityEvent } from '@/lib/writer/debug-events'
@@ -128,15 +129,26 @@ export async function reconcileJobFromFal(job: GenerationJob): Promise<Generatio
   //   동일하게 터미널 처리한다(재시도해도 어느 키로 조회할지 모른다).
   //   2026-10-11 에 지운 자체 호스팅(provider 'local') 예전 작업도 키가 없으니 이 경로로
   //   들어와 대기 상태로 방치되지 않는다.
-  let result: Awaited<ReturnType<typeof falImageFetch | typeof falVideoFetch | typeof falMusicFetch>>
+  let result: Awaited<ReturnType<typeof falImageFetch | typeof falVideoFetch | typeof falMusicFetch | typeof fetchBytePlusVideo>>
   try {
-    if (!job.fal_key_id) throw new FalUnknownKeyError(job.fal_key_id)
-    result = job.kind === 'shot_video' || job.kind === 'shot_previz_video'
+    // BytePlus 직접 계약으로 보낸 영상(접수 번호 'byteplus:…', 2026-12-19)은 BytePlus 에 묻는다 — fal 에 물으면 "없는 요청"이다.
+    if (isBytePlusRequestId(job.request_id)) result = await fetchBytePlusVideo(job.request_id)
+    else if (!job.fal_key_id) throw new FalUnknownKeyError(job.fal_key_id)
+    else result = job.kind === 'shot_video' || job.kind === 'shot_previz_video'
       ? await falVideoFetch(job.model, job.request_id, job.fal_key_id)
       : job.kind === 'editor_music'
         ? await falMusicFetch(job.model, job.request_id, job.fal_key_id)
         : await falImageFetch(job.model, job.request_id, job.fal_key_id)
   } catch (error) {
+    // BytePlus 가 그 작업을 모른다고 하거나(4xx) 키가 빠졌으면 기다려도 답이 없다 — 실패로 끝내지 않고 fal 로 넘긴다.
+    if (
+      isBytePlusRequestId(job.request_id)
+      && error instanceof BytePlusRequestError
+      && (error.status === undefined || isPermanentProviderLookupFailure(error))
+      && job.kind === 'shot_video' && job.video_clip_id
+    ) {
+      return failDirectorVideoAttemptOrFallback(job, normalizeFailureEvidence(error.message, job.kind))
+    }
     if (error instanceof FalUnknownKeyError || isPermanentProviderLookupFailure(error)) {
       // fal ApiError 는 404(NOT_FOUND)에서 message 가 빈 문자열이다. 그대로 넘기면 terminalizeJob 의
       //   "failure evidence must be nonblank" 가드에 걸려 종결이 실패하고, 그 잡은 영원히 queued 로
