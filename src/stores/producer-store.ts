@@ -652,6 +652,10 @@ function boardOf(
 //   약속: tests/producer/late-reset-save.test.ts
 let loadedProjectId: string | null = null
 let wipedProjectId: string | null = null
+// 여는 중 막이(QA 2026-12-19 웹툰 확정 뒤 대사 언어 유실): 프로젝트를 읽는 동안 끼어든 초안 저장은 다 읽을 때까지 기다렸다가
+//   읽은 자료로 저장한다 — 먼저 저장하면 빈 화면 값(대사 언어 없음 · 원작 그대로 표시 없음)이 저장된 초안을 덮었다.
+//   약속: tests/producer/save-while-opening.test.ts
+let openingProject: { projectId: string; done: Promise<void> } | null = null
 
 // 같은 프로젝트의 자동저장과 명시 저장은 순서를 지키고, 다른 프로젝트 저장은 기다리지 않는다.
 const DRAFT_SAVE_DEBOUNCE_MS = 800
@@ -919,6 +923,11 @@ export const useProducerStore = create<ProducerState>((set, get) => ({
     const saveError = translate(contentLocale(), 'Could not save your changes. Please try again.')
     // 잠긴 Producer 는 바뀐 것이 없다 — 초안을 다시 쓰지 않는다.
     if (!projectId || isDemoSession() || castLocked()) return false
+    // 그 프로젝트를 읽는 중이면 다 읽을 때까지 기다린다 — 읽은 자료 위에 저장한다.
+    if (openingProject?.projectId === projectId) {
+      await openingProject.done
+      if (useProjectStore.getState().projectId !== projectId || castLocked()) return false
+    }
     // 늦게 비워진 뒤 아직 다시 읽지 않은 자료 — 저장된 초안을 빈 상태로 덮지 않고, 저장하지 못했다고 알린다.
     if (wipedProjectId === projectId) {
       set({ error: saveError })
@@ -1454,6 +1463,9 @@ export const useProducerStore = create<ProducerState>((set, get) => ({
     if (!projectId) return
     // 재로드 중에는 이전 편집으로 예약된 자동저장이 끼어들지 않게 취소.
     cancelDraftSave()
+    let finishOpening = () => {}
+    const opening = { projectId, done: new Promise<void>((resolve) => { finishOpening = resolve }) }
+    openingProject = opening
 
     try {
       const supabase = createClient()
@@ -1543,6 +1555,9 @@ export const useProducerStore = create<ProducerState>((set, get) => ({
       }
     } catch (err) {
       console.error('[producer-store] loadProject failed:', err)
+    } finally {
+      if (openingProject === opening) openingProject = null
+      finishOpening()
     }
   },
 
