@@ -29,8 +29,9 @@ function withTimeout<T>(promise: Promise<T>, ms: number): Promise<T> {
   })
 }
 
-/** 이미지(우리 저장소 주소) 속 글. 글이 없으면 ''. */
-export async function ocrImageText(projectId: string, urls: string[]): Promise<string> {
+/** 이미지(우리 저장소 주소) 속 글. 글이 없으면 ''.
+ *  cut: 다 읽지 못했다 — 답이 글자 한도에 걸려 끊겼거나 조각이 한 번에 읽는 수(6)보다 많았다(2026-12-19 QA, 오너 "끊김 알림"). */
+export async function ocrImageText(projectId: string, urls: string[]): Promise<{ text: string; cut: boolean }> {
   const picked = urls.slice(0, OCR_MAX_SLICES)
   const started = Date.now()
   let response = ''
@@ -40,7 +41,7 @@ export async function ocrImageText(projectId: string, urls: string[]): Promise<s
     const result = await transcribeComic(picked, OCR_PROMPT)
     response = result.text
     usage = result.usage
-    return cleanOcrText(response)
+    return { text: cleanOcrText(response), cut: result.stopReason === 'max_tokens' || urls.length > picked.length }
   } catch (e) {
     error = e instanceof Error ? e.message : String(e)
     throw e

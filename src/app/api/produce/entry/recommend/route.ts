@@ -37,9 +37,10 @@ export async function POST(req: Request) {
     if (file?.kind === 'image' && !fileHasText(file)) {
       const paths = file.slicePaths?.length ? file.slicePaths : file.storagePath ? [file.storagePath] : []
       let text = ''
+      let cut = false
       if (paths.length) {
         try {
-          text = await ocrImageText(projectId, paths.map(mediaPublicUrl))
+          ;({ text, cut } = await ocrImageText(projectId, paths.map(mediaPublicUrl)))
         } catch (error) {
           console.error('[produce/entry/recommend] ocr failed', error instanceof Error ? error.message : error)
           return NextResponse.json({ error: 'read_failed' }, { status: 502 })
@@ -51,7 +52,8 @@ export async function POST(req: Request) {
         return NextResponse.json({ error: 'no_text', draft: marked }, { status: 422 })
       }
       const clamped = clampTextBytes(text, ENTRY_TEXT_MAX_BYTES)
-      file = { ...file, text: clamped.text, chars: Array.from(clamped.text).length, ...(clamped.truncated ? { truncated: true } : {}) }
+      // 읽다 끊긴 글은 읽은 데까지 쓰고 잘렸다고 표시한다 — 시작 화면 파일 줄이 알린다.
+      file = { ...file, text: clamped.text, chars: Array.from(clamped.text).length, ...(clamped.truncated || cut ? { truncated: true } : {}) }
     }
 
     const locale = parseAppLocale(row.locale) ?? 'en'

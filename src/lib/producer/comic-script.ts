@@ -2,6 +2,8 @@
 //   쓰게 하는 지시문과, 답이 대본으로 읽히는지 확인하는 순수 함수. 옮긴 대본은 대본 그대로 쓰기(#script-preserve)로
 //   Writer 에 간다 — 그래서 대본 해석기(parseScript)가 읽는 형식(S# 장면 머리 · "이름: 대사" · 효과음 · 자막 · 화면 문자)으로 쓰게 한다.
 //   모델 호출은 여기 없다(comic-script-llm.ts). 약속: tests/producer/comic-script.test.ts
+import { translate } from '@/lib/i18n/translate'
+import type { AppLocale } from '@/lib/locale'
 import { parseScript } from '@/lib/writer/script/parse'
 
 export interface ComicScriptStats {
@@ -30,13 +32,16 @@ export const NOT_COMIC_REPLY = 'NOT_A_COMIC'
 /** 만화 쪽들을 대본으로 옮기라는 지시문(모델용 · 사용자에게 보이지 않는다). 첨부 순서 = 쪽 순서.
  *  notComic: 만화가 아닌 그림(글이 적힌 문서 · 대본 · 메모 사진)이면 NOT_COMIC_REPLY 로만 답하게 한다(2026-11-11 오너 결정 3 — 시작 화면).
  *  채팅으로 올린 만화는 사용자가 만화라고 고른 것이라 이 답을 두지 않는다. */
-export function buildComicScriptPrompt({ pageCount, actionLanguage = 'ko', notComic = false }: { pageCount: number; actionLanguage?: ComicActionLanguage; notComic?: boolean }): string {
+export function buildComicScriptPrompt({ pageCount, actionLanguage = 'ko', notComic = false, part }: { pageCount: number; actionLanguage?: ComicActionLanguage; notComic?: boolean; part?: ComicPagePart }): string {
   const lang = ACTION_LANGUAGE_NAME[actionLanguage] ?? ACTION_LANGUAGE_NAME.ko
   return [
     '# 작업: 만화 원고를 대본으로 옮기기', // i18n-ok: 모델 지시문
     '',
     ...(notComic
       ? [`먼저 볼 것: 첨부한 그림이 만화 · 웹툰 원고(칸 · 말풍선이 있는 그림)가 아니라 글이 적힌 문서 · 대본 · 메모를 찍은 사진이면, 다른 말 없이 ${NOT_COMIC_REPLY} 한 줄만 답한다. 만화 원고면 아래대로 옮긴다.`, ''] // i18n-ok: 모델 지시문
+      : []),
+    ...(part
+      ? [`나눠 읽기: 이 그림들은 전체 ${part.total}쪽 중 ${part.from}~${part.to}쪽이다. 다른 쪽은 따로 옮긴다. 이 쪽들에 그려진 것만 옮기고, 앞뒤 쪽의 내용을 짐작해 쓰지 않는다. 첫 칸 앞에 장면 머리를 쓴다(앞 쪽에서 이어지는 장면이면 같은 장소 · 때로).`, ''] // i18n-ok: 모델 지시문
       : []),
     `첨부한 그림 ${pageCount}장은 한 만화 원고의 쪽들이다. 첨부 순서가 곧 쪽 순서다. 한 쪽 안에서는 칸을 읽는 순서(보통 위에서 아래로, 같은 줄이면 왼쪽에서 오른쪽, 세로 웹툰이면 위에서 아래)대로 읽는다.`, // i18n-ok: 모델 지시문
     '이 만화를 영상으로 그대로 옮길 대본을 쓴다. 각색하지 않는다.', // i18n-ok: 모델 지시문
@@ -64,10 +69,68 @@ export function comicScriptRetryNote(reason: Exclude<ComicScriptCheck, { ok: tru
   return `\n\n앞의 답은 ${RETRY_WHY[reason] ?? RETRY_WHY.not_script}. 위 규칙 3 · 4 · 8을 지켜 \`\`\`script 코드블록 하나로 다시 쓴다.` // i18n-ok: 모델 지시문
 }
 
-/** 답에서 대본을 꺼낸다 — ```script 블록이 있으면 그 안, 없으면 답 전체. */
+/** 답에서 대본을 꺼낸다 — ```script 블록이 있으면 그 안, 없으면 답 전체.
+ *  끊겨서 닫는 표시가 없는 답도 여는 표시 줄은 지운다(2026-12-19 QA — 대본 맨 위에 ```script 가 남았다). */
 export function extractComicScript(text: string): string {
   const fenced = /```(?:script|text|txt|plaintext)?[^\S\n]*\n([\s\S]*?)\n```/.exec(text ?? '')
-  return (fenced ? fenced[1] : (text ?? '')).trim()
+  if (fenced) return fenced[1].trim()
+  return (text ?? '').replace(/^\s*```(?:script|text|txt|plaintext)?[^\S\n]*\n/, '').replace(/\n```\s*$/, '').trim()
+}
+
+/** 한 번에 읽는 쪽 수(2026-12-19 오너 "나눠 읽기") — 8쪽을 한 번에 읽혔더니 답이 글자 한도(출력 16,000)에 걸려 앞 2쪽 반만 남았다.
+ *  3쪽이면 한 번의 답이 한도 안에 든다. 이보다 적은 원고는 지금처럼 한 번에 읽는다. */
+export const COMIC_PAGES_PER_READ = 3
+
+/** 나눠 읽을 때 이 묶음이 몇 쪽째인지(1부터). */
+export interface ComicPagePart {
+  from: number
+  to: number
+  total: number
+}
+
+/** 쪽들을 읽을 묶음으로 나눈다 — 쪽 순서 그대로. 묶음이 하나면 part 를 두지 않는다(지시문이 지금과 같다). */
+export function chunkComicPages(pages: string[][]): Array<{ urls: string[]; pageCount: number; part?: ComicPagePart }> {
+  if (pages.length <= COMIC_PAGES_PER_READ) return [{ urls: pages.flat(), pageCount: pages.length }]
+  const chunks: Array<{ urls: string[]; pageCount: number; part?: ComicPagePart }> = []
+  for (let start = 0; start < pages.length; start += COMIC_PAGES_PER_READ) {
+    const slice = pages.slice(start, start + COMIC_PAGES_PER_READ)
+    chunks.push({ urls: slice.flat(), pageCount: slice.length, part: { from: start + 1, to: start + slice.length, total: pages.length } })
+  }
+  return chunks
+}
+
+const SCENE_HEADING = /^S#\s*\d+\s*\./
+const TITLE_LINE = /^제목\s*:/ // i18n-ok: 대본 해석기가 읽는 표기
+
+/** 나눠 읽은 대본을 쪽 순서대로 잇는다 — 장면 번호는 처음부터 다시 매기고, 제목 줄은 첫 묶음 것만 둔다. */
+export function joinComicScripts(parts: string[]): string {
+  let scene = 0
+  let titled = false
+  const out: string[] = []
+  for (const part of parts) {
+    const lines: string[] = []
+    for (const line of part.split('\n')) {
+      if (TITLE_LINE.test(line.trim())) {
+        if (titled) continue
+        titled = true
+      }
+      if (SCENE_HEADING.test(line.trim())) {
+        scene += 1
+        lines.push(line.trim().replace(SCENE_HEADING, `S#${scene}.`))
+        continue
+      }
+      lines.push(line)
+    }
+    out.push(lines.join('\n').trim())
+  }
+  return out.filter(Boolean).join('\n\n')
+}
+
+/** 읽다 끊긴 원고의 안내 — 전체 쪽 수와 읽은 쪽 수를 말하고, 잘린 대본은 쓰지 않았다고 알린다. */
+export function comicCutNotice({ pagesRead, pageCount }: { pagesRead: number; pageCount: number }, locale: AppLocale): string {
+  return pagesRead > 0
+    ? translate(locale, 'Read only {read} of the {total} comic pages before it stopped. I did not use the cut script. Please try again in a moment.', { read: String(pagesRead), total: String(pageCount) })
+    : translate(locale, 'Reading stopped partway through the {total} comic pages, so I did not use the cut script. Please try again in a moment.', { total: String(pageCount) })
 }
 
 /** 그림 모델이 만화 원고가 아니라고 답했는가(NOT_COMIC_REPLY 한 줄 — 앞뒤 빈칸 · 코드블록 · 마침표는 봐준다). */

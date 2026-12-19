@@ -4068,4 +4068,7 @@ export const KO: Record<string, string> = {
   "The previous shot's video has changed. Choose Continuation again to use its new last frame.": '앞 샷 영상이 바뀌었어요. 새 영상의 마지막 장면으로 이으려면 이어서를 다시 골라 주세요.',
   "The last frame of the previous shot's video can't be used. Choose Continuation again.": '앞 샷 영상의 마지막 장면을 쓸 수 없어요. 이어서를 다시 골라 주세요.',
   "Rough (mannequin) images can't be used to make a video. Use the live-action images.": '러프(목각 인형) 그림은 영상에 쓸 수 없어요. 실사 이미지를 써 주세요.',
+  'Read only {read} of the {total} comic pages before it stopped. I did not use the cut script. Please try again in a moment.': '만화 {total}쪽 중 {read}쪽까지만 읽고 끊겼어요. 잘린 대본은 쓰지 않았어요. 잠시 뒤 다시 시도해 주세요.',
+  'Reading stopped partway through the {total} comic pages, so I did not use the cut script. Please try again in a moment.': '만화 {total}쪽을 읽다가 끊겼어요. 잘린 대본은 쓰지 않았어요. 잠시 뒤 다시 시도해 주세요.',
+  'The rest was cut off': '뒤가 잘렸어요',
 }

@@ -51,7 +51,11 @@ export async function POST(req: Request) {
   const actionLanguage: ComicActionLanguage =
     body?.actionLanguage === 'en' || body?.actionLanguage === 'ja' ? body.actionLanguage : 'ko'
   // 옮기기 한 번(다시 쓰기 한 번 포함)은 시작 화면의 그대로 시작과 같은 길이다(comic-script-run).
-  const run = await runComicScript(imageUrls, { pageCount: pages.length, actionLanguage })
+  // 긴 원고는 3쪽씩 나눠 읽는다 — 끊기면 몇 쪽까지 읽었는지 실어 실패로 답한다(2026-12-19 오너).
+  const run = await runComicScript(imageUrls, { pageCount: pages.length, actionLanguage, pages })
   if (run.ok) return NextResponse.json({ script: run.script, stats: run.stats, attempts: run.attempts })
-  return NextResponse.json({ error: 'comic_script_failed', reason: run.reason }, { status: 502 })
+  return NextResponse.json(
+    { error: 'comic_script_failed', reason: run.reason, ...(run.reason === 'cut' ? { pagesRead: run.pagesRead, pageCount: run.pageCount } : {}) },
+    { status: 502 },
+  )
 }

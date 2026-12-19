@@ -26,6 +26,7 @@ import { evaluateProducerGate } from '@/lib/producer-gate'
 import { selectedProducerDialogueLanguage } from '@/lib/producer-dialogue-language'
 import { fixKoreanParticles } from '@/lib/korean-particles'
 import { coerceCardFill, matchImageUseAnswer, matchImageUseInText, matchYesNo, type CardFill, type ImageUseAnswer } from '@/lib/producer/image-role'
+import { comicCutNotice } from '@/lib/producer/comic-script'
 import { MAX_COMIC_PAGES, comicRewriteQuestion, comicStyleQuestion, imageBatchQuestion, matchBatchImageAnswer, matchComicAnswer, matchComicIntentInText, matchComicStyleAnswer, sortComicPages } from '@/lib/producer/comic-intake'
 import { answersRestoredImageQuestion, characterPickOptions, imageRoleOptions, isImageQuestionId, matchCharacterPick, matchWriterBatch, matchWriterComicRewrite, matchWriterComicStyle, matchWriterImageUse, matchWriterStyleAttachment, styleAttachmentOptions } from '@/lib/producer/chip-answer'
 import { CHAT_IMAGE_ROLE_CONSENT, CHAT_STYLE_CONFIRM_CONSENT, CHAT_STYLE_REQUEST_CONSENT, COMIC_ANALYSIS_CONSENT, CREATION_ANALYSIS_CONSENT, STYLE_PICKER_CONSENT } from '@/lib/style-facets/consent'
@@ -966,10 +967,13 @@ async function runComicAdaptation(
         pages: pages.map((page) => ({ name: page.name, urls: comicPageUrls(page) })),
         actionLanguage: voice === 'en' ? 'en' : 'ko',
       })
-      const body = (await res.json().catch(() => ({}))) as { script?: unknown; stats?: { scenes?: number; dialogue_lines?: number } }
+      const body = (await res.json().catch(() => ({}))) as { script?: unknown; stats?: { scenes?: number; dialogue_lines?: number }; reason?: unknown; pagesRead?: unknown; pageCount?: unknown }
       if (!sameProject()) return false
       if (!res.ok || typeof body.script !== 'string' || !body.script.trim()) {
-        speak(failed)
+        // 읽다 끊겼으면 몇 쪽까지 읽었는지 알린다 — 잘린 대본은 쓰지 않는다(2026-12-19 오너 "끊김 알림").
+        speak(body.reason === 'cut' && typeof body.pagesRead === 'number' && typeof body.pageCount === 'number'
+          ? comicCutNotice({ pagesRead: body.pagesRead, pageCount: body.pageCount }, voice)
+          : failed)
         offerComicRetry(get, { pages, consent, then: opts.then ?? null, ...(opts.rewriteDraft ? { rewriteDraft: true } : {}) })
         return false
       }
@@ -3101,6 +3105,25 @@ export const useGlobalChatStore = create<GlobalChatState>((set, get) => ({
     const imageFirst = stage === 'producer' && imageTurnFirst(get(), { text: trimmed, hasImages: (attachmentImageUrls?.length ?? 0) > 0, hidden: opts?.silentUser === true, projectId })
     // 그림체로 쓸지 묻는 질문은 닫을 수 있다 — Writer 화면에서 그 답이 아닌 말이 오면 질문을 끝내고 그 말은 산문 고침으로 간다(아래 예전 Producer 와 같다).
     if (stage === 'producer' && !imageFirst && !opts?.silentUser && get().styleAttachmentGate && writerProseLive()) set({ styleAttachmentGate: null })
+
+    // 대사 언어를 고르는 말(Lumi 질문의 답 · "대사는 한국어로")은 산문 수정 요청이 아니다 — Writer 산문 화면이어도 대사 언어로 저장한다(2026-12-19 QA).
+    //   만화로 다시 쓴 원작 그대로 프로젝트에서 이 답이 산문 고침으로 가 "산문을 고칠 수 없어요"만 돌아오고, 대사 언어가 빈 채로 남아
+    //   콘티의 씬 · 샷 나누기가 "대사 언어 필요"로 막혔다. 잠긴 Producer(넘긴 뒤)는 바꾸지 않는다 — 아래 평소 길로 간다.
+    if (stage === 'producer' && !imageFirst && !opts?.silentUser && !opts?.askOnly && !useProjectStore.getState().producerLocked && writerProseLive()) {
+      const pickedLanguage = selectedProducerDialogueLanguage(trimmed, history.slice(-1).map((m) => ({ role: m.role, content: m.content })))
+      if (pickedLanguage) {
+        if (get().suggestion?.stage === 'producer') get().dismissSuggestion({ implicit: true })
+        const outcome = useProducerStore.getState().applyExtractedSettings({ dialogueLanguage: pickedLanguage })
+        const saved = outcome === 'applied' || outcome === 'noop' ? await useProducerStore.getState().saveDraftNow() : false
+        if (!isCurrentSession()) return
+        const names: Record<string, string> = { ko: 'Korean', en: 'English', ja: 'Japanese', zh: 'Chinese' }
+        const label = translate(contentLocale(), names[pickedLanguage] ?? pickedLanguage)
+        get().appendLocalExchange('producer', trimmed, saved
+          ? translate(contentLocale(), 'Dialogue language saved as {language}.', { language: label })
+          : translate(contentLocale(), 'Could not save the dialogue language as {language}. Please ask me to save it again.', { language: label }))
+        return
+      }
+    }
 
     const sceneSuggestion = get().suggestion
     const sceneChoices = sceneSuggestion?.id === `scene-story-edit:${projectId}`

@@ -192,6 +192,8 @@ export function FileChip({ file, onRemove, disabled }: { file: EntryFileMeta; on
       <Icon className="size-3.5 shrink-0 text-muted-foreground" aria-hidden />
       <span className="truncate font-medium">{file.name}</span>
       <span className="shrink-0 text-muted-foreground">{status}</span>
+      {/* 글이 다 읽히지 않았다(100KB 넘는 글 · 끊긴 그림 읽기) — 읽은 데까지만 쓴다고 알린다(2026-12-19 오너). */}
+      {file.truncated && !file.noText ? <span className="shrink-0 text-warning">{t('The rest was cut off')}</span> : null}
       {onRemove ? (
         <button
           type="button"
