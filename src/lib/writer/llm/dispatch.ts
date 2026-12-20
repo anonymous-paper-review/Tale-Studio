@@ -1,6 +1,7 @@
 // 다중 provider dispatcher (S/V/C 축별로 다른 모델 사용 가능)
 import { geminiGenerateJson } from './gemini';
 import { claudeGenerateJson } from './claude';
+import { WRITER_CLAUDE_MODEL } from './claude-model';
 import { localGenerateJson } from './local';
 import { LossyRepairError } from './json_repair';
 import type { LlmProvider } from './raw_collector';
@@ -23,7 +24,7 @@ export interface PipelineModelsConfig {
 export const DEFAULT_MODELS: PipelineModelsConfig = {
   S: { provider: 'gemini', model: 'gemini-3.6-flash' },
   V: { provider: 'gemini', model: 'gemini-3.6-flash' },
-  C: { provider: 'claude', model: 'claude-sonnet-4-6' },
+  C: { provider: 'claude', model: WRITER_CLAUDE_MODEL },
 };
 
 export interface DispatchOptions {

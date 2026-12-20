@@ -37,9 +37,9 @@ describe('Writer 의 Claude 요청 — 스트리밍', () => {
     expect(sdk.create).not.toHaveBeenCalled()
   })
 
-  // 왜: 실제로 막히던 길 — 샷 점검은 점검 축 기본 모델(Claude 4.x)로 답 한도 32,000 을 보낸다.
-  it('샷 점검처럼 기본 점검 모델(Claude 4.x)에 답 한도 32,000 으로 보내는 요청이 거절 없이 결과를 받는다', async () => {
-    expect(DEFAULT_MODELS.C).toMatchObject({ provider: 'claude', model: expect.stringMatching(/^claude-[a-z]+-4/) })
+  // 왜: 실제로 막히던 길 — 샷 점검은 점검 축 기본 모델(Sonnet 5.5, 오너 2026-12-21 문장 변경 승인)로 답 한도 32,000 을 보낸다.
+  it('샷 점검처럼 기본 점검 모델(Sonnet 5.5)에 답 한도 32,000 으로 보내는 요청이 거절 없이 결과를 받는다', async () => {
+    expect(DEFAULT_MODELS.C).toMatchObject({ provider: 'claude', model: 'claude-sonnet-5-5' })
     const result = await generateJson<{ semantic_issues: unknown[] }>('점검해 줘', DEFAULT_MODELS.C, { systemInstruction: '점검 지시', temperature: 0.3, maxTokens: 32000 })
     expect(result.semantic_issues).toHaveLength(1)
   })
