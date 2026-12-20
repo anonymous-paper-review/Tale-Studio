@@ -37,6 +37,8 @@ import {
 } from '@/lib/series/redraw-reference'
 import { isChatTraceId } from '@/lib/chat-trace'
 import { chatTraceBelongsToProject } from '@/lib/chat-trace-server'
+import { firstDrawComicRef, locationComicReference } from '@/lib/artist/comic-refs'
+import { readComicRefs } from '@/lib/artist/comic-refs-server'
 
 export const runtime = 'nodejs'
 export const maxDuration = 60
@@ -253,6 +255,18 @@ export async function POST(req: Request) {
       })
       if (rejected) return rejected
       throw e
+    }
+
+    // 만화 원고로 만든 작품(2026-12-21 First Woman 시험): 자동 초안 첫 묶음 뒤를 이 화면이 이어 그리므로, 아직 그림이 없는
+    //   기본 모습 배경에는 그 장소가 나온 원작 칸을 마지막 참고 그림으로 넣는다(자동 초안과 같은 규칙 — 시리즈·견본이 있으면 넣지 않는다).
+    //   내용 검사 뒤에 둔다 — 만화가 아닌 작품은 원작 칸 표가 비어 배경 행을 더 읽지 않는다.
+    if (!appearanceKey && !seriesWideShot && !styleSampleUrl) {
+      const placeRef = firstDrawComicRef(await readComicRefs(projectId), 'location', locationId, false)
+      const comicPlace = placeRef && !(await currentWideShot(projectId, locationId)) ? locationComicReference(null, placeRef) : null
+      if (comicPlace) {
+        referenceImageUrls = [...referenceImageUrls, ...comicPlace.urls]
+        submitPrompt = comicPlace.prompt(submitPrompt)
+      }
     }
 
     // 제출은 자리 예약 뒤에만 일어난다(world-submit.ts) — 트리거가 자리 없음으로 거절하면 그 예외를

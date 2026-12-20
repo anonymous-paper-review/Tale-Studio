@@ -34,6 +34,15 @@ export function comicRefKey(kind: ComicRefKind, id: string): string {
   return `${kind}:${id}`
 }
 
+/**
+ * Artist 화면이 이어 그리는 첫 그림의 원작 칸(2026-12-21) — 아직 그리지 않은 인물·장소만. 이미 그림이 있으면 그 그림이 기준이라 null.
+ *   만화가 아닌 작품은 표가 비어 늘 null 이다.
+ */
+export function firstDrawComicRef(refs: ReadonlyMap<string, string>, kind: ComicRefKind, id: string, alreadyDrawn: boolean): string | null {
+  if (alreadyDrawn) return null
+  return refs.get(comicRefKey(kind, id))?.trim() || null
+}
+
 const strings = (raw: unknown): string[] => (Array.isArray(raw) ? raw.filter((x): x is string => typeof x === 'string' && !!x.trim()) : [])
 
 /** 기록 읽기 — 원고 쪽이 하나도 없으면 만화 작품이 아니다(null). */
