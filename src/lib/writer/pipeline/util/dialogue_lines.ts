@@ -52,3 +52,11 @@ export function shotDialogueLines(shotDialogue: ShotDialogue | null | undefined,
 export function shotSoundCues(shotDialogue: ShotDialogue | null | undefined): string[] {
   return (shotDialogue?.sound ?? []).map((text) => (typeof text === 'string' ? text.trim() : '')).filter(Boolean)
 }
+
+/** 한 번에 넣는 샷들의 효과음 칸 — 하나라도 효과음이 있으면 모든 샷에 칸을 싣는다(없는 샷은 빈 목록).
+ *  일부만 실으면 묶음 저장이 나머지 샷의 칸을 빈 값(null)으로 채워 "빈 값 금지"에 걸린다(2026-12-21 QA).
+ *  하나도 없으면 싣지 않는다 — 칸을 아직 안 만든 DB 에서도 보통 작품이 저장된다. 약속: tests/writer/sound-save.test.ts */
+export function shotSoundCueFields(shotDialogues: Array<ShotDialogue | null | undefined>): Array<{ sound_cues?: string[] }> {
+  const cues = shotDialogues.map(shotSoundCues)
+  return cues.some((list) => list.length) ? cues.map((list) => ({ sound_cues: list })) : cues.map(() => ({}))
+}
