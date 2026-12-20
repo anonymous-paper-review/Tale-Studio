@@ -7,6 +7,7 @@ import {
   buildComicScriptPrompt,
   buildComicSpeakerUnifyPrompt,
   comicSpeakers,
+  dropUnreadableScreenText,
   renameComicSpeakers,
   checkComicScript,
   chunkComicPages,
@@ -76,7 +77,8 @@ export async function runComicScript(
     return { ok: false, reason: failed.reason }
   }
   const done = runs as Array<Extract<PartRun, { ok: true }>>
-  const script = done.length === 1 ? done[0].script : await unifyNames(joinComicScripts(done.map((run) => run.script)))
+  const joined = done.length === 1 ? done[0].script : await unifyNames(joinComicScripts(done.map((run) => run.script)))
+  const script = dropUnreadableScreenText(joined)
   const check = checkComicScript(script)
   if (!check.ok) return { ok: false, reason: check.reason }
   return { ok: true, script, stats: check.stats, attempts: Math.max(...done.map((run) => run.attempts)) }

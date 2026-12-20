@@ -51,7 +51,7 @@ export function buildComicScriptPrompt({ pageCount, actionLanguage = 'ko', notCo
     '2. 칸을 빠뜨리거나 합치지 않는다. 칸마다 그 칸에 그려진 것(누가 · 어디서 · 무엇을 하는지, 표정, 화면 크기)을 지문 한 단락으로 먼저 쓰고, 이어서 그 칸의 대사와 글자를 쓴다. 칸과 칸 사이는 빈 줄 하나.', // i18n-ok: 모델 지시문
     '3. 장소나 때가 바뀌면 새 장면 머리를 쓴다: `S#번호. 장소 - 때` (첫 칸 앞에도 하나).', // i18n-ok: 모델 지시문(대본 해석기가 읽는 표기)
     '4. 대사는 `이름: 대사` 한 줄. 이름을 알 수 없으면 생김새로 짧게 부르고(예: 남자, 소녀) 끝까지 같은 이름을 쓴다. 대사에서 이름이 나오면 그 이름을 쓴다. 속마음 · 혼잣말은 `이름 (V.O.): 대사`.', // i18n-ok: 모델 지시문
-    '5. 효과음은 `효과음: 글자`, 내레이션 상자는 `자막: 글자`, 그림 속 화면 글자(간판 · 휴대폰 알림 · 화면 안내 등)는 `화면 문자: 글자`.', // i18n-ok: 모델 지시문
+    '5. 효과음은 `효과음: 글자`, 내레이션 상자는 `해설: 글자`, 그림 속 화면 글자(간판 · 휴대폰 알림 · 화면 안내 등)는 `화면 문자: 글자`.', // i18n-ok: 모델 지시문
     '6. 만화 제목이 그림에 있으면 맨 위에 `제목: 제목` 한 줄. 쪽 번호 · 작가 이름 · 저작권 표시는 옮기지 않는다.', // i18n-ok: 모델 지시문
     `7. 그림에 없는 사건 · 대사 · 설명을 지어내지 않는다. 지문은 보이는 것만 짧게, ${lang}로 쓴다.`, // i18n-ok: 모델 지시문
     '8. 답은 ```script 코드블록 하나에 대본만 쓴다. 다른 말은 쓰지 않는다.', // i18n-ok: 모델 지시문
@@ -160,7 +160,7 @@ export function checkComicScript(script: string): ComicScriptCheck {
 //   대사 줄의 말하는 사람 이름만 바꾼다. 지문 · 대사 글은 그대로. 바꿀 이름은 대본에서 실제로 말한 이름이어야 한다.
 //   약속: tests/producer/comic-name-unify.test.ts
 const COMIC_SPEAKER_LINE = /^([^:\n()]+?)(\s*\([^)\n]*\))?:(.*)$/
-const COMIC_RESERVED_LABELS = new Set(['효과음', '자막', '화면 문자', '제목']) // i18n-ok: 모델 지시문 · 대본 표기
+const COMIC_RESERVED_LABELS = new Set(['효과음', '자막', '화면 문자', '제목', '해설']) // i18n-ok: 모델 지시문 · 대본 표기
 
 function comicSpeakerOf(line: string): { name: string; tail: string } | null {
   if (/^S#\d+/.test(line.trim())) return null
@@ -206,4 +206,13 @@ export function buildComicSpeakerUnifyPrompt(script: string, speakers: string[])
     '',
     script,
   ].join('\n')
+}
+
+// 읽지 못한 그림 속 글자(2026-12-20 오너 "오케이"): "화면 문자:" 줄에 [판독 불가]가 있으면 그 줄을 뺀다 — 그림에 "[판독 불가]"가
+//   그려지거나 뜻 없는 글자가 남지 않게. 대사 · 지문 · 해설은 건드리지 않는다. 약속: tests/producer/comic-unreadable-text.test.ts
+export function dropUnreadableScreenText(script: string): string {
+  return script
+    .split('\n')
+    .filter((line) => !(/^\s*화면 ?문자\s*[:：]/.test(line) && line.includes('[판독 불가]'))) // i18n-ok: 대본 표기
+    .join('\n')
 }

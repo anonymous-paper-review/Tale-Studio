@@ -14,7 +14,8 @@ export async function translatePreservedDialogue(
   translate: DialogueTranslator,
 ): Promise<DialogueTrack> {
   if (!language) return track
-  const lines = track.scenes.flatMap((scene) => scene.shots.flatMap((shot) => shot.dialogue.map((d) => d.line)))
+  // 해설(만화 내레이션 상자)도 함께 옮긴다 — 샷마다 대사 줄 다음에 해설 한 줄(2026-12-20).
+  const lines = track.scenes.flatMap((scene) => scene.shots.flatMap((shot) => [...shot.dialogue.map((d) => d.line), ...(shot.narration ? [shot.narration] : [])]))
   if (lines.length === 0) return track
   const source = manuscriptDialogueLanguage(lines.join('\n'), language)
   if (!source || source === language) return track
@@ -30,17 +31,19 @@ export async function translatePreservedDialogue(
     return track
   }
   let i = 0
+  // 빈 줄로 돌아온 한 줄만 원문 그대로(2026-12-20 좀비 웹툰: 한 줄 때문에 82줄 전부가 원문으로 남았다).
+  const take = (original: string) => {
+    const line = translated[i++]
+    return typeof line === 'string' && line.trim() ? line.trim() : original
+  }
   return {
     ...track,
     scenes: track.scenes.map((scene) => ({
       ...scene,
       shots: scene.shots.map((shot) => ({
         ...shot,
-        dialogue: shot.dialogue.map((d) => {
-          // 빈 줄로 돌아온 한 줄만 원문 그대로(2026-12-20 좀비 웹툰: 한 줄 때문에 82줄 전부가 원문으로 남았다).
-          const line = translated[i++]
-          return { ...d, line: typeof line === 'string' && line.trim() ? line.trim() : d.line }
-        }),
+        dialogue: shot.dialogue.map((d) => ({ ...d, line: take(d.line) })),
+        narration: shot.narration ? take(shot.narration) : shot.narration,
       })),
     })),
   }
