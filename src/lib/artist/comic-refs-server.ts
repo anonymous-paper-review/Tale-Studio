@@ -1,6 +1,7 @@
 // 만화 원작 칸 참고 — 저장 · 모델 호출 · 자르기(서버). 규칙은 comic-refs.ts(순수). 약속: tests/artist/comic-refs.test.ts
 //   기록은 작품 보관함의 파일(`{작업 공간}/{프로젝트}/comic-refs/manifest.json`) 하나다 — DB 칸을 새로 만들지 않고,
 //   만화 원고로 만든 작품에만 생긴다. 파일이 없으면 아무것도 하지 않는다(만화가 아닌 작품은 지금 그대로).
+import { createHash } from 'node:crypto'
 import sharp from 'sharp'
 import { CLAUDE_MODEL, getAnthropicClient } from '@/lib/claude'
 import { supabaseAdmin } from '@/lib/supabase/admin'
@@ -101,7 +102,8 @@ async function cropAndStore(folder: string, hit: ComicRefHit, pageUrl: string): 
   const rect = cropRect(hit.box, meta.width ?? 0, meta.height ?? 0)
   if (!rect) return null
   const data = await image.extract(rect).jpeg({ quality: 90 }).toBuffer()
-  const path = `${folder}/comic-refs/${hit.key.replace(/[^A-Za-z0-9_-]/g, '_')}.jpg`
+  // 한글 id(배경 "거실" · "거리")는 글자를 지우면 이름이 겹쳐 서로 덮었다 — key 의 지문으로 이름을 짓는다.
+  const path = `${folder}/comic-refs/${createHash('sha256').update(hit.key).digest('hex').slice(0, 16)}.jpg`
   const { error } = await mediaUpload(path, data, { contentType: 'image/jpeg', upsert: true })
   if (error) throw new Error(error.message)
   return `${mediaPublicUrl(path)}?v=${Date.now()}`
@@ -143,6 +145,13 @@ export async function readComicRefs(projectId: string): Promise<ComicRefs> {
   } catch {
     return new Map()
   }
+}
+
+/** 원고 쪽은 그대로 두고 찾은 칸을 모두 비운다 — 다음 찾기가 처음부터 다시 찾는다. */
+export async function resetComicRefs(projectId: string): Promise<void> {
+  const folder = await projectFolder(projectId)
+  const manifest = folder ? await readManifest(folder) : null
+  if (folder && manifest) await writeManifest(folder, { pages: manifest.pages, refs: {}, missing: [] })
 }
 
 /** 원고 기록이 있는가(만화 원고로 만든 작품인가). */

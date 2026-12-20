@@ -7,7 +7,7 @@ import { getUser } from '@/lib/supabase/auth'
 import { demoWriteBlock } from '@/lib/demo/guard-server'
 import { userOwnsProject } from '@/lib/generation-jobs'
 import { isOwnMediaUrl, MAX_ATTACHMENT_IMAGES } from '@/lib/upload/attachment'
-import { comicRefsRecorded, ensureComicRefs, saveComicPages } from '@/lib/artist/comic-refs-server'
+import { comicRefsRecorded, ensureComicRefs, resetComicRefs, saveComicPages } from '@/lib/artist/comic-refs-server'
 
 export const runtime = 'nodejs'
 export const maxDuration = 120
@@ -18,7 +18,7 @@ export async function POST(req: Request) {
   const user = await getUser()
   if (!user) return NextResponse.json({ error: 'Unauthorized' }, { status: 401 })
 
-  const body = (await req.json().catch(() => null)) as { projectId?: unknown; pages?: unknown } | null
+  const body = (await req.json().catch(() => null)) as { projectId?: unknown; pages?: unknown; redo?: unknown } | null
   const projectId = typeof body?.projectId === 'string' ? body.projectId : ''
   if (!projectId) return NextResponse.json({ error: 'Invalid request' }, { status: 400 })
   const pages = Array.isArray(body?.pages) ? body.pages.filter((u): u is string => typeof u === 'string') : []
@@ -28,6 +28,8 @@ export async function POST(req: Request) {
   if (!(await userOwnsProject(projectId, user.id))) return NextResponse.json({ error: 'Forbidden' }, { status: 403 })
 
   if (pages.length && !(await comicRefsRecorded(projectId))) await saveComicPages(projectId, pages)
+  // redo: 찾은 칸을 비우고 처음부터 다시 찾는다(그림 읽는 AI 한 번).
+  else if (body?.redo === true) await resetComicRefs(projectId)
   const refs = await ensureComicRefs(projectId)
   return NextResponse.json({ refs: Object.fromEntries(refs) })
 }
