@@ -26,6 +26,7 @@ import { evaluateProducerGate } from '@/lib/producer-gate'
 import { selectedProducerDialogueLanguage } from '@/lib/producer-dialogue-language'
 import { fixKoreanParticles } from '@/lib/korean-particles'
 import { coerceCardFill, matchImageUseAnswer, matchImageUseInText, matchYesNo, type CardFill, type ImageUseAnswer } from '@/lib/producer/image-role'
+import { comicCutNotice } from '@/lib/producer/comic-script'
 import { MAX_COMIC_PAGES, comicRewriteQuestion, comicStyleQuestion, imageBatchQuestion, matchBatchImageAnswer, matchComicAnswer, matchComicIntentInText, matchComicStyleAnswer, sortComicPages } from '@/lib/producer/comic-intake'
 import { answersRestoredImageQuestion, characterPickOptions, imageRoleOptions, isImageQuestionId, matchCharacterPick, matchWriterBatch, matchWriterComicRewrite, matchWriterComicStyle, matchWriterImageUse, matchWriterStyleAttachment, styleAttachmentOptions } from '@/lib/producer/chip-answer'
 import { CHAT_IMAGE_ROLE_CONSENT, CHAT_STYLE_CONFIRM_CONSENT, CHAT_STYLE_REQUEST_CONSENT, COMIC_ANALYSIS_CONSENT, CREATION_ANALYSIS_CONSENT, STYLE_PICKER_CONSENT } from '@/lib/style-facets/consent'
@@ -837,6 +838,20 @@ function producerSpeaker(projectId: string, stage: StageId = 'producer'): (conte
   }
 }
 
+// 그림체 기준 쪽(2026-12-20 좀비 웹툰 QA): 여러 쪽이면 인물이 가장 잘 보이는 쪽을 모델이 고른다. 실패하면 첫 쪽.
+//   약속: tests/producer/comic-style-page-chat.test.ts
+async function pickComicStylePage(projectId: string, pages: ChatImageInput[], consent: string): Promise<ChatImageInput> {
+  if (pages.length < 2) return pages[0]
+  try {
+    const res = await postJson('/api/produce/comic-style-page', { projectId, imageUrls: pages.map((page) => page.thumbUrl), consent })
+    const picked = (await res.json().catch(() => ({}))) as { index?: unknown }
+    const index = typeof picked.index === 'number' ? picked.index : -1
+    return res.ok && pages[index] ? pages[index] : pages[0]
+  } catch {
+    return pages[0]
+  }
+}
+
 /**
  * 그림 한 장을 이 프로젝트 그림체(사용자 앵커)로 정하고 그림체 분석기로 분석한다(2026-10-09 — 만화 원고 · 새 프로젝트의 그림체 그림).
  *   그림체 등록은 매체(애니 · 카툰 · 실사 등)가 있어야 받는다 — 먼저 허용 목록에서 고르고, 못 고르면 정하지 않는다.
@@ -966,10 +981,13 @@ async function runComicAdaptation(
         pages: pages.map((page) => ({ name: page.name, urls: comicPageUrls(page) })),
         actionLanguage: voice === 'en' ? 'en' : 'ko',
       })
-      const body = (await res.json().catch(() => ({}))) as { script?: unknown; stats?: { scenes?: number; dialogue_lines?: number } }
+      const body = (await res.json().catch(() => ({}))) as { script?: unknown; stats?: { scenes?: number; dialogue_lines?: number }; reason?: unknown; pagesRead?: unknown; pageCount?: unknown }
       if (!sameProject()) return false
       if (!res.ok || typeof body.script !== 'string' || !body.script.trim()) {
-        speak(failed)
+        // 읽다 끊겼으면 몇 쪽까지 읽었는지 알린다 — 잘린 대본은 쓰지 않는다(2026-12-19 오너 "끊김 알림").
+        speak(body.reason === 'cut' && typeof body.pagesRead === 'number' && typeof body.pageCount === 'number'
+          ? comicCutNotice({ pagesRead: body.pagesRead, pageCount: body.pageCount }, voice)
+          : failed)
         offerComicRetry(get, { pages, consent, then: opts.then ?? null, ...(opts.rewriteDraft ? { rewriteDraft: true } : {}) })
         return false
       }
@@ -1027,7 +1045,7 @@ async function runComicAdaptation(
 
   let styleDone: Promise<void> = Promise.resolve()
   if (!opts.skipStyle && opts.styleImage) styleDone = runStyleFromImage(opts.styleImage, 'picture', consent)
-  else if (!opts.skipStyle && styleMode === 'lock') styleDone = runStyleFromImage(pages[0], 'comic', consent)
+  else if (!opts.skipStyle && styleMode === 'lock') styleDone = pickComicStylePage(projectId, pages, consent).then((page) => runStyleFromImage(page, 'comic', consent))
   else if (!opts.skipStyle && styleMode === 'adapt') {
     // 각색: 만화 그림을 그림체로 쓰지 않는다 — 만들 스타일(실사 등)을 사용자가 고르게 스타일 고르기 창을 띄운다.
     speak(translate(voice, "I won't use the comic art style. Choose the style to make it in."))
@@ -3101,6 +3119,25 @@ export const useGlobalChatStore = create<GlobalChatState>((set, get) => ({
     const imageFirst = stage === 'producer' && imageTurnFirst(get(), { text: trimmed, hasImages: (attachmentImageUrls?.length ?? 0) > 0, hidden: opts?.silentUser === true, projectId })
     // 그림체로 쓸지 묻는 질문은 닫을 수 있다 — Writer 화면에서 그 답이 아닌 말이 오면 질문을 끝내고 그 말은 산문 고침으로 간다(아래 예전 Producer 와 같다).
     if (stage === 'producer' && !imageFirst && !opts?.silentUser && get().styleAttachmentGate && writerProseLive()) set({ styleAttachmentGate: null })
+
+    // 대사 언어를 고르는 말(Lumi 질문의 답 · "대사는 한국어로")은 산문 수정 요청이 아니다 — Writer 산문 화면이어도 대사 언어로 저장한다(2026-12-19 QA).
+    //   만화로 다시 쓴 원작 그대로 프로젝트에서 이 답이 산문 고침으로 가 "산문을 고칠 수 없어요"만 돌아오고, 대사 언어가 빈 채로 남아
+    //   콘티의 씬 · 샷 나누기가 "대사 언어 필요"로 막혔다. 잠긴 Producer(넘긴 뒤)는 바꾸지 않는다 — 아래 평소 길로 간다.
+    if (stage === 'producer' && !imageFirst && !opts?.silentUser && !opts?.askOnly && !useProjectStore.getState().producerLocked && writerProseLive()) {
+      const pickedLanguage = selectedProducerDialogueLanguage(trimmed, history.slice(-1).map((m) => ({ role: m.role, content: m.content })))
+      if (pickedLanguage) {
+        if (get().suggestion?.stage === 'producer') get().dismissSuggestion({ implicit: true })
+        const outcome = useProducerStore.getState().applyExtractedSettings({ dialogueLanguage: pickedLanguage })
+        const saved = outcome === 'applied' || outcome === 'noop' ? await useProducerStore.getState().saveDraftNow() : false
+        if (!isCurrentSession()) return
+        const names: Record<string, string> = { ko: 'Korean', en: 'English', ja: 'Japanese', zh: 'Chinese' }
+        const label = translate(contentLocale(), names[pickedLanguage] ?? pickedLanguage)
+        get().appendLocalExchange('producer', trimmed, saved
+          ? translate(contentLocale(), 'Dialogue language saved as {language}.', { language: label })
+          : translate(contentLocale(), 'Could not save the dialogue language as {language}. Please ask me to save it again.', { language: label }))
+        return
+      }
+    }
 
     const sceneSuggestion = get().suggestion
     const sceneChoices = sceneSuggestion?.id === `scene-story-edit:${projectId}`

@@ -1,64 +1,72 @@
 'use client'
 
-import { useEffect, useRef } from 'react'
+import { useEffect } from 'react'
 import { useRouter } from 'next/navigation'
 import { toast } from 'sonner'
 import { createClient } from '@/lib/supabase/client'
 import { translate } from '@/lib/i18n'
 import { useLocaleStore } from '@/stores/locale-store'
-import { idleLogoutExempt } from '@/lib/idle-logout'
+import { useProjectStore } from '@/stores/project-store'
+import { activeJobsSnapshot } from '@/lib/generation-queue'
+import { aiWorkInProgress, idleLogoutExempt, nextIdleClock, type IdleClock } from '@/lib/idle-logout'
+import { useAiBusyStore } from '@/stores/ai-busy-store'
 import { signOutHere } from '@/lib/signed-in-reset'
 
-const IDLE_TIMEOUT = 30 * 60 * 1000 // 30 minutes
-const WARNING_BEFORE = 5 * 60 * 1000 // warn 5 min before
-
-// 유휴 자동 로그아웃 예외 계정 — 관리자(2026-07-09) · 시연 계정(2026-10-27 오너). 목록은 src/lib/idle-logout.ts 한 곳.
+// 30분 무조작 자동 로그아웃(25분에 경고). 예외 계정 목록은 src/lib/idle-logout.ts 한 곳.
+// 2026-12-20: AI가 그림 · 대본을 만드는 동안에는 로그아웃하지 않고, 끝난 때부터 다시 센다(nextIdleClock) —
+//   실사 그림 140장을 기다리던 중 30분째 로그아웃돼 남은 그림이 멈췄다(좀비 웹툰 시험).
+const CHECK_EVERY_MS = 15_000
 
 export function useIdleTimeout() {
   const router = useRouter()
-  const idleTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
-  const warnTimer = useRef<ReturnType<typeof setTimeout> | null>(null)
-  const warned = useRef(false)
 
   useEffect(() => {
     const supabase = createClient()
     let disposed = false
+    let clock: IdleClock = { idleSince: Date.now(), warned: false }
+    let interval: ReturnType<typeof setInterval> | null = null
+    let loggingOut = false
     const events = ['mousemove', 'keydown', 'mousedown', 'touchstart'] as const
 
-    function resetTimers() {
-      if (idleTimer.current) clearTimeout(idleTimer.current)
-      if (warnTimer.current) clearTimeout(warnTimer.current)
-      warned.current = false
+    const touch = () => {
+      clock = { idleSince: Date.now(), warned: false }
+    }
 
-      warnTimer.current = setTimeout(() => {
-        warned.current = true
+    const check = async () => {
+      if (loggingOut) return
+      const aiWorking = aiWorkInProgress({
+        activeJobs: activeJobsSnapshot(useProjectStore.getState().projectId),
+        holds: useAiBusyStore.getState().tokens.length,
+      })
+      const step = nextIdleClock(clock, { now: Date.now(), aiWorking })
+      clock = step.clock
+      if (step.action === 'warn') {
         const locale = useLocaleStore.getState().locale
         toast.warning(translate(locale, 'Your session is about to expire'), {
           description: translate(locale, "You'll be automatically logged out after 5 minutes of inactivity."),
           duration: 10_000,
         })
-      }, IDLE_TIMEOUT - WARNING_BEFORE)
-
-      idleTimer.current = setTimeout(async () => {
+      } else if (step.action === 'logout') {
+        loggingOut = true
         // 이 탭의 로그아웃 — 스튜디오를 비우는 쪽이 목록으로 보내지 않고 여기서 /login 으로 간다(signed-in-reset).
         await signOutHere(() => supabase.auth.signOut())
         router.push('/login')
-      }, IDLE_TIMEOUT)
+      }
     }
 
-    // 현재 로그인 계정이 예외 목록이면 유휴 타이머·리스너를 아예 가동하지 않는다(= 자동 로그아웃 없음).
+    // 현재 로그인 계정이 예외 목록이면 시계 · 리스너를 아예 가동하지 않는다(= 자동 로그아웃 없음).
     void supabase.auth.getUser().then(({ data }) => {
       if (disposed) return
       if (idleLogoutExempt(data.user?.email)) return
-      events.forEach((e) => window.addEventListener(e, resetTimers, { passive: true }))
-      resetTimers()
+      events.forEach((e) => window.addEventListener(e, touch, { passive: true }))
+      touch()
+      interval = setInterval(() => void check(), CHECK_EVERY_MS)
     })
 
     return () => {
       disposed = true
-      events.forEach((e) => window.removeEventListener(e, resetTimers))
-      if (idleTimer.current) clearTimeout(idleTimer.current)
-      if (warnTimer.current) clearTimeout(warnTimer.current)
+      events.forEach((e) => window.removeEventListener(e, touch))
+      if (interval) clearInterval(interval)
     }
   }, [router])
 }

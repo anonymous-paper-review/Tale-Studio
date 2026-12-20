@@ -12,6 +12,7 @@ import type {
   PipelineInput,
   Scenes,
   SceneShotDialogue,
+  ShotDialogue,
   ShotDialogueLine,
   StoryScene,
   VoiceProfile,
@@ -56,9 +57,12 @@ function dialogueBeat(el: Extract<ScriptElement, { type: 'dialogue' }>): string 
   return `${el.character}: ${par}${el.text.replace(/\s*\n\s*/g, ' ')}`;
 }
 
-function isBeatElement(el: ScriptElement): el is Extract<ScriptElement, { type: 'action' | 'dialogue' }> {
-  return el.type === 'action' || el.type === 'dialogue';
+function isBeatElement(el: ScriptElement): el is Extract<ScriptElement, { type: 'action' | 'dialogue' | 'narration' }> {
+  // 해설(만화 내레이션 상자)도 흐름의 한 비트다 — 샷 나누기가 그 자리를 덮어야 해설을 실을 샷이 정해진다(2026-12-20).
+  return el.type === 'action' || el.type === 'dialogue' || el.type === 'narration';
 }
+
+const NARRATION_BEAT_PREFIX = '해설: '; // i18n-ok: 대본 표기
 
 function deliveryOf(el: Extract<ScriptElement, { type: 'dialogue' }>): string {
   return [el.extension, el.parenthetical].filter(Boolean).join(' / ');
@@ -103,7 +107,7 @@ export interface ScenesFromScriptOptions {
 export function scenesFromScript(doc: ScriptDocument, opts: ScenesFromScriptOptions = {}): Scenes {
   const refs = actRefs(doc.scenes.length, opts.structure);
   const scenes: StoryScene[] = doc.scenes.map((sc, i) => {
-    const beats = sc.elements.filter(isBeatElement).map((el) => (el.type === 'dialogue' ? dialogueBeat(el) : el.text));
+    const beats = sc.elements.filter(isBeatElement).map((el) => (el.type === 'dialogue' ? dialogueBeat(el) : el.type === 'narration' ? NARRATION_BEAT_PREFIX + el.text : el.text));
     const directions = sc.elements.filter((e) => !isBeatElement(e)).map((e) => e.text);
     const dialogues = sc.elements.filter((e): e is Extract<ScriptElement, { type: 'dialogue' }> => e.type === 'dialogue');
     const location = sc.location || doc.front_matter.default_location || sc.heading;
@@ -133,6 +137,35 @@ export function scenesFromScript(doc: ScriptDocument, opts: ScenesFromScriptOpti
     total_estimated_seconds: scenes.reduce((a, s) => a + s.estimated_seconds, 0),
     coverage_mode: 'honest',
   };
+}
+
+/** 해설 원소의 비트 인덱스(scene_actions 기준). 실행 기록의 비트에서 같은 해설을 먼저 찾고, 없으면 다시 읽은 번호. */
+function narrationBeats(sc: ScriptScene, storedBeats: readonly unknown[] | undefined): Array<{ beat: number; text: string }> {
+  const out: Array<{ beat: number; text: string }> = [];
+  const stored = (storedBeats ?? []).map((beat) => (typeof beat === 'string' ? beat.replace(/\s+/g, ' ').trim() : ''));
+  let beat = -1;
+  let cursor = 0;
+  for (const el of sc.elements) {
+    if (!isBeatElement(el)) continue;
+    beat++;
+    if (el.type !== 'narration') continue;
+    const own = (NARRATION_BEAT_PREFIX + el.text).replace(/\s+/g, ' ').trim();
+    const at = stored.findIndex((b, i) => i >= cursor && b.includes(own));
+    if (at >= 0) cursor = at + 1;
+    out.push({ beat: at >= 0 ? at : beat, text: el.text });
+  }
+  return out;
+}
+
+/** 효과음 원소의 자리 — 효과음은 비트가 아니라 바로 앞 비트(없으면 씬 첫 비트)에 붙인다. */
+function soundBeats(sc: ScriptScene): Array<{ beat: number; text: string }> {
+  const out: Array<{ beat: number; text: string }> = [];
+  let beat = -1;
+  for (const el of sc.elements) {
+    if (isBeatElement(el)) beat++;
+    else if (el.type === 'sound' && el.text.trim()) out.push({ beat: Math.max(0, beat), text: el.text.trim() });
+  }
+  return out;
 }
 
 /** 대사 원소의 비트 인덱스(scene_actions 기준)와 원소를 짝지어 돌려준다. */
@@ -220,8 +253,26 @@ export function dialogueTrackFromScript(doc: ScriptDocument, scenes: Scenes, dec
       if (id) lines.get(id)!.push(line);
       else orphan.push(line);
     }
-    const shotDialogue = shots.map((s) => ({ shot_id: s.shot_id, dialogue: lines.get(s.shot_id) ?? [], narration: null as string | null }));
-    if (orphan.length) shotDialogue.push({ shot_id: `${sc.scene_id}_unassigned`, dialogue: orphan, narration: null }); // 샷이 하나도 없는 씬 — 대사를 버리지 않는다
+    // 해설(만화 내레이션 상자)은 그 비트를 덮는 샷의 해설로 — 한 샷에 둘 이상이면 읽는 순서대로 잇는다(2026-12-20 오너 "오케이").
+    const narrations = new Map<string, string[]>();
+    const orphanNarration: string[] = [];
+    for (const { beat, text } of narrationBeats(sc, stored?.scene_actions)) {
+      const id = pick(beat);
+      if (id) narrations.set(id, [...(narrations.get(id) ?? []), text]);
+      else orphanNarration.push(text);
+    }
+    const joinNarration = (texts: string[] | undefined) => (texts?.length ? texts.join(' ') : null);
+    // 효과음(만화 의성어)은 그 자리를 덮는 샷의 소리 메모로 — 영상 지시문 · Editor 메모가 읽는다(2026-12-20 오너). 글자 그대로, 옮기지 않는다.
+    const sounds = new Map<string, string[]>();
+    const orphanSound: string[] = [];
+    for (const { beat, text } of soundBeats(sc)) {
+      const id = pick(beat);
+      if (id) sounds.set(id, [...(sounds.get(id) ?? []), text]);
+      else orphanSound.push(text);
+    }
+    const withSound = (row: ShotDialogue, texts: string[] | undefined): ShotDialogue => (texts?.length ? { ...row, sound: texts } : row);
+    const shotDialogue: ShotDialogue[] = shots.map((s) => withSound({ shot_id: s.shot_id, dialogue: lines.get(s.shot_id) ?? [], narration: joinNarration(narrations.get(s.shot_id)) }, sounds.get(s.shot_id)));
+    if (orphan.length || orphanNarration.length || orphanSound.length) shotDialogue.push(withSound({ shot_id: `${sc.scene_id}_unassigned`, dialogue: orphan, narration: joinNarration(orphanNarration) }, orphanSound)); // 샷이 하나도 없는 씬 — 대사를 버리지 않는다
     out.push({ scene_id: sc.scene_id, shots: shotDialogue });
   }
   return { profiles, scenes: out };

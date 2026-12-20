@@ -4,6 +4,8 @@
 //   "이름: 대사"), 라디오 1편((MUSIC…)/(SOUND…) 큐). research/seeds/scripts/ 참조.
 //   약속: tests/writer/script-parse.test.ts
 
+import { isWordLikeId } from '@/lib/cast-slug';
+
 export type ScriptKind = 'screenplay' | 'stage_play' | 'radio' | 'none';
 
 export interface ScriptDetection {
@@ -18,7 +20,9 @@ export type ScriptElement =
   | { type: 'transition'; text: string }
   | { type: 'camera'; text: string }
   | { type: 'sound'; text: string }
-  | { type: 'on_screen'; text: string };
+  | { type: 'on_screen'; text: string }
+  /** 해설(2026-12-20) — 만화의 내레이션 상자. "해설: 글자" 줄. 인물 대사가 아니라 화면 밖 해설 목소리 · 자막이다. */
+  | { type: 'narration'; text: string };
 
 export interface ScriptScene {
   scene_id: string;
@@ -136,6 +140,8 @@ const CAMERA_WORD_AFTER_DIRECTION_RE = /\S(?:으로|로|에|쪽)\s+(?:팬|패닝
 const KO_LABEL_END = '(?:\\b|(?<=[가-힣])(?=\\s*[:：]))';
 const ON_SCREEN_RE = new RegExp(`^\\s*(SUPER|ON SCREEN|TITLE CARD|CHYRON|TEXT ON SCREEN|INSERT\\s*[-–—:]?\\s*TEXT|자막|화면 ?문자|타이틀 ?카드|화면)${KO_LABEL_END}\\s*[:：\\-–—]?\\s*(.*)$`, 'i');
 const SOUND_LABEL_RE = new RegExp(`^\\s*(SFX|SOUND(?: EFFECT)?|MUSIC|효과음|음악|소리)${KO_LABEL_END}\\s*[:：\\-–—.]?\\s*(.*)$`, 'i');
+// 해설 줄(2026-12-20 오너 "오케이"): 만화 옮기기가 내레이션 상자를 "해설: 글자"로 쓴다 — 인물 "해설"로 읽지 않는다.
+const NARRATION_RE = /^\s*해설\s*[:：]\s*(.+)$/;
 const RADIO_CUE_RE = /^\s*\(\s*(MUSIC|SOUND|SFX|음악|효과음)(?:\b|(?<=[가-힣])(?=[\s:：)]))[^)]*\)\s*$/i;
 const SOUND_WORD_RE = /\b(DING|BANG|SLAM|CRASH|THUD|BUZZ|RING|KNOCK|BEEP|CLICK|SCREECH|SIREN|HONK|GUNSHOT|THUNDER|SPLASH|SCREAM|CLANG|BOOM|CLATTER|BZ+Z+)\b/g;
 const PARENTHETICAL_RE = /^\s*\((.*)\)\s*$/;
@@ -176,6 +182,7 @@ function isBlank(s: string): boolean {
 function isLabelBreak(t: string): boolean {
   const on = t.match(ON_SCREEN_RE);
   const sl = on ? null : t.match(SOUND_LABEL_RE);
+  if (NARRATION_RE.test(t)) return true;
   const label = on?.[1] ?? (sl && !hasLower(sl[1]) ? sl[1] : null);
   return !!label && /^\s*[:：]/.test(t.trimStart().slice(label.length));
 }
@@ -336,7 +343,8 @@ function slugify(name: string, fallbackIndex: number): string {
     .replace(/[’']/g, '')
     .replace(/[^a-z0-9]+/g, '_')
     .replace(/^_+|_+$/g, '');
-  return ascii || `char_${fallbackIndex}`;
+  // 영어 한 글자 · 흔한 낱말(목소리 A → a)은 번호로 쓰지 않는다 — 문장 속 관사가 인물 이름으로 바뀐다(cast-slug).
+  return ascii && !isWordLikeId(ascii) ? ascii : `char_${fallbackIndex}`;
 }
 
 // ── 판별 ─────────────────────────────────────────────────────────────────────
@@ -665,6 +673,8 @@ export function parseScript(text: string, opts?: { assumeScript?: boolean }): Sc
     if (act) { cur = newScene(act, { location: '', time_of_day: undefined }); stats.scenes++; i++; continue; }
     // 트랜지션 / 화면 문자 / 카메라 / 소리 라벨 / 라디오 큐
     if (TRANSITION_RE.test(s)) { pushEl({ type: 'transition', text: s }); i++; continue; }
+    const nar = s.match(NARRATION_RE);
+    if (nar && cur) { pushEl({ type: 'narration', text: nar[1].trim() }); i++; continue; }
     const on = s.match(ON_SCREEN_RE);
     if (on && !(on[1] === '화면' && !/^\s*화면\s*[:：]/.test(s))) { pushEl({ type: 'on_screen', text: on[2]?.trim() || s }); i++; continue; }
     if (RADIO_CUE_RE.test(s)) { pushEl({ type: 'sound', text: s.replace(/^\(|\)$/g, '').trim() }); i++; continue; }

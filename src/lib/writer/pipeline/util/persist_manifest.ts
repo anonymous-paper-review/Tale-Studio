@@ -23,7 +23,7 @@ import {
 } from '@/lib/writer/appearance-selection'
 import { fitShotDurationsToRuntime, reallocateShotDurations } from '@/lib/writer/pipeline/util/duration_reallocation'
 import { buildShotDialogueMap } from '@/lib/writer/pipeline/util/dialogue_join'
-import { castSpeakerId, shotDialogueLines } from '@/lib/writer/pipeline/util/dialogue_lines'
+import { castSpeakerId, shotDialogueLines, shotSoundCueFields } from '@/lib/writer/pipeline/util/dialogue_lines'
 import { isFlagOn } from '@/lib/flags'
 import {
   facetsHash,
@@ -951,8 +951,9 @@ export async function persistShotsToDb(
       locale,
       'shot action description',
     )
+    const soundFields = shotSoundCueFields(shRows.map((r) => r.shotDialogue))
     const { error: shotInsertErr } = await supabaseAdmin.from('shots').insert(
-      shRows.map((r) => {
+      shRows.map((r, rowIndex) => {
         // 화면 칸(_native): 옮긴 글이 있으면 그 글, 영어 프로젝트에서 한국어로 온 글은 영어로 옮긴 글(2026-11-15 chooseNativeText —
         //   운영 영어 프로젝트 샷 19개가 한국어로 보인 구멍). 고치기 스크립트(plan-native-repair)도 같은 함수를 쓴다.
         const actionEnText = actionEn.get(r.shotMainId) ?? r.actionNative
@@ -991,6 +992,9 @@ export async function persistShotsToDb(
           // #dialogue-v4: 화자 명시 대사 라인 (옛 chars[0] 화자 추정·dialogue_summary 폴백 폐기).
           //   내레이션(V.O.)과 등장인물 목록에 없는 화자는 characterId null 라인으로 — 뷰가 'V.O.'로 표기(dialogue_lines.ts).
           dialogue_lines: shotDialogueLines(r.shotDialogue, castIds),
+          // 소리 메모(만화 효과음, 2026-12-20 오너) — 원작 그대로 쓰는 대본만 채워진다. 영상 지시문 · Editor 메모가 읽는다.
+          //   작품에 효과음이 하나라도 있으면 모든 샷에 싣는다(shotSoundCueFields) — 일부만 실으면 묶음 저장이 null 로 채워 막힌다.
+          ...soundFields[rowIndex],
           camera_config: { ...DEFAULT_CAMERA },
           lighting_config: { ...DEFAULT_LIGHTING },
           sort_order: r.i,

@@ -29,6 +29,8 @@ import { chunksShotCheck, shotCheckEstMs } from '@/lib/writer/pipeline/shotcheck
 import { runDialogue, toDialogueTrack, type DialogueProgress } from '@/lib/writer/pipeline/stages/dialogue';
 // #script-preserve 2026-09-17: 대본 보존 — 씬·대사를 LLM 으로 다시 쓰지 않고 대본에서 옮긴다(tests/writer/script-preserve-steps.test.ts).
 import { preservedScript, scenesFromScript, annotateScriptScenes, dialogueTrackFromScript, mergeScriptSpeakers } from '@/lib/writer/script/preserve';
+import { translatePreservedDialogue } from '@/lib/writer/script/translate-dialogue';
+import { translateDialogueLines } from '@/lib/writer/pipeline/stages/translate-dialogue-llm';
 import { makeScriptSceneAnnotator } from '@/lib/writer/script/annotate';
 import { inferSceneCinematographyFromShots } from '@/lib/writer/pipeline/util/infer_v3';
 import { persistDesignTokens } from '@/lib/writer/pipeline/util/persist_design_tokens';
@@ -369,7 +371,12 @@ async function runLaneDialogue(
   if (s.dialogue !== undefined) return {};
   // #script-preserve: 대본을 보존하면 대사는 저작하지 않고 대본의 대사를 샷에 싣는다(LLM 없음).
   const preserved = preservedScript(s.input);
-  if (preserved) return { dialogue: dialogueTrackFromScript(mergeScriptSpeakers(preserved.doc, s._mergedCharacters), s.scenes!, s.decoupage!), dialoguePartial: undefined };
+  if (preserved) {
+    const track = dialogueTrackFromScript(mergeScriptSpeakers(preserved.doc, s._mergedCharacters), s.scenes!, s.decoupage!);
+    // 원고 언어와 대사 언어가 다르면 뜻은 그대로 고른 언어로 옮긴다(2026-12-20 오너 "고른 언어로 번역"). 실패하면 원문 그대로.
+    const dialogue = await translatePreservedDialogue(track, s.input.dialogueLanguage, (lines, language) => translateDialogueLines(lines, language, resolveModels(s.input).S));
+    return { dialogue, dialoguePartial: undefined };
+  }
   const models = resolveModels(s.input);
   // ⚠️ 씬 순차 + 글로벌 메모리 체인은 V4 품질 메커니즘(블라인드 A/B 검증) — 레인으로 분리만
   //   하고 내부는 병렬화하지 않는다. 씬 실패는 빈 대사로 흡수(runDialogue 내부 계약).

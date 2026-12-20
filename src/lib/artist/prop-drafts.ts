@@ -15,6 +15,7 @@ import { planPropImageSubmit } from '@/lib/artist/prop-image-plan'
 import { PROP_SHEET_FILE } from '@/lib/artist/prop-sheet-template'
 import { templateAssetUrl } from '@/lib/storage/template-asset'
 import { hasQueuedPropImageJob, submitPropImageJob } from '@/lib/artist/prop-jobs'
+import { comicRefOf, readComicRefs } from '@/lib/artist/comic-refs-server'
 
 export interface PropDraftResult {
   submitted: number
@@ -39,6 +40,8 @@ export async function triggerPropDrafts(projectId: string): Promise<PropDraftRes
     const templateUrl = await templateAssetUrl(PROP_SHEET_FILE)
     // 실사 그림체(기준 그림 없는 실사)만 사진 글(리드 R2) — 카드 · 창의 그리기와 같다.
     const photoLook = anchor ? null : await resolvePhotoLook(project as Parameters<typeof resolvePhotoLook>[0])
+    // 만화 원작 칸(2026-12-20 오너) — 인물 · 배경과 함께 앞에서 찾아 둔 기록을 읽기만 한다(AI 를 부르지 않는다). 만화가 아닌 작품은 빈 표.
+    const comicRefs = await readComicRefs(projectId)
     for (const row of rows) {
       if (await hasQueuedPropImageJob(projectId, row.prop_id)) {
         result.skipped++
@@ -50,7 +53,9 @@ export async function triggerPropDrafts(projectId: string): Promise<PropDraftRes
       }
       try {
         const appearance = row.appearance ?? ''
-        const plan = planPropImageSubmit({ name: row.name, appearance, anchor, styleWithoutReference, templateUrl, photoLook })
+        // 만화 원고로 만든 작품이면 그 소품이 나온 원작 칸을 마지막 참고 그림으로(2026-12-20 오너).
+        const comicPanelUrl = comicRefOf(comicRefs, 'prop', row.prop_id)
+        const plan = planPropImageSubmit({ name: row.name, appearance, anchor, styleWithoutReference, templateUrl, photoLook, comicPanelUrl })
         const moderation = await assertUserTextAllowed([row.name, appearance], { projectId, kind: 'prop_image', userId: null })
         try {
           const job = await submitPropImageJob({

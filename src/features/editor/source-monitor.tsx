@@ -99,6 +99,13 @@ export function SourceMonitor({ shotId }: { shotId: string | null }) {
           </span>
         </div>
       ) : null}
+      {shot.soundCues?.length ? (
+        // 소리 메모(만화 효과음, 2026-12-20 오너 "editor 단계에 볼 수 있는 메모") — 소리를 입힐 때 본다.
+        <p className="text-label text-muted-foreground" data-testid="shot-sound-memo">
+          <span className="font-semibold text-foreground">{t('Sound effects')}</span>{' '}
+          {shot.soundCues.join(' · ')}
+        </p>
+      ) : null}
     </div>
   )
 }

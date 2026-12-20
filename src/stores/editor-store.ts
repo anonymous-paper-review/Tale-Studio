@@ -70,9 +70,15 @@ function automatically(change: () => void): void {
   }
 }
 
+/** shots.sound_cues → 글 목록(빈 글 · 글 아닌 값은 뺀다). */
+function soundCuesOf(raw: unknown): string[] {
+  return Array.isArray(raw) ? raw.filter((c): c is string => typeof c === 'string' && !!c.trim()) : []
+}
+
 // Editor 를 열 때 샷 · 영상 목록을 기다리는 한도(QA 2026-11-03 밤 "Editor에서 무한 로딩") — 넘으면 기다림을 멈추고
 //   "클립을 불러오지 못했어요" + [다시 시도]. 연결이 멈추거나 로그인 갱신이 걸리면 읽기가 끝나지 않았다.
 //   약속: tests/editor/load-ends.test.ts
+
 export const EDITOR_LOAD_TIMEOUT_MS = 20_000
 
 // 이 문장은 실패 화면에 그대로 보인다 — 화면 언어로 낸다(2026-11-04 리드 2차 검토).
@@ -2336,6 +2342,8 @@ export const useEditorStore = create<EditorState>((set, get) => ({
             durationSeconds: s.duration_seconds ?? 5,
             generationMethod: (s.generation_method ?? 'T2V') as Shot['generationMethod'],
             dialogueLines: (s.dialogue_lines ?? []) as unknown as DialogueLine[],
+            // 소리 메모(만화 효과음, 2026-12-20 오너) — 소스 화면이 샷 메모로 보인다. 칸이 없는 DB · 빈 목록이면 싣지 않는다.
+            ...(soundCuesOf((s as { sound_cues?: unknown }).sound_cues).length ? { soundCues: soundCuesOf((s as { sound_cues?: unknown }).sound_cues) } : {}),
             camera: { ...DEFAULT_CAMERA, ...((s.camera_config ?? {}) as object) },
             lighting: { ...DEFAULT_LIGHTING, ...((s.lighting_config ?? {}) as object) },
             referenceImageUrl: s.reference_image ?? null,

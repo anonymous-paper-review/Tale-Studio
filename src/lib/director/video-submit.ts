@@ -714,7 +714,8 @@ async function prepareVideoRequest(
       standalone
         ? Promise.resolve({ data: null, error: null })
         // 방식(N4a): 씬 · 순서(① 앞 샷) · 인물 · 무대(② 참고 그림)도 같이 읽는다.
-        : supabaseAdmin.from('shots').select('shot_id, scene_id, sort_order, dynamic_spec, static_spec, design_ref, dialogue_lines, character_appearance_keys, characters, director_refs, prompt, director_prompt, storyboard_image, rough_storyboard').eq('project_id', projectId).eq('shot_id', writerShotId).maybeSingle(),
+        //   소리 메모(sound_cues)도 함께 — 칸 이름을 적지 않고 행 전체로 읽어, 칸을 아직 안 만든 DB 에서도 요청이 거부되지 않게(2026-12-20).
+        : supabaseAdmin.from('shots').select('*').eq('project_id', projectId).eq('shot_id', writerShotId).maybeSingle(),
     ])
     if (projectError) throw projectError
     if (shotError) throw shotError
@@ -949,6 +950,9 @@ async function prepareVideoRequest(
         ? `${motionProse} ${promptEn}`
         : promptEn
     const dialogueLines = !standalone && Array.isArray(shot!.dialogue_lines) ? (shot!.dialogue_lines as DialogueLine[]) : null
+    // 소리 메모(만화 효과음, 2026-12-20 오너 "효과음은 영상 프롬프트로") — 샷 행에서 읽는다. 칸이 없는 DB(마이그레이션 전)면 없이 간다.
+    const rawSound = standalone ? null : (shot as { sound_cues?: unknown } | null)?.sound_cues
+    const soundCues = Array.isArray(rawSound) ? rawSound.filter((c): c is string => typeof c === 'string') : null
     let dialogueSpeakers: Record<string, DialogueSpeaker> | null = null
     const speakerIds = [...new Set(
       (dialogueLines ?? [])
@@ -1074,6 +1078,7 @@ async function prepareVideoRequest(
       //   DB 에 있는데 여태 아무도 읽지 않아 모델이 대사의 존재를 몰랐다.
       dialogueLines,
       dialogueSpeakers, // #g7-speakers
+      ...(soundCues?.length ? { soundCues } : {}),
       characterNames: motivationTargetNames, // #camera-motivation
       // 실사 그림체만: 카메라 한 번 · 설계 렌즈와 빛 · 인물 이름 · 설계 없는 샷의 규칙. 다른 그림체는 지금 그대로.
       ...(aligned ? {
@@ -1105,6 +1110,8 @@ async function prepareVideoRequest(
       // ② 레퍼런스 그림 이름에는 사람이 정한 인물 · 소품 이름이 들어간다(N4a) — 같이 검사한다.
       ...(referenceLabels ?? []),
       ...(dialogueLines ?? []).map((line) => line?.text),
+      // 소리 메모는 대본에서 온 사람 글이다 — 대사처럼 같이 검사한다.
+      ...(soundCues ?? []),
       ...(subjects ? [...subjects.values()].flatMap((person) => [person.name, person.anchor]) : []),
       ...(aligned && dialogueSpeakers ? Object.values(dialogueSpeakers).flatMap((speaker) => [speaker.name, speaker.appearance]) : []),
       ...(aligned && motivationTargetNames ? Object.values(motivationTargetNames) : []),

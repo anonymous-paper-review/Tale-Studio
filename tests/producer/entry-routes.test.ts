@@ -268,7 +268,7 @@ describe('AI 추천', () => {
     // 왜: 글 없는 그림은 "다른 파일 올리기 / 파일 빼고 진행"을 고르게 해야 한다(프로토타입 E2e).
     const image = { name: '복도_풍경.png', ext: 'png', kind: 'image', size: 10, chars: 0, storagePath: 'ws1/project-1/uploads/x/original.png', slicePaths: ['ws1/project-1/uploads/x/s000.jpg'], uploadedAt: '2026-10-19T00:00:00.000Z' }
     seed({ entry_draft: readyDraft({ idea: '', file: image }) })
-    mocks.ocr.mockResolvedValue('')
+    mocks.ocr.mockResolvedValue({ text: '', cut: false })
     const res = await recommendEntry(jsonRequest('POST', '/api/produce/entry/recommend', { projectId: PID }))
     expect(res.status).toBe(422)
     expect(await res.json()).toMatchObject({ error: 'no_text' })
@@ -281,13 +281,24 @@ describe('AI 추천', () => {
     // 왜: 사진 찍은 대본도 글 파일처럼 Writer 의 재료가 된다. 다시 추천할 때 또 읽지 않는다.
     const image = { name: '대본_사진.jpg', ext: 'jpg', kind: 'image', size: 10, chars: 0, storagePath: 'ws1/project-1/uploads/y/original.jpg', slicePaths: ['ws1/project-1/uploads/y/s000.jpg'], uploadedAt: '2026-10-19T00:00:00.000Z' }
     seed({ entry_draft: readyDraft({ idea: '', file: image }) })
-    mocks.ocr.mockResolvedValue('민호: 또 안 나와?\n팀장: 고마워.')
+    mocks.ocr.mockResolvedValue({ text: '민호: 또 안 나와?\n팀장: 고마워.', cut: false })
     mocks.recommend.mockResolvedValue({ kind: '1-1', mood: 'comedy', moodWhy: 'a', runtime: 'r60', runtimeWhy: 'b', level: 'polish', title: '자판기' })
     const res = await recommendEntry(jsonRequest('POST', '/api/produce/entry/recommend', { projectId: PID }))
     expect(res.status).toBe(200)
     expect(draftOf().file).toMatchObject({ text: '민호: 또 안 나와?\n팀장: 고마워.', chars: 20 })
     expect(draftOf().rec.kind).toBe('img')
     expect(mocks.recommend.mock.calls[0][1]).toMatchObject({ file: { text: '민호: 또 안 나와?\n팀장: 고마워.' } })
+  })
+
+  it('이미지 속 글을 읽다 끊기면 읽은 데까지 쓰고 파일에 뒤가 잘렸다는 표시를 남긴다', async () => {
+    // 왜: 2026-12-19 QA — 그림 읽기는 글자 한도에 걸리면 뒤가 조용히 사라졌다. 사진 찍은 대본은 읽은 글을 고쳐 쓸 수 있어 읽은 데까지는 살리되 잘린 줄은 알린다.
+    const image = { name: '긴_대본_사진.jpg', ext: 'jpg', kind: 'image', size: 10, chars: 0, storagePath: 'ws1/project-1/uploads/z/original.jpg', slicePaths: ['ws1/project-1/uploads/z/s000.jpg'], uploadedAt: '2026-10-19T00:00:00.000Z' }
+    seed({ entry_draft: readyDraft({ idea: '', file: image }) })
+    mocks.ocr.mockResolvedValue({ text: '민호: 또 안 나와?', cut: true })
+    mocks.recommend.mockResolvedValue({ kind: '1-1', mood: 'comedy', moodWhy: 'a', runtime: 'r60', runtimeWhy: 'b', level: 'polish', title: '자판기' })
+    const res = await recommendEntry(jsonRequest('POST', '/api/produce/entry/recommend', { projectId: PID }))
+    expect(res.status).toBe(200)
+    expect(draftOf().file).toMatchObject({ text: '민호: 또 안 나와?', truncated: true })
   })
 })
 

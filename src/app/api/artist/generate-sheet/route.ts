@@ -52,6 +52,8 @@ import { templateAssetUrl } from '@/lib/storage/template-asset'
 import { normalizeImageModelKey, resolveImageEndpoint } from '@/lib/image-models'
 import { isChatTraceId } from '@/lib/chat-trace'
 import { chatTraceBelongsToProject } from '@/lib/chat-trace-server'
+import { firstDrawComicRef } from '@/lib/artist/comic-refs'
+import { readComicRefs } from '@/lib/artist/comic-refs-server'
 
 export const runtime = 'nodejs'
 // submit만 하고 끝 — 실제 생성은 fal 큐에서 진행, 완료는 webhook(/poll reconcile)이 처리.
@@ -241,7 +243,14 @@ export async function POST(req: Request) {
     const baseFaceUrl = appearance.is_default ? null : (defaultAppearance.portrait_url as string)
     const refMain = appearance.sheet_url as string | null
     // #image-to-artist: 사용자가 올린 원본(derived_from_url)이 있으면 시트의 정체성 참조 첫 자리다.
-    const sourceImageUrl = typeof appearance.derived_from_url === 'string' && appearance.derived_from_url ? (appearance.derived_from_url as string) : null
+    //   만화 원고로 만든 작품은 사람이 붙인 사진이 없으면 그 인물이 나온 원작 칸을 같은 자리에 넣는다 — 기본 모습의 첫 시트만
+    //   (자동 초안 첫 묶음 뒤를 이 화면이 이어 그린다, 2026-12-21 First Woman 시험). 다시 그리기는 직전 시트가 기준이다.
+    const firstSheet = view === 'main' && appearance.is_default && !refMain
+    const sourceImageUrl = typeof appearance.derived_from_url === 'string' && appearance.derived_from_url
+      ? (appearance.derived_from_url as string)
+      : firstSheet
+        ? firstDrawComicRef(await readComicRefs(projectId), 'character', characterId, false)
+        : null
     // 시리즈 다음 화(2026-10-26): 이어받았는데 이 화 시트가 아직 비어 있는 기본 모습만 앞 화 시트를 정체성 참조로 받는다 —
     //   그림체는 이 화 것이다(turnaround.ts hasSeriesSheet). 이 화 시트가 생긴 뒤의 재생성은 그 시트(refMain)가 정체성 기준이라
     //   앞 화 그림을 다시 싣지 않고, 기준 얼굴(비기본 모습) 경로도 이 화 기본 모습이 기준이다 — 그래서 앞 화 시트는 늘 참조의 마지막 장이다.

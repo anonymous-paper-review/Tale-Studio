@@ -7,6 +7,7 @@ import {
 } from '@/lib/card-mention'
 import type { DialogueLine, Scene, SceneManifest, Shot } from '@/types'
 import { fixKoreanParticles } from '@/lib/korean-particles'
+import { isWordLikeId } from '@/lib/cast-slug'
 import { collapseDoubledArticles, insideWrittenName, keyRule, writtenNameSpans } from '@/lib/writer/resolve-entity-names'
 import { boardShotLabels, boardShots } from '@/lib/writer/board-summary'
 import { sceneName, sceneShotName, shotName } from '@/lib/board-names'
@@ -163,6 +164,8 @@ export function replaceSlugs(
     const slug = e.slug?.trim()
     const name = e.name?.trim()
     if (!slug || !name || name === slug) continue
+    // 영어 한 글자 · 흔한 낱말 번호(목소리 A 의 a)는 찾지 않는다 — 대사의 관사가 이름으로 바뀐다(2026-12-20, resolveEntityNames 와 같은 규칙).
+    if (isWordLikeId(slug)) continue
     const rule = keyRule(slug, name)
     if (rule === 'skip') continue
     if (byId.has(slug.toLowerCase())) continue

@@ -1780,6 +1780,7 @@ export const KO: Record<string, string> = {
   'Scene length': '씬 길이',
   'Shot size': '샷 크기',
   'No dialogue': '대사 없음',
+  'Sound effects': '효과음',
   // 샷 팝업의 대사 칸 안내(오너 2026-11-27 P1 · Q1 "추천대로") — 줄을 누르면 여기서 바로 고치고, 말하는 사람 · 줄 더하기 · 빼기 · 넣기는 채팅.
   //   (2026-12-02: Storyboard 가 열리면 Writer 콘티는 보기만 — 예전 "채팅이나 Writer 콘티"에서 Writer 를 뺐다.)
   //   Director 상세는 고친 대사가 새로 만드는 영상부터 들어간다는 것도. 대사를 아직 못 읽었으면 "대사 없음" 대신(검토 rev-flow-2-2 1번).
@@ -4068,4 +4069,7 @@ export const KO: Record<string, string> = {
   "The previous shot's video has changed. Choose Continuation again to use its new last frame.": '앞 샷 영상이 바뀌었어요. 새 영상의 마지막 장면으로 이으려면 이어서를 다시 골라 주세요.',
   "The last frame of the previous shot's video can't be used. Choose Continuation again.": '앞 샷 영상의 마지막 장면을 쓸 수 없어요. 이어서를 다시 골라 주세요.',
   "Rough (mannequin) images can't be used to make a video. Use the live-action images.": '러프(목각 인형) 그림은 영상에 쓸 수 없어요. 실사 이미지를 써 주세요.',
+  'Read only {read} of the {total} comic pages before it stopped. I did not use the cut script. Please try again in a moment.': '만화 {total}쪽 중 {read}쪽까지만 읽고 끊겼어요. 잘린 대본은 쓰지 않았어요. 잠시 뒤 다시 시도해 주세요.',
+  'Reading stopped partway through the {total} comic pages, so I did not use the cut script. Please try again in a moment.': '만화 {total}쪽을 읽다가 끊겼어요. 잘린 대본은 쓰지 않았어요. 잠시 뒤 다시 시도해 주세요.',
+  'The rest was cut off': '뒤가 잘렸어요',
 }
