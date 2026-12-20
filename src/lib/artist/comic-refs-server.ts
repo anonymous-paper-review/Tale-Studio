@@ -58,7 +58,8 @@ async function askPanels(pages: string[], prompt: string): Promise<string> {
   const started = Date.now()
   const response = await getAnthropicClient().messages.create({
     model: CLAUDE_MODEL,
-    max_tokens: 4000,
+    // 33개 남짓의 칸 상자 JSON — 4,000 으로는 답이 비어 왔다(2026-12-20 좀비 웹툰 확인: 생각에 다 써 버림).
+    max_tokens: 16000,
     messages: [
       {
         role: 'user',
@@ -69,7 +70,7 @@ async function askPanels(pages: string[], prompt: string): Promise<string> {
       },
     ],
   })
-  console.log(`[comic-refs] model=${response.model} pages=${pages.length} ${Date.now() - started}ms`)
+  console.log(`[comic-refs] model=${response.model} pages=${pages.length} stop=${response.stop_reason} ${Date.now() - started}ms`)
   return response.content.map((block) => (block.type === 'text' ? block.text : '')).join('').trim()
 }
 
