@@ -151,6 +151,7 @@ export async function runComicRefs(deps: {
     return manifest
   }
   const { hits, notShown } = parseComicRefs(answer, targets, manifest.pages.length)
+  console.log(`[comic-refs] asked ${targets.length}, found ${hits.length}, not shown ${notShown.length}${hits.length ? '' : ` — answer: ${answer.slice(0, 400)}`}`)
   const refs = { ...manifest.refs }
   for (const hit of hits) {
     try {
