@@ -5,6 +5,7 @@ import type { z } from 'zod';
 import { recordRawCall } from './raw_collector';
 import { repairJsonStrict, LossyRepairError } from './json_repair';
 import { withLlmRetry } from './retry';
+import { WRITER_CLAUDE_MODEL } from './claude-model';
 
 const apiKey = process.env.CLAUDE_API_KEY;
 if (!apiKey) {
@@ -30,12 +31,15 @@ export interface ClaudeCallOptions {
   //   수행(클라이언트 루프 불요). gemini 3.6-flash 그라운딩 불능 우회의 수신측 배선.
   webSearch?: boolean;
   // #p4-json-guard(2026-08-11): 구조화 출력 — output_config.format 으로 생성을 스키마에 강제
-  //   (gemini responseMimeType 의 등가물+상위). web_search 와 병용 성립 실측(sonnet-4-6, 35.6s).
+  //   (gemini responseMimeType 의 등가물+상위). web_search 와 병용 성립 실측(sonnet-4-6, 35.6s · 2026-08-11).
   //   zodOutputFormat 이 zod→JSON 스키마 변환과 미지원 제약 정리를 담당한다.
   zodSchema?: z.ZodType;
   // 이 시각(ms)까지 답이 끝나지 않으면 기다리지 않고 끊는다 — 재시도도 하지 않는다(검토 b 2026-11-11).
   //   샷 점검이 함수 수명(300초)에 잘려 같은 유료 호출을 다시 사던 것을 막는다. 끊으면 ClaudeTimeBudgetError.
   deadlineMs?: number;
+  // 생각 깊이(Claude 5 계열만). 기본 'low' — 4.6 은 생각 없이 바로 답했고, 5.5 는 안 정하면 'high'로 생각한 뒤 답해
+  //   샷 점검 시간 예산(240초)을 먹는다(2026-12-20 Sonnet 5.5 전환). 약속: tests/llm-call/claude-sonnet-5-5.test.ts
+  effort?: 'low' | 'medium' | 'high';
 }
 
 /** 정한 시간 예산을 넘겨 끊은 요청 — 일시 오류 무늬(timeout · aborted)에 걸리지 않는 글이라 다시 시도하지 않는다. */
@@ -58,7 +62,7 @@ export async function claudeGenerate(
   opts: ClaudeCallOptions = {}
 ): Promise<string> {
   callCount++;
-  const model = opts.model ?? 'claude-sonnet-4-6';
+  const model = opts.model ?? WRITER_CLAUDE_MODEL;
   const started = Date.now();
 
   let text = '';
@@ -80,11 +84,17 @@ export async function claudeGenerate(
       ...(isClaude5 ? {} : { temperature: opts.temperature ?? 0.3 }),
       system: opts.system,
       messages: [{ role: 'user', content: userPrompt }] as const,
-      // web_search_20260209: sonnet-4-6 GA 서버 툴(베타 헤더 불요). max_uses 로 검색 과금($10/1k) 상한.
+      // web_search_20260209: 4.6 이후 모델(5.5 포함) GA 서버 툴(베타 헤더 불요). max_uses 로 검색 과금($10/1k) 상한.
       ...(opts.webSearch
         ? { tools: [{ type: 'web_search_20260209', name: 'web_search', max_uses: 5 }] }
         : {}),
-      ...(opts.zodSchema ? { output_config: { format: jsonSchemaFormat(opts.zodSchema) } } : {}),
+      // 생각 깊이와 답 모양 강제는 같은 output_config 한 칸에 같이 싣는다(하나만 실으면 다른 하나가 사라진다).
+      ...(isClaude5 || opts.zodSchema
+        ? { output_config: {
+            ...(isClaude5 ? { effort: opts.effort ?? 'low' } : {}),
+            ...(opts.zodSchema ? { format: jsonSchemaFormat(opts.zodSchema) } : {}),
+          } }
+        : {}),
     };
     // 모든 모델을 스트리밍으로 받는다 — SDK 는 비스트리밍 요청의 max_tokens 가 약 21,333 을 넘으면 보내기 전에
     //   거부한다("Streaming is required for operations that may take longer than 10 minutes"). Claude 5 는 바닥 32k 라
@@ -110,6 +120,12 @@ export async function claudeGenerate(
     stopReason = response.stop_reason ?? undefined;
     inputTokens = response.usage?.input_tokens;
     outputTokens = response.usage?.output_tokens;
+    // 거절(Claude 5 안전 분류기)은 정상 응답으로 온다 — 글이 비어 "글 없음"으로 뭉개지기 전에 분류를 담아 알린다.
+    //   다시 보내도 같은 답이라 재시도 무늬에 걸리지 않는 글로 쓴다.
+    if (String(response.stop_reason) === 'refusal') {
+      const details = (response as unknown as { stop_details?: { category?: string | null } }).stop_details;
+      throw new Error(`Claude refused the request (category=${details?.category ?? 'unknown'}, model=${model})`);
+    }
     // thinking 등 비텍스트 블록을 건너뛰고 텍스트 블록 전체를 이어붙인다.
     text = response.content
       .filter((b): b is Extract<typeof b, { type: 'text' }> => b.type === 'text')
