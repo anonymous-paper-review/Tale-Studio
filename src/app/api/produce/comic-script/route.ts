@@ -11,6 +11,7 @@ import { isOwnMediaUrl, MAX_ATTACHMENT_IMAGES } from '@/lib/upload/attachment'
 import { MAX_COMIC_PAGES } from '@/lib/producer/comic-intake'
 import type { ComicActionLanguage } from '@/lib/producer/comic-script'
 import { runComicScript } from '@/lib/producer/comic-script-run'
+import { saveComicPages } from '@/lib/artist/comic-refs-server'
 
 export const runtime = 'nodejs'
 export const maxDuration = 300
@@ -53,7 +54,11 @@ export async function POST(req: Request) {
   // 옮기기 한 번(다시 쓰기 한 번 포함)은 시작 화면의 그대로 시작과 같은 길이다(comic-script-run).
   // 긴 원고는 3쪽씩 나눠 읽는다 — 끊기면 몇 쪽까지 읽었는지 실어 실패로 답한다(2026-12-19 오너).
   const run = await runComicScript(imageUrls, { pageCount: pages.length, actionLanguage, pages })
-  if (run.ok) return NextResponse.json({ script: run.script, stats: run.stats, attempts: run.attempts })
+  if (run.ok) {
+    // 원작 칸 참고(2026-12-20 오너): 그림을 그릴 때 원고를 다시 찾을 수 있게 쪽 주소를 작품 기록으로 남긴다(실패해도 대본은 돌려준다).
+    await saveComicPages(projectId, imageUrls)
+    return NextResponse.json({ script: run.script, stats: run.stats, attempts: run.attempts })
+  }
   return NextResponse.json(
     { error: 'comic_script_failed', reason: run.reason, ...(run.reason === 'cut' ? { pagesRead: run.pagesRead, pageCount: run.pageCount } : {}) },
     { status: 502 },

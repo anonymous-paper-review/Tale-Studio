@@ -10,6 +10,7 @@ import { imageSizeForAspect } from '@/lib/fal/aspect-size'
 import { DEFAULT_WORLD_IMAGE_MODEL, resolveImageEndpoint, type ImageModelKey } from '@/lib/image-models'
 import { applyStyleAnchor, type AnchorableSubmit, type ResolvedStyleAnchor } from '@/lib/style-anchor'
 import { FACET_NO_TEXT } from '@/lib/style-facets/no-text'
+import { COMIC_PROP_REFERENCE_CLAUSE } from '@/lib/artist/comic-refs'
 
 /** 소품 그림 비율 — 인물 시트 · 배경과 같은 16:9 한 장(m1126 A2, 예전엔 정사각). */
 export const PROP_IMAGE_ASPECT = '16:9'
@@ -37,13 +38,17 @@ export function planPropImageSubmit(input: {
   photoLook?: { key?: string; clause: string | null } | null
   /** 소품 모습 그림(m1126 A3)일 때 같은 물건의 기본 모습 그림(props.image_url) — 참고 그림 마지막 장. */
   identityUrl?: string | null
+  /** 만화 원고로 만든 작품의 원작 칸(2026-12-20 오너) — 그 소품이 나온 칸. 참고 그림 마지막 장, 기본 모습 그림이 있으면 넣지 않는다. */
+  comicPanelUrl?: string | null
 }): PropImagePlan {
   const modelKey = input.model ?? DEFAULT_WORLD_IMAGE_MODEL
   const textRule = input.textRule ?? PROP_TEXT_RULE
   const templateUrl = input.templateUrl?.trim() || null
   const identityUrl = input.identityUrl?.trim() || null
-  const prompt = buildPropImagePrompt({ ...input, textRule, sheet: !!templateUrl, photoLook: input.anchor ? null : (input.photoLook ?? null), hasDefaultLook: !!identityUrl })
-  const references = [...(templateUrl ? [templateUrl] : []), ...(identityUrl ? [identityUrl] : [])]
+  const comicPanelUrl = identityUrl ? null : input.comicPanelUrl?.trim() || null
+  const basePrompt = buildPropImagePrompt({ ...input, textRule, sheet: !!templateUrl, photoLook: input.anchor ? null : (input.photoLook ?? null), hasDefaultLook: !!identityUrl })
+  const prompt = comicPanelUrl ? `${basePrompt}\n${COMIC_PROP_REFERENCE_CLAUSE}` : basePrompt
+  const references = [...(templateUrl ? [templateUrl] : []), ...(identityUrl ? [identityUrl] : []), ...(comicPanelUrl ? [comicPanelUrl] : [])]
   const withoutReference = !input.anchor && input.styleWithoutReference
   const base: AnchorableSubmit = {
     prompt: withoutReference && textRule === 'none' && !templateUrl ? `${prompt}\n${FACET_NO_TEXT}` : prompt,

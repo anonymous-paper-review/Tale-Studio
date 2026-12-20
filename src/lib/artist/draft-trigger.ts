@@ -60,6 +60,8 @@ import { styleAnalysisPending } from '@/lib/style-facets/analysis-wait'
 import { assertUserTextAllowed, moderatedSubmitInput } from '@/lib/moderation/creem'
 import { recordModerationPass } from '@/lib/api/moderation'
 import { triggerPropDrafts } from '@/lib/artist/prop-drafts'
+import { characterSourceImage, locationComicReference } from '@/lib/artist/comic-refs'
+import { comicRefOf, ensureComicRefs, type ComicRefs } from '@/lib/artist/comic-refs-server'
 
 interface DraftCharacterRow {
   character_id: string
@@ -131,6 +133,8 @@ export interface AssetDraftTriggerResult {
  */
 export async function triggerCharacterDrafts(
   projectId: string,
+  /** 만화 원작 칸(2026-12-20 오너) — 만화 원고로 만든 작품만 있다. 없으면 지금 그대로. */
+  comicRefs: ComicRefs | null = null,
 ): Promise<DraftTriggerResult> {
   const result: DraftTriggerResult = { submitted: 0, skipped: 0, failed: 0 }
   try {
@@ -227,8 +231,11 @@ export async function triggerCharacterDrafts(
           styleFromAnalysis: styleFromUserAnalysis(project?.custom_style_anchor),
         })
         // #image-to-artist: 사용자가 올린 원본(derived_from_url)이 있으면 시트의 정체성 참조로 넣는다(버튼 경로와 같은 규칙).
-        const sourceImageUrl =
-          typeof defaultAppearance.derived_from_url === 'string' && defaultAppearance.derived_from_url ? defaultAppearance.derived_from_url : null
+        //   만화 원고로 만든 작품은 사람이 붙인 사진이 없으면 그 인물이 나온 원작 칸을 같은 자리에 넣는다(2026-12-20 오너).
+        const sourceImageUrl = characterSourceImage(
+          typeof defaultAppearance.derived_from_url === 'string' && defaultAppearance.derived_from_url ? defaultAppearance.derived_from_url : null,
+          comicRefOf(comicRefs, 'character', c.character_id),
+        )
         // 앞 화 시트는 정체성 참고의 마지막 장이다(turnaround.ts 의 'the LAST reference image' 계약) — 사용자 원본이 있으면 그 뒤에 온다.
         const seriesSheetUrl = seriesCharacterReference(series, c.character_id)
         // 템플릿은 스토리지에서 (template-asset.ts 주석 참고).
@@ -416,6 +423,8 @@ export async function triggerCharacterDrafts(
  */
 export async function triggerWorldDrafts(
   projectId: string,
+  /** 만화 원작 칸(2026-12-20 오너) — 만화 원고로 만든 작품만 있다. 없으면 지금 그대로. */
+  comicRefs: ComicRefs | null = null,
 ): Promise<DraftTriggerResult> {
   const result: DraftTriggerResult = { submitted: 0, skipped: 0, failed: 0 }
   try {
@@ -466,7 +475,10 @@ export async function triggerWorldDrafts(
           anchor && !seriesWideShotUrl ? seriesStyleSample(series, 'location', location.location_id, styleIdOf(project ?? {})) : null
         // 새로 나온 배경(2026-10-27 오너 "가로 하자"): 앞 화 세계 한 줄을 그림 지시 끝에 더한다(그림체와 상관없이).
         const world = seriesWorldLine(series, 'location', location.location_id)
-        const newPlacePrompt = styleSampleUrl ? withSeriesLocationStyleSample(builtPrompt) : builtPrompt
+        // 만화 원고로 만든 작품(2026-12-20 오너): 그 장소가 나온 원작 칸을 마지막 참고 그림으로 넣어 장소만 따라 다시 그린다.
+        //   앞 화 그림(시리즈)이 있거나 그림체 견본이 붙으면 넣지 않는다 — "마지막 참고 그림" 자리가 겹친다.
+        const comicPlace = styleSampleUrl ? null : locationComicReference(seriesWideShotUrl, comicRefOf(comicRefs, 'location', location.location_id))
+        const newPlacePrompt = styleSampleUrl ? withSeriesLocationStyleSample(builtPrompt) : comicPlace ? comicPlace.prompt(builtPrompt) : builtPrompt
         // #creem-moderation(2026-10-11): 검사는 이야기에서 나온 배경 설명만 본다 — 사람 금지 절·샷 종류
         //   꼬리말(wide shot, panoramic)은 우리 문구라 보내지 않는다.
         const moderation = await assertUserTextAllowed(
@@ -500,7 +512,7 @@ export async function triggerWorldDrafts(
             sourceHash: computeWorldImageSourceHash(builtPrompt),
             // 약속 B7: 자동 초안도 설명 해시를 남겨야 뒤에 설명이 바뀌었을 때 "설명 바뀜"을 판정할 수 있다.
             descriptionHash: computeWorldDescriptionHash(location.visual_description),
-            referenceImageUrls: seriesWideShotUrl ? [seriesWideShotUrl] : null,
+            referenceImageUrls: seriesWideShotUrl ? [seriesWideShotUrl] : comicPlace ? comicPlace.urls : null,
             styleSampleUrl,
             actor: 'writer',
             workspaceId: project?.workspace_id ?? undefined,
@@ -684,15 +696,18 @@ export async function triggerAssetDrafts(
     return { characters: zero(), worlds: zero() }
   }
 
+  // 만화 원작 칸(2026-12-20 오너 "원작 그림 기반으로 시트를"): 만화 원고로 만든 작품만 — 아직 찾지 않은 인물 · 배경 · 소품의 칸을 한 번에 찾는다.
+  //   원고 기록이 없는 작품(만화가 아닌 작품)은 AI 를 부르지 않고 빈 표다. 실패해도 그림은 원작 칸 없이 지금처럼 그린다.
+  const comicRefs = await ensureComicRefs(projectId)
   const [characters, worlds] = await Promise.all([
-    triggerCharacterDrafts(projectId).catch((e) => {
+    triggerCharacterDrafts(projectId, comicRefs).catch((e) => {
       console.error(
         `[v2design-trigger] ${projectId} character drafts failed:`,
         e instanceof Error ? e.message : e,
       )
       return zero()
     }),
-    triggerWorldDrafts(projectId).catch((e) => {
+    triggerWorldDrafts(projectId, comicRefs).catch((e) => {
       console.error(
         `[v2design-trigger] ${projectId} world drafts failed:`,
         e instanceof Error ? e.message : e,
