@@ -11,6 +11,7 @@
 //   문장 속 보통 낱말 "bus"가 "BUS"가 됐다(저장 글 · 그림 프롬프트까지). 슬러그 꼴이 아닌 번호는 글자 그대로일 때만 바꾸고,
 //   번호와 이름이 대소문자만 다르면 바꾸지 않는다(keyRule). 슬러그 꼴 번호 · 인물은 지금처럼 대소문자를 가리지 않는다.
 import { fixKoreanParticles } from '@/lib/korean-particles'
+import { isWordLikeId } from '@/lib/cast-slug'
 
 interface NamedEntity {
   id: string
@@ -100,6 +101,8 @@ export function resolveEntityNames(
     if (!e.id || !e.name?.trim()) continue
     const id = e.id.trim().toLowerCase()
     if (!id) continue
+    // 영어 한 글자 · 흔한 낱말 번호(목소리 A 의 a)는 문장에서 찾지 않는다 — 관사 a · the 가 인물 이름으로 바뀐다(2026-12-20).
+    if (isWordLikeId(id)) continue
     const rule = keyRule(e.id, e.name)
     if (rule === 'skip') continue
     if (rule === 'exact') exactIds.set(id, e.id.trim())

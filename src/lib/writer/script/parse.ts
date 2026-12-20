@@ -4,6 +4,8 @@
 //   "이름: 대사"), 라디오 1편((MUSIC…)/(SOUND…) 큐). research/seeds/scripts/ 참조.
 //   약속: tests/writer/script-parse.test.ts
 
+import { isWordLikeId } from '@/lib/cast-slug';
+
 export type ScriptKind = 'screenplay' | 'stage_play' | 'radio' | 'none';
 
 export interface ScriptDetection {
@@ -336,7 +338,8 @@ function slugify(name: string, fallbackIndex: number): string {
     .replace(/[’']/g, '')
     .replace(/[^a-z0-9]+/g, '_')
     .replace(/^_+|_+$/g, '');
-  return ascii || `char_${fallbackIndex}`;
+  // 영어 한 글자 · 흔한 낱말(목소리 A → a)은 번호로 쓰지 않는다 — 문장 속 관사가 인물 이름으로 바뀐다(cast-slug).
+  return ascii && !isWordLikeId(ascii) ? ascii : `char_${fallbackIndex}`;
 }
 
 // ── 판별 ─────────────────────────────────────────────────────────────────────
