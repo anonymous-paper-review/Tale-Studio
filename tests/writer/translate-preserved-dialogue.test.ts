@@ -59,4 +59,12 @@ describe('원작 대사를 고른 대사 언어로 옮기기', () => {
     const short = vi.fn(async (lines: string[]) => lines.slice(1))
     expect(await translatePreservedDialogue(englishTrack(), 'ko', short)).toEqual(englishTrack())
   })
+
+  it('옮긴 줄 가운데 빈 줄이 있으면 그 줄만 원문으로 싣고 나머지는 옮긴 대로 싣는다', async () => {
+    // 왜: 2026-12-20 좀비 웹툰 — 82줄 중 한 줄이 비어 돌아와 82줄 전부가 영어로 남았다. 한 줄 때문에 전부 버리지 않는다.
+    const oneBlank = vi.fn(async (lines: string[]) => lines.map((_, i) => (i === 1 ? '  ' : `한국어 대사 ${i + 1}`)))
+    const out = await translatePreservedDialogue(englishTrack(), 'ko', oneBlank)
+    const lines = out.scenes[0].shots.flatMap((shot) => shot.dialogue.map((d) => d.line))
+    expect(lines).toEqual(['한국어 대사 1', 'ALRIGHT, MAX AND I WILL BE ON THE LOOKOUT.', '한국어 대사 3'])
+  })
 })
