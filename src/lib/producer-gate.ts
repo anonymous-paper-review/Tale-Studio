@@ -262,7 +262,12 @@ export function evaluateProducerGate({
 
   // 정의된 인물의 필수 필드 (object는 name+appearance만 — person 전용 필드 면제).
   for (const p of persons) {
-    gapsOf(p).push(...evaluatePersonFields(p, depth, locale))
+    const issues = evaluatePersonFields(p, depth, locale)
+    // 원작 그대로 쓰는 대본(2026-12-20 좀비 웹툰 QA): 변화 · 동기는 이야기를 새로 지을 때의 뼈대다 — 대본이 정해져 있으면
+    //   채우면 좋은 것(soft)으로만 싣는다. 이름 · 외모는 그림에 필요해 그대로 막는다. 약속: tests/producer/preserved-script-person-gaps.test.ts
+    const storyOnly = (i: GateIssue) => preserveScript === true && (i.field.endsWith(':arc') || i.field.endsWith(':want'))
+    softMissing.push(...issues.filter(storyOnly))
+    gapsOf(p).push(...issues.filter((i) => !storyOnly(i)))
   }
   for (const o of producerCast.filter((c) => c.entityType === 'object')) {
     const who = o.name || t('Unnamed object')
