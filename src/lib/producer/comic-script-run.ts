@@ -29,6 +29,8 @@ export type ComicScriptRun =
   | { ok: false; reason: 'cut'; pagesRead: number; pageCount: number }
 
 type PartRun = { ok: true; script: string; attempts: number } | { ok: false; reason: FailReason }
+/** 묶음 하나의 결과 — 한 쪽씩 다시 읽다 끊기면 그 묶음 안에서 몇 쪽까지 읽었는지(pagesRead)도 싣는다. */
+type ChunkRun = PartRun | { ok: false; reason: 'cut'; pagesRead: number }
 
 async function readPart(
   urls: string[],
@@ -66,12 +68,18 @@ export async function runComicScript(
   const chunks = pages ? chunkComicPages(pages) : [{ urls: imageUrls, pageCount: opts.pageCount }]
   const pageCount = pages ? pages.length : opts.pageCount
   // 묶음은 함께 읽힌다 — 장면 번호는 이은 뒤 다시 매기므로 앞 묶음을 기다리지 않는다.
-  const runs = await Promise.all(chunks.map((chunk) => readPart(chunk.urls, { ...opts, pageCount: chunk.pageCount, ...('part' in chunk && chunk.part ? { part: chunk.part } : {}) })))
+  const runs = await Promise.all(
+    chunks.map(async (chunk): Promise<ChunkRun> => {
+      const run = await readPart(chunk.urls, { ...opts, pageCount: chunk.pageCount, ...('part' in chunk && chunk.part ? { part: chunk.part } : {}) })
+      if (run.ok || run.reason !== 'cut' || !pages || chunk.pageCount < 2 || !('part' in chunk) || !chunk.part) return run
+      return readPagesOneByOne(pages, chunk.part, opts)
+    }),
+  )
   const failedAt = runs.findIndex((run) => !run.ok)
   if (failedAt >= 0) {
-    const failed = runs[failedAt] as Extract<PartRun, { ok: false }>
+    const failed = runs[failedAt] as Extract<ChunkRun, { ok: false }>
     if (failed.reason === 'cut') {
-      const pagesRead = chunks.slice(0, failedAt).reduce((sum, chunk) => sum + chunk.pageCount, 0)
+      const pagesRead = chunks.slice(0, failedAt).reduce((sum, chunk) => sum + chunk.pageCount, 0) + ('pagesRead' in failed ? failed.pagesRead : 0)
       return { ok: false, reason: 'cut', pagesRead, pageCount }
     }
     return { ok: false, reason: failed.reason }
@@ -82,6 +90,26 @@ export async function runComicScript(
   const check = checkComicScript(script)
   if (!check.ok) return { ok: false, reason: check.reason }
   return { ok: true, script, stats: check.stats, attempts: Math.max(...done.map((run) => run.attempts)) }
+}
+
+// 여러 쪽 묶음이 두 번 다 글자 한도에 걸리면(2026-12-21 QA — 칸이 빽빽한 일본어판 만화) 그 묶음을 한 쪽씩 함께 다시 읽어 잇는다.
+//   한 쪽도 끊기면 그 쪽 앞까지만 읽은 것으로 돌려준다 — 끊긴 쪽 뒤를 지어내지 않는다. 약속: tests/producer/comic-dense-pages.test.ts
+async function readPagesOneByOne(
+  pages: string[][],
+  part: ComicPagePart,
+  opts: { actionLanguage: ComicActionLanguage; notComic?: boolean },
+): Promise<ChunkRun> {
+  const numbers = Array.from({ length: part.to - part.from + 1 }, (_, i) => part.from + i)
+  const runs = await Promise.all(
+    numbers.map((n) => readPart(pages[n - 1], { ...opts, pageCount: 1, part: { from: n, to: n, total: part.total } })),
+  )
+  const failedAt = runs.findIndex((run) => !run.ok)
+  if (failedAt >= 0) {
+    const failed = runs[failedAt] as Extract<PartRun, { ok: false }>
+    return failed.reason === 'cut' ? { ok: false, reason: 'cut', pagesRead: failedAt } : failed
+  }
+  const done = runs as Array<Extract<PartRun, { ok: true }>>
+  return { ok: true, script: joinComicScripts(done.map((run) => run.script)), attempts: Math.max(...done.map((run) => run.attempts)) }
 }
 
 // 나눠 읽었을 때만 — 묶음마다 같은 인물 이름이 갈린 것을 하나로 맞춘다. 실패하면 이은 대본 그대로(다듬기일 뿐이다).

@@ -16,6 +16,8 @@ export async function transcribeComic(imageUrls: string[], prompt: string): Prom
   const response = await getAnthropicClient().messages.create({
     model: CLAUDE_MODEL,
     max_tokens: COMIC_SCRIPT_MAX_TOKENS,
+    // 옮겨 적기는 깊은 추론이 필요 없다 — 기본(높음) 생각이 한도를 거의 다 써서 빽빽한 3쪽 묶음이 끊겼다(2026-12-21 QA).
+    output_config: { effort: 'medium' },
     messages: [
       {
         role: 'user',
