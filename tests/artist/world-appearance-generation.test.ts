@@ -20,6 +20,7 @@ vi.mock('@/lib/style-anchor', () => ({ resolveStyleAnchor: async () => null, app
 vi.mock('@/lib/fal/webhook-url', () => ({ resolveWebhookUrl: () => 'https://example.test/webhook' }))
 vi.mock('@/lib/writer/llm/fal', () => ({ falImageSubmit: mocks.submit }))
 vi.mock('@/lib/generation-notify', () => ({ notifyGenerationComplete: vi.fn(), notifyGenerationFailed: vi.fn(), notifyGenerationGaveUp: vi.fn() }))
+vi.mock('@/lib/artist/comic-refs-server', () => ({ readComicRefs: async () => new Map() })) // 만화 원작 칸 기록 읽기 — 이 파일은 만화 작품이 아니라 비어 있다(보관함 네트워크 호출 막기)
 // #generation-capacity-trigger(2026-09-14): 이미지 경로는 자리 예약 → 제출 → 접수 번호 채움 순서다.
 //   목 대상만 그 순서의 함수로 옮겼고, 각 케이스가 검사하는 동작은 그대로다.
 vi.mock('@/lib/generation-jobs', () => ({
