@@ -10,10 +10,10 @@ const WORD_LIKE_IDS = new Set([
   'by', 'as', 'if', 'or', 'and', 'so', 'no', 'not', 'do', 'go', 'up', 'you', 'his', 'her', 'its', 'our', 'for', 'but', 'all',
 ])
 
-/** 문장 속 보통 낱말과 겹치는 번호인가 — 영어 한 글자이거나 흔한 영어 낱말. 이런 번호는 만들지도, 문장에서 이름으로 바꾸지도 않는다. */
+/** 문장 속 보통 낱말과 겹치는 번호인가 — 영어 한 글자 · 숫자만(목소리2 → 2) · 흔한 영어 낱말. 이런 번호는 만들지도, 문장에서 이름으로 바꾸지도 않는다. */
 export function isWordLikeId(id: string): boolean {
   const key = id.trim().toLowerCase()
-  return /^[a-z]$/.test(key) || WORD_LIKE_IDS.has(key)
+  return /^[a-z]$/.test(key) || /^\d+$/.test(key) || WORD_LIKE_IDS.has(key)
 }
 
 export function slugifyIdentifier(name: string, fallback: string): string {

@@ -59,4 +59,19 @@ describe('문장 속 번호를 이름으로 바꿀 때', () => {
     const entities = [{ id: 'char_2', name: '지아' }, { id: 'viper_king', name: 'Viper King' }]
     expect(resolveEntityNames('char_2 looks at viper_king', entities)).toBe('지아 looks at Viper King')
   })
+
+  it('이름에서 숫자만 남는 인물(목소리1 · 목소리2)은 그 숫자를 인물 번호로 쓰지 않는다', () => {
+    // 왜: 2026-12-20 좀비 웹툰 재시험 — "목소리2"의 번호가 2 가 되어 채팅의 "씬 2 샷 6"이 "씬 목소리2 샷 6"으로 바뀌었다.
+    expect(slugifyName('목소리1')).not.toBe('1')
+    expect(slugifyName('목소리2')).not.toBe('2')
+    const doc = parseScript('S#1. 거리 - 밤\n남자가 걷는다.\n목소리1: 누구야?\n목소리2: 나야.', { assumeScript: true })!
+    expect(doc.characters.map((c) => c.id)).not.toContain('1')
+    expect(doc.characters.map((c) => c.id)).not.toContain('2')
+  })
+
+  it('번호가 숫자(2)인 인물이 있어도 글 속 숫자는 인물 이름으로 바꾸지 않는다', () => {
+    // 왜: 씬 · 샷 번호와 채널 2 같은 글 속 숫자가 인물 이름으로 바뀌면 화면 · 채팅 · 그림 지시가 엉뚱해진다.
+    expect(resolveEntityNames('씬 2 샷 6, CHANNEL 2 NEWS', [{ id: '2', name: '목소리2' }])).toBe('씬 2 샷 6, CHANNEL 2 NEWS')
+    expect(replaceSlugs('씬 2 샷 6', [{ slug: '2', name: '목소리2' }], '')).toBe('씬 2 샷 6')
+  })
 })
