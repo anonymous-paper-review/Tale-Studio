@@ -1780,6 +1780,7 @@ export const KO: Record<string, string> = {
   'Scene length': '씬 길이',
   'Shot size': '샷 크기',
   'No dialogue': '대사 없음',
+  'Sound effects': '효과음',
   // 샷 팝업의 대사 칸 안내(오너 2026-11-27 P1 · Q1 "추천대로") — 줄을 누르면 여기서 바로 고치고, 말하는 사람 · 줄 더하기 · 빼기 · 넣기는 채팅.
   //   (2026-12-02: Storyboard 가 열리면 Writer 콘티는 보기만 — 예전 "채팅이나 Writer 콘티"에서 Writer 를 뺐다.)
   //   Director 상세는 고친 대사가 새로 만드는 영상부터 들어간다는 것도. 대사를 아직 못 읽었으면 "대사 없음" 대신(검토 rev-flow-2-2 1번).

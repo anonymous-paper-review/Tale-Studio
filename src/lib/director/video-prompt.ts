@@ -17,6 +17,8 @@ export type VideoPromptParts = {
   motionContract?: string
   /** #g7: 대사 절(립싱크 지시 포함). 대사 없는 샷이면 미설정. */
   dialogue?: string
+  /** 소리 메모(만화 효과음, 2026-12-20 오너) — 대사 바로 뒤에 실린다. 소리 메모 없는 샷이면 미설정. */
+  sound?: string
   black?: string
   startEnd?: string
   /** #u17-3: 레퍼런스 권위 절 — I2V 에서 텍스트↔레퍼런스 상충 시 레퍼런스가 이긴다. */
@@ -54,6 +56,8 @@ export type BuildVideoPromptInput = {
   dialogueLines?: DialogueLine[] | null
   /** #g7-speakers (2026-08-27 오너 확정): characterId → 화자. 없으면 종전 무명 표기. */
   dialogueSpeakers?: Record<string, DialogueSpeaker> | null
+  /** 샷의 소리 메모(shots.sound_cues — 만화 효과음, 2026-12-20 오너 "효과음은 영상 프롬프트로"). 없거나 비면 지금과 글자까지 같다. */
+  soundCues?: readonly string[] | null
   /** #camera-motivation(2026-09-07): 카메라 동기의 대상 id → 이름. 계약문의 "Purpose" 절이 이름을 쓴다. */
   characterNames?: Record<string, string> | null
   /**
@@ -342,6 +346,12 @@ export function fitPromptForModel(fullPrompt: string, modelKey: VideoModelKey, p
   return clipSentences(fullPrompt, limit)
 }
 
+/** 소리 메모 절 — 원문 글자 그대로 따옴표에 넣는다(의성어는 옮기면 소리가 달라진다). 빈 글만 있으면 ''. */
+export function soundClause(cues: readonly string[] | null | undefined): string {
+  const said = (cues ?? []).map((c) => (typeof c === 'string' ? c.trim() : '')).filter(Boolean)
+  return said.length ? `Sound effects: ${said.map((c) => `"${c}"`).join(', ')}.` : ''
+}
+
 export function buildVideoPrompt(parts: BuildVideoPromptInput): { fullPrompt: string; prompt_parts: VideoPromptParts } {
   const { prompt, camera, movementPreset, cameraPreset, generationMethod, modelKey, durationSeconds, startEndReference, referenceImageRoles, dynamicSpec, dialogueLines, dialogueSpeakers, characterNames } = parts
   const aligned = parts.aligned === true
@@ -369,6 +379,8 @@ export function buildVideoPrompt(parts: BuildVideoPromptInput): { fullPrompt: st
   const prompt_parts: VideoPromptParts = { prompt, movement: movementFragment, gear: gearFragment, camera: cameraText }
   if (contract.text) prompt_parts.motionContract = contract.text
   if (dialogue) prompt_parts.dialogue = dialogue
+  const sound = soundClause(parts.soundCues)
+  if (sound) prompt_parts.sound = sound
   // 영상 고치기의 바꿀 점(오너 O5 · (e)(f)) — 움직임 약속 바로 뒤 · 대사와 샷 글 앞. 상한은 뒤에서 자르므로 여기는 잘리지 않는다.
   const changeText = parts.change?.trim() ? `Change from the previous take: ${parts.change.trim()}` : ''
   if (changeText) prompt_parts.change = changeText
@@ -396,7 +408,7 @@ export function buildVideoPrompt(parts: BuildVideoPromptInput): { fullPrompt: st
     designed
       ? `${limit === null ? head : clipSentences(head, Math.max(0, limit - tail.length - 1))} ${tail}`
       : `${head} ${tail}`.slice(0, legacyMax)
-  const pieces = [movement?.text ?? '', contract.text, changeText, dialogue, prompt, movementFragment, gearFragment, cameraText].filter(Boolean)
+  const pieces = [movement?.text ?? '', contract.text, changeText, dialogue, sound, prompt, movementFragment, gearFragment, cameraText].filter(Boolean)
   // 실사 그림체 길은 이 고침 밖이다 — 설계 없는 실사 지시문은 지금 그대로 ". "로 잇는다(실사 지시문은 한 글자도 바뀌지 않게, 리드 11/27 3차).
   let fullPrompt = designed
     ? clipSentences(closeSentence(joinSentences(pieces)), limit === null ? cap : Math.min(cap, limit))

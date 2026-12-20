@@ -47,3 +47,8 @@ export function shotDialogueLines(shotDialogue: ShotDialogue | null | undefined,
       : []),
   ]
 }
+
+/** 샷 대사 트랙 한 칸의 소리 메모(만화 효과음) → shots.sound_cues. 빈 글은 뺀다 — 없으면 빈 목록(2026-12-20 오너: 영상 지시문 · Editor 메모). */
+export function shotSoundCues(shotDialogue: ShotDialogue | null | undefined): string[] {
+  return (shotDialogue?.sound ?? []).map((text) => (typeof text === 'string' ? text.trim() : '')).filter(Boolean)
+}

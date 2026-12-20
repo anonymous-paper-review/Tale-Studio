@@ -90,6 +90,8 @@ export interface Shot {
   durationSeconds: number
   generationMethod: GenerationMethod
   dialogueLines: DialogueLine[]
+  /** 소리 메모(만화 효과음, shots.sound_cues) — Editor 가 샷 메모로 보인다(2026-12-20 오너). 없으면 미설정. */
+  soundCues?: string[]
   camera: CameraConfig
   cameraPreset?: CameraPreset
   movementPreset?: string | null

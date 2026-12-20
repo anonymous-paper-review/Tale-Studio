@@ -1152,6 +1152,7 @@ export interface ShotDialogue {
   shot_id: string;               // decoupage 표준화 shot_id (shot_N)
   dialogue: ShotDialogueLine[];  // 빈 배열 = 침묵 샷 (정상)
   narration: string | null;      // 보이스오버 — 서사적으로 필요할 때만
+  sound?: string[];              // 소리 메모(만화 효과음) — 원작 그대로 쓰는 대본만. 영상 지시문 · Editor 메모(2026-12-20 오너)
 }
 
 export interface SceneShotDialogue {

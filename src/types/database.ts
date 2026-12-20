@@ -2038,6 +2038,7 @@ export type Database = {
           shot_id: string
           shot_type: string
           sort_order: number | null
+          sound_cues: string[]
           source: string
           speed: number | null
           static_spec: Json | null
@@ -2084,6 +2085,7 @@ export type Database = {
           shot_id: string
           shot_type: string
           sort_order?: number | null
+          sound_cues?: string[]
           source?: string
           speed?: number | null
           static_spec?: Json | null
@@ -2130,6 +2132,7 @@ export type Database = {
           shot_id?: string
           shot_type?: string
           sort_order?: number | null
+          sound_cues?: string[]
           source?: string
           speed?: number | null
           static_spec?: Json | null

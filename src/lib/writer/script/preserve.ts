@@ -12,6 +12,7 @@ import type {
   PipelineInput,
   Scenes,
   SceneShotDialogue,
+  ShotDialogue,
   ShotDialogueLine,
   StoryScene,
   VoiceProfile,
@@ -156,6 +157,17 @@ function narrationBeats(sc: ScriptScene, storedBeats: readonly unknown[] | undef
   return out;
 }
 
+/** 효과음 원소의 자리 — 효과음은 비트가 아니라 바로 앞 비트(없으면 씬 첫 비트)에 붙인다. */
+function soundBeats(sc: ScriptScene): Array<{ beat: number; text: string }> {
+  const out: Array<{ beat: number; text: string }> = [];
+  let beat = -1;
+  for (const el of sc.elements) {
+    if (isBeatElement(el)) beat++;
+    else if (el.type === 'sound' && el.text.trim()) out.push({ beat: Math.max(0, beat), text: el.text.trim() });
+  }
+  return out;
+}
+
 /** 대사 원소의 비트 인덱스(scene_actions 기준)와 원소를 짝지어 돌려준다. */
 function dialogueBeats(sc: ScriptScene): Array<{ beat: number; el: Extract<ScriptElement, { type: 'dialogue' }> }> {
   const out: Array<{ beat: number; el: Extract<ScriptElement, { type: 'dialogue' }> }> = [];
@@ -250,8 +262,17 @@ export function dialogueTrackFromScript(doc: ScriptDocument, scenes: Scenes, dec
       else orphanNarration.push(text);
     }
     const joinNarration = (texts: string[] | undefined) => (texts?.length ? texts.join(' ') : null);
-    const shotDialogue = shots.map((s) => ({ shot_id: s.shot_id, dialogue: lines.get(s.shot_id) ?? [], narration: joinNarration(narrations.get(s.shot_id)) }));
-    if (orphan.length || orphanNarration.length) shotDialogue.push({ shot_id: `${sc.scene_id}_unassigned`, dialogue: orphan, narration: joinNarration(orphanNarration) }); // 샷이 하나도 없는 씬 — 대사를 버리지 않는다
+    // 효과음(만화 의성어)은 그 자리를 덮는 샷의 소리 메모로 — 영상 지시문 · Editor 메모가 읽는다(2026-12-20 오너). 글자 그대로, 옮기지 않는다.
+    const sounds = new Map<string, string[]>();
+    const orphanSound: string[] = [];
+    for (const { beat, text } of soundBeats(sc)) {
+      const id = pick(beat);
+      if (id) sounds.set(id, [...(sounds.get(id) ?? []), text]);
+      else orphanSound.push(text);
+    }
+    const withSound = (row: ShotDialogue, texts: string[] | undefined): ShotDialogue => (texts?.length ? { ...row, sound: texts } : row);
+    const shotDialogue: ShotDialogue[] = shots.map((s) => withSound({ shot_id: s.shot_id, dialogue: lines.get(s.shot_id) ?? [], narration: joinNarration(narrations.get(s.shot_id)) }, sounds.get(s.shot_id)));
+    if (orphan.length || orphanNarration.length || orphanSound.length) shotDialogue.push(withSound({ shot_id: `${sc.scene_id}_unassigned`, dialogue: orphan, narration: joinNarration(orphanNarration) }, orphanSound)); // 샷이 하나도 없는 씬 — 대사를 버리지 않는다
     out.push({ scene_id: sc.scene_id, shots: shotDialogue });
   }
   return { profiles, scenes: out };
