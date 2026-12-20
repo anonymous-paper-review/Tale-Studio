@@ -5,6 +5,9 @@
 //   그 묶음만 한 번 더 읽고, 그래도 끊기면 완성본으로 넘기지 않고 몇 쪽까지 읽었는지 돌려준다. 약속: tests/producer/comic-script-split.test.ts
 import {
   buildComicScriptPrompt,
+  buildComicSpeakerUnifyPrompt,
+  comicSpeakers,
+  renameComicSpeakers,
   checkComicScript,
   chunkComicPages,
   comicScriptRetryNote,
@@ -15,7 +18,7 @@ import {
   type ComicPagePart,
   type ComicScriptStats,
 } from '@/lib/producer/comic-script'
-import { transcribeComic } from '@/lib/producer/comic-script-llm'
+import { transcribeComic, unifyComicSpeakers } from '@/lib/producer/comic-script-llm'
 
 type FailReason = 'not_comic' | 'empty' | 'not_script' | 'no_scenes' | 'model_error' | 'cut'
 
@@ -73,8 +76,21 @@ export async function runComicScript(
     return { ok: false, reason: failed.reason }
   }
   const done = runs as Array<Extract<PartRun, { ok: true }>>
-  const script = done.length === 1 ? done[0].script : joinComicScripts(done.map((run) => run.script))
+  const script = done.length === 1 ? done[0].script : await unifyNames(joinComicScripts(done.map((run) => run.script)))
   const check = checkComicScript(script)
   if (!check.ok) return { ok: false, reason: check.reason }
   return { ok: true, script, stats: check.stats, attempts: Math.max(...done.map((run) => run.attempts)) }
+}
+
+// 나눠 읽었을 때만 — 묶음마다 같은 인물 이름이 갈린 것을 하나로 맞춘다. 실패하면 이은 대본 그대로(다듬기일 뿐이다).
+async function unifyNames(script: string): Promise<string> {
+  const speakers = comicSpeakers(script)
+  if (speakers.length < 2) return script
+  try {
+    const mapping = await unifyComicSpeakers(script, speakers, buildComicSpeakerUnifyPrompt(script, speakers))
+    return renameComicSpeakers(script, mapping)
+  } catch (error) {
+    console.error('[comic-script] speaker unify failed:', error)
+    return script
+  }
 }

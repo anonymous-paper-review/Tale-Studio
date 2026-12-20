@@ -155,3 +155,55 @@ export function checkComicScript(script: string): ComicScriptCheck {
     },
   }
 }
+
+// 이름 맞추기(2026-12-20 좀비 웹툰 QA) — 3쪽씩 따로 읽으면 같은 인물이 묶음마다 다른 이름(남자 / 토드)으로 적힌다.
+//   대사 줄의 말하는 사람 이름만 바꾼다. 지문 · 대사 글은 그대로. 바꿀 이름은 대본에서 실제로 말한 이름이어야 한다.
+//   약속: tests/producer/comic-name-unify.test.ts
+const COMIC_SPEAKER_LINE = /^([^:\n()]+?)(\s*\([^)\n]*\))?:(.*)$/
+const COMIC_RESERVED_LABELS = new Set(['효과음', '자막', '화면 문자', '제목']) // i18n-ok: 모델 지시문 · 대본 표기
+
+function comicSpeakerOf(line: string): { name: string; tail: string } | null {
+  if (/^S#\d+/.test(line.trim())) return null
+  const m = COMIC_SPEAKER_LINE.exec(line)
+  if (!m) return null
+  const name = m[1].trim()
+  if (!name || COMIC_RESERVED_LABELS.has(name)) return null
+  return { name, tail: (m[2] ?? '') + ':' + m[3] }
+}
+
+/** 대본에서 대사를 말한 이름들(등장 순서). */ // i18n-ok: 모델 지시문 · 대본 표기
+export function comicSpeakers(script: string): string[] {
+  const seen: string[] = []
+  for (const line of script.split('\n')) {
+    const speaker = comicSpeakerOf(line)
+    if (speaker && !seen.includes(speaker.name)) seen.push(speaker.name)
+  }
+  return seen
+}
+
+export function renameComicSpeakers(script: string, mapping: Record<string, string>): string {
+  const speakers = new Set(comicSpeakers(script))
+  const usable = Object.entries(mapping).filter(([from, to]) => from !== to && speakers.has(from) && speakers.has(to))
+  if (!usable.length) return script
+  const rename = new Map(usable)
+  return script
+    .split('\n')
+    .map((line) => {
+      const speaker = comicSpeakerOf(line)
+      const to = speaker && rename.get(speaker.name)
+      return to ? to + speaker.tail : line
+    })
+    .join('\n')
+}
+
+export function buildComicSpeakerUnifyPrompt(script: string, speakers: string[]): string {
+  return [
+    '아래는 만화 원고를 몇 쪽씩 나눠 옮긴 대본이다. 나눠 읽었기 때문에 같은 인물이 묶음마다 다른 이름(예: "남자"와 "토드")으로 적혔을 수 있다.', // i18n-ok: 모델 지시문 · 대본 표기
+    '대본의 흐름 · 지문 · 대사를 보고, 같은 인물이 분명한 이름끼리만 묶어라. 확실하지 않으면 묶지 않는다.', // i18n-ok: 모델 지시문 · 대본 표기
+    '묶을 때는 진짜 이름(고유 이름)이 있으면 그 이름으로, 없으면 더 자주 나온 이름으로 맞춘다.', // i18n-ok: 모델 지시문 · 대본 표기
+    `말하는 사람 이름 목록: ${speakers.join(', ')}`, // i18n-ok: 모델 지시문 · 대본 표기
+    '답은 JSON 하나만: {"rename": {"바꿀 이름": "맞출 이름"}} — 두 이름 모두 위 목록에 있어야 한다. 바꿀 것이 없으면 {"rename": {}}.', // i18n-ok: 모델 지시문 · 대본 표기
+    '',
+    script,
+  ].join('\n')
+}

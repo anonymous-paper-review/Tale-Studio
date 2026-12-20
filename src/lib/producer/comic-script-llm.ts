@@ -36,3 +36,21 @@ export async function transcribeComic(imageUrls: string[], prompt: string): Prom
     usage: { input_tokens: response.usage.input_tokens, output_tokens: response.usage.output_tokens },
   }
 }
+
+/** 나눠 읽은 대본에서 같은 인물의 다른 이름을 하나로 묶는 표를 받는다(글만 — 그림 없이). 실패하면 던진다. */
+export async function unifyComicSpeakers(script: string, speakers: string[], prompt: string): Promise<Record<string, string>> {
+  const response = await getAnthropicClient().messages.create({
+    model: CLAUDE_MODEL,
+    max_tokens: 2000,
+    messages: [{ role: 'user', content: prompt }],
+  })
+  const text = response.content.map((block) => (block.type === 'text' ? block.text : '')).join('')
+  const json = text.slice(text.indexOf('{'), text.lastIndexOf('}') + 1)
+  const parsed = JSON.parse(json) as { rename?: Record<string, unknown> }
+  const out: Record<string, string> = {}
+  for (const [from, to] of Object.entries(parsed.rename ?? {})) {
+    if (typeof to === 'string' && speakers.includes(from) && speakers.includes(to)) out[from] = to
+  }
+  console.log(`[comic-script] unify speakers=${speakers.length} rename=${Object.keys(out).length} len=${script.length}`)
+  return out
+}

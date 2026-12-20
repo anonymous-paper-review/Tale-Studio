@@ -838,6 +838,20 @@ function producerSpeaker(projectId: string, stage: StageId = 'producer'): (conte
   }
 }
 
+// 그림체 기준 쪽(2026-12-20 좀비 웹툰 QA): 여러 쪽이면 인물이 가장 잘 보이는 쪽을 모델이 고른다. 실패하면 첫 쪽.
+//   약속: tests/producer/comic-style-page-chat.test.ts
+async function pickComicStylePage(projectId: string, pages: ChatImageInput[], consent: string): Promise<ChatImageInput> {
+  if (pages.length < 2) return pages[0]
+  try {
+    const res = await postJson('/api/produce/comic-style-page', { projectId, imageUrls: pages.map((page) => page.thumbUrl), consent })
+    const picked = (await res.json().catch(() => ({}))) as { index?: unknown }
+    const index = typeof picked.index === 'number' ? picked.index : -1
+    return res.ok && pages[index] ? pages[index] : pages[0]
+  } catch {
+    return pages[0]
+  }
+}
+
 /**
  * 그림 한 장을 이 프로젝트 그림체(사용자 앵커)로 정하고 그림체 분석기로 분석한다(2026-10-09 — 만화 원고 · 새 프로젝트의 그림체 그림).
  *   그림체 등록은 매체(애니 · 카툰 · 실사 등)가 있어야 받는다 — 먼저 허용 목록에서 고르고, 못 고르면 정하지 않는다.
@@ -1031,7 +1045,7 @@ async function runComicAdaptation(
 
   let styleDone: Promise<void> = Promise.resolve()
   if (!opts.skipStyle && opts.styleImage) styleDone = runStyleFromImage(opts.styleImage, 'picture', consent)
-  else if (!opts.skipStyle && styleMode === 'lock') styleDone = runStyleFromImage(pages[0], 'comic', consent)
+  else if (!opts.skipStyle && styleMode === 'lock') styleDone = pickComicStylePage(projectId, pages, consent).then((page) => runStyleFromImage(page, 'comic', consent))
   else if (!opts.skipStyle && styleMode === 'adapt') {
     // 각색: 만화 그림을 그림체로 쓰지 않는다 — 만들 스타일(실사 등)을 사용자가 고르게 스타일 고르기 창을 띄운다.
     speak(translate(voice, "I won't use the comic art style. Choose the style to make it in."))
