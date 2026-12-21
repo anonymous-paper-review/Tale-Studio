@@ -8,6 +8,7 @@
 //
 // 멱등성: 호출부와 DB 상태 가드가 중복 webhook을 차단한다. linked 영상은 upsert 없이 같은
 //         clip/job 키만 재사용하며, DB 완료 실패는 queued 상태로 남겨 다음 webhook/poll이 재시도한다.
+import { isBytePlusMediaHost, isBytePlusRequestId } from '@/lib/byteplus/video'
 import { supabaseAdmin } from '@/lib/supabase/admin'
 import { keepsSourcePortrait } from '@/lib/artist/source-image'
 import {
@@ -476,7 +477,7 @@ function extraAllowedFalHosts(): Set<string> {
   return new Set(configured)
 }
 
-function assertValidProviderVideoUrl(videoUrl: string, provider: GenerationJob['provider']): URL {
+function assertValidProviderVideoUrl(videoUrl: string, provider: GenerationJob['provider'], fromBytePlus = false): URL {
   let parsed: URL
   try {
     parsed = new URL(videoUrl)
@@ -495,7 +496,8 @@ function assertValidProviderVideoUrl(videoUrl: string, provider: GenerationJob['
   if (
     parsed.protocol !== 'https:'
     || parsed.port
-    || !(isFalMediaHost(host) || extraAllowedFalHosts().has(host))
+    // BytePlus 직접 계약으로 만든 영상(2026-12-19)은 BytePlus 저장소 도메인만 더 받는다 — fal 작업에는 열지 않는다.
+    || !(isFalMediaHost(host) || extraAllowedFalHosts().has(host) || (fromBytePlus && isBytePlusMediaHost(host)))
   ) {
     return invalidProviderVideoUrl()
   }
@@ -562,10 +564,10 @@ export async function readProviderVideoBytes(
   return Buffer.concat(chunks, total)
 }
 
-async function downloadProviderVideo(videoUrl: string, provider: GenerationJob['provider']): Promise<{ response: Response; bytes: Buffer }> {
+async function downloadProviderVideo(videoUrl: string, provider: GenerationJob['provider'], fromBytePlus = false): Promise<{ response: Response; bytes: Buffer }> {
   const controller = new AbortController()
   const timeout = setTimeout(() => controller.abort(), VIDEO_DOWNLOAD_TIMEOUT_MS)
-  let currentUrl = assertValidProviderVideoUrl(videoUrl, provider)
+  let currentUrl = assertValidProviderVideoUrl(videoUrl, provider, fromBytePlus)
   try {
     for (let redirects = 0; redirects <= MAX_VIDEO_REDIRECTS; redirects += 1) {
       let response: Response
@@ -595,7 +597,7 @@ async function downloadProviderVideo(videoUrl: string, provider: GenerationJob['
         throw new DirectorVideoTerminalError('invalid_provider_result', 'provider video redirect is invalid')
       }
       await response.body?.cancel().catch(() => {})
-      currentUrl = assertValidProviderVideoUrl(new URL(location, currentUrl).toString(), provider)
+      currentUrl = assertValidProviderVideoUrl(new URL(location, currentUrl).toString(), provider, fromBytePlus)
     }
     throw new DirectorVideoTerminalError('invalid_provider_result', 'provider video redirect is invalid')
   } finally {
@@ -1461,7 +1463,7 @@ export async function finalizeShotVideoJob(
   if (job.video_clip_id) {
     const workspaceId = job.target.workspaceId
     if (!workspaceId) throw new DirectorVideoTerminalError('database_state', 'linked shot_video job target missing workspaceId')
-    const { response, bytes } = await downloadProviderVideo(videoUrl, job.provider)
+    const { response, bytes } = await downloadProviderVideo(videoUrl, job.provider, isBytePlusRequestId(job.request_id))
     assertValidVideoResponse(response, bytes)
     const path = `${workspaceId}/${job.project_id}/videos/${job.video_clip_id}/${job.id}.mp4`
     try {

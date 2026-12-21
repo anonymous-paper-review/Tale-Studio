@@ -34,6 +34,7 @@ import {
 } from '@/lib/director/fal-video-request'
 import { fitPromptForModel, promptWithoutDirectionImage, type VideoReferenceImageRole } from '@/lib/director/video-prompt'
 import type { Json } from '@/types/database'
+import { isBytePlusRequestId } from '@/lib/byteplus/video'
 
 /** 실패 후 넘어갈 모델 순서. 처음 요청한 모델과 이미 시도한 모델은 건너뛴다. */
 export const VIDEO_FALLBACK_CHAIN = ['minimax', 'happy-horse'] as const
@@ -51,8 +52,14 @@ export const MINIMAX_FALLBACK_ENDPOINTS = {
 } as const
 const MINIMAX_ASPECT_RATIOS = new Set(['21:9', '16:9', '4:3', '1:1', '3:4', '9:16'])
 
+/**
+ * BytePlus 직접 계약(2026-12-19)으로 만들다 실패하면, 대체 모델로 가기 전에 처음 요청(fal_request)을 fal 의 같은 모델로
+ * 한 번 다시 보낸다 — 사용자가 고른 모델 그대로 받게. 그것도 실패하면 아래 순서(미니맥스 → 해피홀스)를 그대로 따른다.
+ */
+export const FAL_SAME_MODEL_STEP = 'fal-same-model' as const
+
 type VideoFallbackStep = {
-  model: VideoFallbackModel
+  model: VideoFallbackModel | typeof FAL_SAME_MODEL_STEP
   endpoint: string
   /** 이 모델로 넘어오게 만든 직전 실패 사유. */
   reason: string
@@ -77,7 +84,7 @@ function readSteps(snapshot: Record<string, unknown>): VideoFallbackStep[] {
   const record = snapshot.video_fallback
   if (!isRecord(record) || !Array.isArray(record.steps)) return []
   return record.steps.filter((step): step is VideoFallbackStep =>
-    isRecord(step) && (VIDEO_FALLBACK_CHAIN as readonly unknown[]).includes(step.model),
+    isRecord(step) && ((VIDEO_FALLBACK_CHAIN as readonly unknown[]).includes(step.model) || step.model === FAL_SAME_MODEL_STEP),
   )
 }
 
@@ -179,6 +186,13 @@ function buildFallbackRequest(model: VideoFallbackModel, plan: FallbackPlan): Fa
   return buildFalReferenceToVideoRequest(model, fitPromptForModel(prompt, model, plan.snapshot.prompt_parts), plan.imageUrls, durationSeconds, aspectRatio, resolution, plan.roles)
 }
 
+/** 처음 요청 그대로의 fal 요청(작업 기록의 fal_request). 모양이 틀리면 null. */
+function readFalRequest(snapshot: Record<string, unknown>): FalVideoSubmitRequest | null {
+  const request = snapshot.fal_request
+  if (!isRecord(request) || typeof request.model !== 'string' || !request.model || !isRecord(request.input)) return null
+  return { model: request.model, input: request.input }
+}
+
 /** 실패한 요청 id 를 아직 들고 있는 queued 작업만 'reserved:' 로 차지한다. 다른 처리가 먼저 가져갔으면 false. */
 async function claimForFallback(
   job: GenerationJob,
@@ -222,7 +236,10 @@ export async function failDirectorVideoAttemptOrFallback(job: GenerationJob, evi
     let storedSnapshot: Record<string, unknown> = plan.snapshot
     for (;;) {
       const triedModels = [...(plan.primaryModel ? [plan.primaryModel] : []), ...steps.map((step) => step.model)]
-      const next = nextVideoFallbackModel(triedModels, plan.imageUrls.length > 0)
+      const retryOnFal = isBytePlusRequestId(expectedRequestId)
+        && !steps.some((step) => step.model === FAL_SAME_MODEL_STEP)
+        && !!readFalRequest(plan.snapshot)
+      const next = retryOnFal ? FAL_SAME_MODEL_STEP : nextVideoFallbackModel(triedModels, plan.imageUrls.length > 0)
       if (!next) break
       // 넘어가기 직전마다(첫 넘김 포함) 멈춤을 본다 — 앞 대체 모델이 바로 거절된 사이에도 멈출 수 있다.
       //   넘길 모델이 없으면 어차피 실패라 읽지 않는다. 멈춤 표를 읽지 못하면 멈추지 않은 것으로 본다(지금 동작).
@@ -235,7 +252,7 @@ export async function failDirectorVideoAttemptOrFallback(job: GenerationJob, evi
         console.warn('[director/video-fallback] stopped job is not moved to the next model:', job.id)
         break
       }
-      const request = buildFallbackRequest(next, plan)
+      const request = next === FAL_SAME_MODEL_STEP ? readFalRequest(plan.snapshot)! : buildFallbackRequest(next, plan)
       steps = [...steps, { model: next, endpoint: request.model, reason, started_at: new Date().toISOString() }]
       const snapshot = { ...plan.snapshot, video_fallback: { steps } }
       if (!await claimForFallback(job, expectedRequestId, snapshot, reason)) {
