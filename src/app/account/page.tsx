@@ -210,8 +210,8 @@ export default function AccountPage() {
           </div>
         </Card>
 
-        {/* 받은 코드로 요금제 시작(2026-10-27 오너 바우처) — 무료 요금제 계정에만. */}
-        {data && showVoucherCard({ plan, unlimited: data.unlimited }) && <VoucherCard />}
+        {/* 받은 코드로 요금제 시작(2026-10-27 오너 바우처) — 무료 계정과 코드로 요금제를 쓰는 계정(12-05 이어 쓰기)에. */}
+        {data && showVoucherCard({ plan, unlimited: data.unlimited, paying: subscription?.status === 'active' || subscription?.status === 'past_due' || subscription?.status === 'cancel_scheduled' }) && <VoucherCard />}
         {/* 바우처 관리 화면(/admin) 입구 — 관리자 계정에만(2026-11-18). */}
         {data?.isAdmin && (
           <Card title={t('Voucher management')}>

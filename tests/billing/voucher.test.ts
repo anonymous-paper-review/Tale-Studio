@@ -2,6 +2,7 @@
 //   오너 결정(10-27): 아이디 · 비밀번호를 나눠 주던 테스트 계정을 코드로 바꾼다. s2 · p10 코드를 45개씩 만들고, 코드 하나는 한 명만 쓴다.
 //   오너 결정(10-29): s2 · p10 코드를 하나씩 만들어 여러 구글 계정이 같은 코드를 쓴다. 이미 만든 한 명용 코드는 그대로 한 명만 쓴다.
 //   오너 결정(11-12): 코드를 등록한 날로부터 한 달이 지나면 무료 기능으로 돌아간다. 이미 등록한 계정도 등록한 날 기준이다.
+//   오너 결정(12-05): 코드 요금제를 쓰는 계정(예: Guru Online P10)에 다음 달 코드를 넣으면 같은 계정이 한 달 더 이어진다.
 import { existsSync, readFileSync } from 'node:fs'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { NextRequest } from 'next/server'
@@ -89,12 +90,13 @@ describe('코드로 받는 것', () => {
     expect(voucherTakeGrant('s2', now)).toEqual({ takes: 30, expiresAt: '2026-11-26T12:00:00.000Z' })
   })
 
-  it('코드 입력 칸은 무료 요금제 계정에만 보인다', () => {
-    // 왜: 결제 중이거나 이미 코드를 쓴 계정은 코드를 쓸 수 없으니 칸을 보여 주면 헛걸음이다.
-    expect(showVoucherCard({ plan: 'free', unlimited: false })).toBe(true)
-    expect(showVoucherCard({ plan: 'p10', unlimited: false })).toBe(false)
-    expect(showVoucherCard({ plan: 's2', unlimited: false })).toBe(false)
-    expect(showVoucherCard({ plan: 'free', unlimited: true })).toBe(false)
+  it('코드 입력 칸은 무료 계정과 코드로 요금제를 쓰는 계정에 보이고, 결제 중인 계정에는 안 보인다', () => {
+    // 왜: 코드로 P10 을 쓰는 계정은 다음 달 코드를 넣어 이어 써야 한다(12-05). 결제 중인 계정은 코드를 쓸 수 없으니 칸을 보여 주면 헛걸음이다.
+    expect(showVoucherCard({ plan: 'free', unlimited: false, paying: false })).toBe(true)
+    expect(showVoucherCard({ plan: 'p10', unlimited: false, paying: false })).toBe(true)
+    expect(showVoucherCard({ plan: 'p10', unlimited: false, paying: true })).toBe(false)
+    expect(showVoucherCard({ plan: 's2', unlimited: false, paying: true })).toBe(false)
+    expect(showVoucherCard({ plan: 'free', unlimited: true, paying: false })).toBe(false)
   })
 
   it('코드를 못 쓴 까닭마다 사용자에게 보일 문장이 다르다', () => {
@@ -202,13 +204,34 @@ describe('코드 넣기 (POST /api/billing/voucher)', () => {
     expect(mocks.ensureWorkspace).toHaveBeenCalledWith(USER)
   })
 
-  it('무료 요금제가 아닌 계정은 코드를 쓸 수 없다', async () => {
-    // 왜: 결제 중인 계정의 요금제를 코드가 덮으면 결제와 요금제가 어긋나고, 코드를 이미 쓴 계정이 두 번째 코드로 Take 를 또 받는다.
+  it('결제 중인 계정은 코드를 쓸 수 없다', async () => {
+    // 왜: 결제 중인 계정의 요금제를 코드가 덮으면 결제와 요금제가 어긋난다. (12-05 전에는 코드로 요금제를 쓰는 계정도 막았다.)
     voucherRow({ plan: 's2' })
     mocks.rpc.mockResolvedValue({ data: { status: 'not_free', plan: 'p10' }, error: null })
     const res = await redeem('TALE-7K3P-9QXM')
     expect(res.status).toBe(409)
     expect(await res.json()).toEqual({ error: 'not_free' })
+  })
+
+  it('코드로 요금제를 쓰는 계정이 같은 요금제의 새 코드를 넣으면, 지금 끝나는 날에서 30일 늘어난 날을 알려 준다', async () => {
+    // 왜: Guru Online 처럼 매달 새 코드를 받는 팀이 같은 계정 · 같은 프로젝트로 다음 달을 이어 쓴다(12-05 오너). 남은 날을 버리지 않는다.
+    voucherRow({ plan: 'p10' })
+    mocks.ensureWorkspace.mockResolvedValue({ ...WORKSPACE, plan: 'p10' })
+    mocks.rpc.mockResolvedValue({ data: { status: 'ok', plan: 'p10', takes: 150, plan_ends_at: '2027-01-04T10:36:24.631+00:00' }, error: null })
+    const res = await redeem('TALE-7K3P-9QXM')
+
+    expect(res.status).toBe(200)
+    expect(await res.json()).toEqual({ ok: true, plan: 'p10', takes: 150, takesExpireAt: '2027-01-04T10:36:24.631Z' })
+  })
+
+  it('코드로 쓰는 요금제와 다른 요금제의 코드를 넣으면 "지금 요금제와 다른 코드예요"로 거절한다', async () => {
+    // 왜: P10 을 코드로 쓰는 계정에 S2 코드를 넣으면 늘릴지 낮출지 정할 수 없다. 받은 요금제를 그대로 지킨다.
+    voucherRow({ plan: 's2' })
+    mocks.rpc.mockResolvedValue({ data: { status: 'other_plan', plan: 'p10' }, error: null })
+    const res = await redeem('TALE-7K3P-9QXM')
+    expect(res.status).toBe(409)
+    expect(await res.json()).toEqual({ error: 'other_plan' })
+    expect(voucherFailureMessage('other_plan')).toBe('This code is for a different plan than the one you have now.')
   })
 
   it('남은 자리가 하나인 코드를 두 사람이 거의 동시에 넣으면 먼저 넣은 한 명만 쓰고 다른 한 명은 "이미 사용된 코드예요"를 받는다', async () => {
@@ -389,5 +412,34 @@ describe('코드 만들기 (scripts/create-vouchers.mjs)', () => {
     expect(() => parseVoucherArgs(['--plan', 's2', '--count', '1', '--out', 'a.csv', '--uses', '0'])).toThrow()
     expect(() => parseVoucherArgs(['--plan', 's2', '--count', '1', '--out', 'a.csv', '--uses', '1001'])).toThrow()
     expect(() => parseVoucherArgs(['--plan', 's2', '--count', '1', '--out', 'a.csv', '--uses', 'many'])).toThrow()
+  })
+})
+
+describe('코드 요금제 이어 쓰기 (마이그레이션)', () => {
+  const file = 'supabase/migrations/20261205090000_extend_voucher_plans.sql'
+  const sql = existsSync(file) ? readFileSync(file, 'utf8') : ''
+
+  it('코드로 요금제를 쓰는 계정에 같은 요금제 코드를 넣으면 지금 끝나는 날에서 코드 기간만큼 늘어나고, 새 Take 도 그날까지 쓴다', () => {
+    // 왜: 오너 12-05 — Guru Online 2달째. 끝나기 전에 넣어도 남은 날을 버리지 않고, 새 한 달치 Take 가 늘어난 날까지 살아 있다.
+    expect(sql).toMatch(/create or replace function public\.redeem_voucher\(/)
+    expect(sql).toMatch(/max\(r\.plan_ends_at\)/)
+    expect(sql).toMatch(/v_current_end \+ make_interval\(days => v_voucher\.duration_days\)/)
+    expect(sql).toMatch(/values \(p_workspace, p_takes, 'grant_plan', v_ends_at,/)
+  })
+
+  it('결제 중인 계정과 코드로 받지 않은 유료 요금제 계정은 여전히 코드를 쓸 수 없다', () => {
+    // 왜: 결제와 요금제가 어긋나지 않게 한다. 관리자가 직접 준 요금제도 코드가 덮지 않는다.
+    expect(sql).toMatch(/s\.status in \('active', 'trialing', 'past_due'\)/)
+    expect(sql).toMatch(/'status', 'not_free'/)
+  })
+
+  it('코드로 쓰는 요금제와 다른 요금제의 코드는 거절한다', () => {
+    // 왜: 늘릴지 바꿀지 정할 수 없으니 받은 요금제를 그대로 둔다.
+    expect(sql).toMatch(/'status', 'other_plan'/)
+  })
+
+  it('이어 쓰기 함수도 서버만 부른다', () => {
+    // 왜: 브라우저에서 부를 수 있으면 아무나 남의 계정에 코드를 쓴다.
+    expect(sql).toMatch(/revoke all on function public\.redeem_voucher\(text, uuid, uuid, text, integer, timestamptz\) from public, anon, authenticated/)
   })
 })
