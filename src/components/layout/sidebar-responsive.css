@@ -37,3 +37,78 @@
     margin-top: 0.25rem;
   }
 }
+
+/* 휴대폰(폭 768 미만, 모바일 시안 v0.8 · 2026-12-02): 왼쪽 단계 막대를 눕혀 화면 위 진행 줄로 쓴다.
+   같은 단추 · 같은 잠금 규칙을 모양만 바꾼다 — 단계 이름은 위 막대의 단계 칩이 말하므로 여기서는 아이콘만.
+   아래 단추(Take · 공유 · 내보내기 · 도움말)는 [메뉴] 하나로 모으고 아래로 펼친다. 높이는 lib/studio-frame PHONE_BAR_HEIGHT(56).
+   약속: tests/mobile/studio-shell.test.ts */
+@media (max-width: 767px) {
+  .studio-sidebar {
+    left: 0 !important;
+    right: 0 !important;
+    top: 0 !important;
+    bottom: auto !important;
+    width: auto !important;
+    height: 56px;
+    flex-direction: row;
+    align-items: center;
+    gap: 2px;
+    border-radius: 0;
+    padding: 0 8px;
+  }
+
+  .sidebar-stage-nav {
+    flex-direction: row;
+    flex: 1 1 auto;
+    min-height: 0;
+    min-width: 0;
+    justify-content: space-around;
+    gap: 0;
+  }
+
+  .sidebar-stage-nav > button {
+    flex: 1 1 0;
+    min-width: 34px;
+    max-width: 52px;
+    width: auto;
+    height: 44px;
+  }
+
+  .sidebar-stage-nav > button > span.text-micro {
+    display: none;
+  }
+
+  .sidebar-footer-wrap {
+    margin-top: 0;
+  }
+
+  .sidebar-footer-wrap [data-testid='sidebar-footer'] {
+    flex-direction: row;
+    gap: 4px;
+  }
+
+  .sidebar-footer-wrap .sidebar-actions-toggle .text-micro {
+    display: none;
+  }
+
+  .sidebar-footer-wrap .sidebar-actions-toggle > div {
+    width: auto;
+  }
+
+  .sidebar-actions-profile {
+    margin-top: 0;
+  }
+
+  .sidebar-actions-panel {
+    position: fixed;
+    top: 60px;
+    right: 8px;
+    bottom: auto;
+    left: auto;
+  }
+
+  /* 본문 바깥 칸은 위 진행 줄만큼 낮아진다(h-dvh 를 덮는다 — 이 파일은 층 밖이라 Tailwind 유틸보다 앞선다). */
+  [data-stage-content] {
+    height: calc(100dvh - 56px);
+  }
+}

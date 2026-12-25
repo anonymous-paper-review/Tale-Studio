@@ -53,6 +53,8 @@ import { ChatSlotLine } from '@/components/layout/chat-slot-line'
 import { ChatModelControls } from '@/components/layout/chat-model-controls'
 import { TopBarActions } from '@/components/layout/studio-top-bar'
 import { LumiChatPill } from '@/features/director/lumi-chat-pill'
+import { usePhoneScreen } from '@/hooks/use-phone-screen'
+import { PHONE_BAR_HEIGHT } from '@/lib/studio-frame'
 import { LumiBatchNotice } from '@/features/director/lumi-batch-notice'
 import { LumiNowLine } from '@/features/director/lumi-now-line'
 import {
@@ -405,6 +407,8 @@ export function GlobalChat() {
   const collapsed = useChatUiStore((s) => s.collapsed)
   const setChatWidth = useChatUiStore((s) => s.setChatWidth)
   const toggleCollapsed = useChatUiStore((s) => s.toggleCollapsed)
+  // 휴대폰(폭 768 미만, 모바일 시안 v0.8): 채팅은 아래에서 올라오는 창 · 닫으면 오른쪽 아래 Lumi 단추. 약속: tests/mobile/studio-shell.test.ts
+  const phone = usePhoneScreen()
   const setMentionedRefs = useChatUiStore((s) => s.setMentionedRefs)
   const mentionInsert = useChatUiStore((s) => s.mentionInsert)
   const consumeMentionInsert = useChatUiStore((s) => s.consumeMentionInsert)
@@ -1306,10 +1310,12 @@ export function GlobalChat() {
         // data-chat-panel: 멘션 비행 연출(mention-flight)이 입력창 위치를 찾는 앵커
         data-chat-panel
         className={cn(
-          'fixed z-sidebar flex flex-col rounded-l-xl bg-chat-bg transition-transform duration-350 ease-out',
-          collapsed && 'translate-x-full',
+          'fixed z-sidebar flex flex-col bg-chat-bg transition-transform duration-350 ease-out',
+          phone ? 'rounded-t-xl' : 'rounded-l-xl',
+          !phone && collapsed && 'translate-x-full',
+          phone && collapsed && 'translate-y-full',
         )}
-        style={{ width: chatWidth, right: 0, top: 0, bottom: 0 }}
+        style={phone ? { left: 0, right: 0, top: PHONE_BAR_HEIGHT + 24, bottom: 0 } : { width: chatWidth, right: 0, top: 0, bottom: 0 }}
       >
         {/* 닫혀 있는 동안 패널 안쪽은 inert — 화면 밖으로 밀려 있을 뿐이라 Tab 으로 보이지 않는 입력칸에 들어가 글을 보낼 수 있었다(검토 C).
             잠금 화면(lib/ai-busy-lock)이 [data-chat-panel] 요소 자체에 inert 를 세며 걸고 풀므로 그 요소 말고 이 안쪽 묶음에 건다. */}
@@ -1325,6 +1331,7 @@ export function GlobalChat() {
           className={cn(
             'absolute inset-y-0 left-0 z-10 w-1.5 -translate-x-1/2 cursor-col-resize touch-none transition-colors hover:bg-border-strong',
             dragging && 'bg-border-strong',
+            phone && 'hidden',
           )}
         />
 
@@ -1343,7 +1350,8 @@ export function GlobalChat() {
             title={t('Collapse chat')}
             aria-label={t('Collapse chat')}
           >
-            <CollapseIcon className="size-4" />
+            {/* 휴대폰은 창이 아래로 내려가며 닫히므로 화살표도 아래를 본다. */}
+            <CollapseIcon className={cn('size-4', phone && 'rotate-90')} />
           </Button>
         </div>
 
@@ -2099,14 +2107,37 @@ export function GlobalChat() {
           닫기 단추(패널 머리)와 세로 위치를 맞추고, 레일이 오른쪽 44px 를 전용 점유해
           (layout.tsx 가 접힘 시 marginRight 확보) 페이지 오른쪽 위 단추들과의 겹침을 원천 차단한다. */}
       {/* Director · Editor 는 접힌 레일 없이 Lumi 아이콘으로 연다(11/13 시안 D1 · E1) — Director 는 툴바가, Editor 는 여기서 위 막대 오른쪽 끝에 놓는다. */}
-      {collapsed && currentStage === 'editor' && (
+      {/* 휴대폰: 올라온 채팅 창 위쪽(단계 화면)을 누르면 닫힌다. */}
+      {phone && !collapsed && (
+        <div
+          data-testid="phone-chat-backdrop"
+          aria-hidden
+          className="fixed inset-0 bg-lobby/50"
+          style={{ zIndex: 'calc(var(--z-sidebar) - 1)' }}
+          onClick={toggleCollapsed}
+        />
+      )}
+      {/* 휴대폰: 닫힌 채팅은 오른쪽 아래 Lumi 단추 하나 — 엄지가 닿는 자리. 오른쪽 세로 막대 · 위 막대 알약 대신. */}
+      {phone && collapsed && (
+        <button
+          type="button"
+          data-testid="phone-chat-launcher"
+          onClick={toggleCollapsed}
+          title={t('Open chat')}
+          aria-label={t('Open chat')}
+          className="fixed bottom-[calc(16px+env(safe-area-inset-bottom))] right-4 z-sidebar flex size-14 items-center justify-center rounded-full bg-chat-bg shadow-panel ring-1 ring-border"
+        >
+          <LumiAvatar persona={STAGE_PERSONA[currentStage]} state={chatLumiState({ loading, error: !!error })} size={34} />
+        </button>
+      )}
+      {!phone && collapsed && currentStage === 'editor' && (
         <TopBarActions>
           <LumiChatPill stage="editor" className="order-last" />
         </TopBarActions>
       )}
       {/* D8 Lumi 알림 카드(11/13 시안) — 채팅을 접어 둔 Director 에서 일괄이 끝나면 오른쪽 아래. 열려 있으면 채팅 줄로만 알린다. */}
       {collapsed && currentStage === 'director' && <LumiBatchNotice />}
-      {collapsed && currentStage !== 'director' && currentStage !== 'editor' && (
+      {!phone && collapsed && currentStage !== 'director' && currentStage !== 'editor' && (
         <aside
           className="z-sidebar fixed flex w-11 flex-col items-center gap-3 rounded-l-xl bg-chat-bg pt-4"
           style={{ right: 0, top: 0, bottom: 0 }}

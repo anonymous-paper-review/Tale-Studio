@@ -56,6 +56,10 @@ const DIALOG_WIDTH = {
   wide: "sm:max-w-[748px]",
 } as const
 
+// 휴대폰(폭 768 미만, 모바일 시안 v0.8 · 2026-12-02): 큰 작업 창은 화면 전체를 쓴다 — 부르는 쪽이 정한 폭 · 높이를 덮고(!) 세로로만 스크롤한다.
+//   Director 샷 상세가 휴대폰 폭보다 넓게 그려져 왼쪽이 잘렸다(오너 스크린샷). 작은 SYS 창은 지금처럼 가운데. 약속: tests/mobile/work-dialogs.test.ts
+const WORK_PHONE = "max-md:inset-0 max-md:top-0! max-md:left-0! max-md:translate-x-0 max-md:translate-y-0 max-md:h-dvh max-md:w-full! max-md:max-w-none! max-md:max-h-none! max-md:rounded-none max-md:overflow-x-hidden max-md:overflow-y-auto max-md:pt-12"
+
 type DialogFrame = "sys" | "work"
 const DialogFrameContext = React.createContext<DialogFrame>("sys")
 
@@ -113,7 +117,8 @@ function DialogContent({
           // 확인 창 Lumi 를 DialogHeader 앞에 둔 창도 Lumi · 제목 사이를 제목 묶음 간격(15)으로 맞춘다(블록 사이 20 + 머리 위 6 − 11).
           "[&>[data-slot=confirm-lumi]+[data-slot=dialog-header]]:-mt-[11px]",
           DIALOG_WIDTH[size],
-          className
+          className,
+          frame === "work" && WORK_PHONE
         )}
         data-frame={frame}
         {...props}
